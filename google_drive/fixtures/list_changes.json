@@ -1,0 +1,9 @@
+{
+  "kind": "drive#changeList",
+  "nextPageToken": "1235",
+  "changes": [
+    {
+      "fileId": "1contohFile0001"
+    }
+  ]
+}

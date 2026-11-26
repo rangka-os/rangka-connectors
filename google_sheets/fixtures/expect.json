@@ -1,0 +1,24 @@
+{
+  "get_values": {
+    "range": "Sheet1!A2:C3"
+  },
+  "get_values_empty": {
+    "values": []
+  },
+  "append_values": {
+    "updated_range": "Sheet1!A4:C4",
+    "updated_rows": 1,
+    "updated_cells": 3
+  },
+  "update_values": {
+    "updated_range": "Sheet1!B5:D5",
+    "updated_rows": 1
+  },
+  "add_sheet": {
+    "sheet_id": 123456,
+    "title": "Laporan Nov"
+  },
+  "create_spreadsheet": {
+    "spreadsheet_id": "1contohSheet0002"
+  }
+}

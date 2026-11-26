@@ -1,0 +1,52 @@
+{
+  "create_folder": {
+    "file_id": "1contohFolder01"
+  },
+  "create_file": {
+    "file_id": "1contohFile0001",
+    "mime_type": "application/vnd.google-apps.spreadsheet"
+  },
+  "list_files": {
+    "next_page_token": "contoh-token-2"
+  },
+  "list_files_last_page": {
+    "next_page_token": null
+  },
+  "get_file": {
+    "file_id": "1contohFile0001",
+    "trashed": false
+  },
+  "share_file": {
+    "permission_id": "contohPerm0001",
+    "role": "reader",
+    "type": "user"
+  },
+  "get_start_page_token": {
+    "start_page_token": "1234"
+  },
+  "list_changes": {
+    "next_page_token": "1235",
+    "new_start_page_token": null
+  },
+  "list_changes_end": {
+    "next_page_token": null,
+    "new_start_page_token": "1300"
+  },
+  "watch_changes": {
+    "channel_id": "contoh-channel-0001",
+    "resource_id": "contohResource0001"
+  },
+  "files_modified": {
+    "file_ref": "1contohFile0001:2026-11-20T03:00:00.000Z",
+    "file_id": "1contohFile0001",
+    "trashed": false,
+    "name": "Laporan Oktober contoh"
+  },
+  "files_modified_trashed": {
+    "trashed": true,
+    "file_id": "1contohFile0003"
+  },
+  "list_modified_empty": {
+    "files": []
+  }
+}

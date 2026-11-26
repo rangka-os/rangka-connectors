@@ -1,0 +1,317 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Google Drive API v3 (https://developers.google.com/drive/api/reference/rest/v3): create folders, list a folder, read
+# metadata, share a file, watch changes. Auth: OAuth 2.0 (https://developers.google.com/identity/protocols/oauth2).
+# The kernel stores an owner-pasted access and refresh token and refreshes at auth.token_url with grant_type=
+# refresh_token; it does not run the consent screen (see README "Needs from the kernel"). Scope: drive.file where
+# possible (files this app created or the owner opened with it); drive or drive.readonly only to see other files.
+# Uploading file content (uploadType=multipart or resumable) needs a multipart/related or binary body: the kernel sends
+# JSON only, so it is under experimental: and not an action. Metadata-only create (folder, empty Google Doc/Sheet) is
+# plain JSON and is an action.
+# Changes: the files.watch / changes.watch push (https://developers.google.com/drive/api/guides/push) carries NO body,
+# only headers (X-Goog-Channel-Token, X-Goog-Message-Number, X-Goog-Resource-State). The kernel can compare the token
+# header but emit reads the body only, and an event whose emitted values repeat is dropped, so a live webhook trigger is
+# not possible yet: it is under experimental:.
+# Poll: the changes.list feed needs a start page token that the first poll must fetch itself, and a poll cannot chain two
+# actions or read an owner value (poll input sees cursor, settings and page only; settings have no per-org values), so
+# the trigger files_modified polls files.list by modifiedTime instead: the cursor is the newest modifiedTime seen, the
+# first poll starts at 00:00 UTC of today. It sees edits and new files (not deletions or lost access) and reads at most
+# 1000 files per poll (newest first: more than 1000 edits in one 5 minute window would lose the older ones). The changes.list
+# poll (deletions, shared drives) is under experimental.changes_poll until the kernel can seed a cursor.
+# Idempotency: file_ref = file id + modifiedTime; a repeated poll emits the same refs.
+name: google_drive
+label: {id: Google Drive}
+summary:
+  id: Buat folder, lihat isi folder, bagikan file dan pantau perubahan di Google Drive.
+  en: Create folders, list a folder, share files and watch changes in Google Drive.
+category: other
+icon: google-drive-line
+version: 0.1.0
+vendor: Google
+docs: https://developers.google.com/drive/api/reference/rest/v3
+hosts: [www.googleapis.com, oauth2.googleapis.com]
+auth:
+  type: oauth2
+  token_url: https://oauth2.googleapis.com/token
+  fields:
+    - name: client_id
+      label: {id: Client ID OAuth}
+      help: {id: 'Google Cloud Console > APIs & Services > Credentials'}
+    - name: client_secret
+      label: {id: Client secret OAuth}
+      secret: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Didapat setelah pemilik menyetujui scope drive.file (OAuth Playground atau skrip sekali jalan)'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      help: {id: 'Minta dengan access_type=offline dan prompt=consent'}
+    - name: channel_token
+      label: {id: Token kanal push}
+      secret: true
+      help: {id: 'Teks acak (maks 256 karakter), dikirim Google di header X-Goog-Channel-Token. Jangan isi token OAuth'}
+triggers:
+  # https://developers.google.com/drive/api/reference/rest/v3/files/list (q: modifiedTime > 'RFC 3339 time')
+  - name: files_modified
+    label: {id: File di Drive baru atau diubah}
+    via: poll
+    every: 5m
+    action: list_modified
+    input:
+      since: "cursor != null ? cursor : string(today()) + 'T00:00:00Z'"
+    cursor: "size(files) > 0 ? files[0].modifiedTime : null"
+    for_each: files[]
+    emit:
+      file_ref: "item.id + ':' + item.modifiedTime"
+      file_id: item.id
+      name: item.name
+      mime_type: item.mimeType
+      trashed: item.trashed
+      modified_time: item.modifiedTime
+      web_view_link: item.webViewLink
+actions:
+  # https://developers.google.com/drive/api/reference/rest/v3/files/create (metadata only; a folder is the MIME type
+  # application/vnd.google-apps.folder). Scope: drive.file.
+  - name: create_folder
+    label: {id: Buat folder}
+    request:
+      method: POST
+      url: https://www.googleapis.com/drive/v3/files
+      query: {fields: 'id,name,mimeType,webViewLink', supportsAllDrives: 'true'}
+      body:
+        name: '{input.name}'
+        mimeType: application/vnd.google-apps.folder
+        parents: '{input.parents}'
+    input:
+      - {name: name, type: data, required: true}
+      - {name: parents, type: json, help: {id: 'Daftar ID folder induk, mis. ["1abc..."]. Kosong: My Drive'}}
+    output:
+      file_id: id
+      name: name
+      web_view_link: webViewLink
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Same endpoint: an empty file or a native Google Doc/Sheet (mimeType application/vnd.google-apps.document,
+  # application/vnd.google-apps.spreadsheet). File content is NOT sent: see experimental.upload.
+  - name: create_file
+    label: {id: Buat file kosong}
+    request:
+      method: POST
+      url: https://www.googleapis.com/drive/v3/files
+      query: {fields: 'id,name,mimeType,webViewLink', supportsAllDrives: 'true'}
+      body:
+        name: '{input.name}'
+        mimeType: '{input.mime_type}'
+        parents: '{input.parents}'
+    input:
+      - {name: name, type: data, required: true}
+      - {name: mime_type, type: data, help: {id: 'Mis. application/vnd.google-apps.spreadsheet (kosong: Google yang menentukan)'}}
+      - {name: parents, type: json}
+    output:
+      file_id: id
+      name: name
+      mime_type: mimeType
+      web_view_link: webViewLink
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developers.google.com/drive/api/reference/rest/v3/files/list ; q syntax:
+  # https://developers.google.com/drive/api/guides/search-files . Scope: drive.file (own files), drive.readonly (all).
+  - name: list_files
+    label: {id: Isi folder}
+    request:
+      method: GET
+      url: https://www.googleapis.com/drive/v3/files
+      query:
+        q: "'{input.folder_id}' in parents and trashed = false"
+        pageSize: '{input.page_size}'
+        pageToken: '{input.page_token}'
+        orderBy: modifiedTime desc
+        fields: 'nextPageToken,files(id,name,mimeType,modifiedTime,size,webViewLink)'
+        supportsAllDrives: 'true'
+        includeItemsFromAllDrives: 'true'
+    input:
+      - {name: folder_id, type: data, required: true}
+      - {name: page_size, type: int, default: '100'}
+      - {name: page_token, type: data}
+    output:
+      files: files
+      next_page_token: "'nextPageToken' in response ? nextPageToken : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developers.google.com/drive/api/reference/rest/v3/files/get (metadata; alt=media would download the content)
+  - name: get_file
+    label: {id: Metadata file}
+    request:
+      method: GET
+      url: https://www.googleapis.com/drive/v3/files/{input.file_id}
+      query: {fields: 'id,name,mimeType,parents,modifiedTime,size,trashed,webViewLink', supportsAllDrives: 'true'}
+    input:
+      - {name: file_id, type: data, required: true}
+    output:
+      file_id: id
+      name: name
+      mime_type: mimeType
+      modified_time: modifiedTime
+      trashed: trashed
+      web_view_link: webViewLink
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developers.google.com/drive/api/reference/rest/v3/permissions/create . Scope: drive.file or drive.
+  # type user/group need email_address; domain needs domain; anyone needs neither. role: reader, commenter, writer.
+  # Not idempotent by itself (a repeat shares again), so no retry on 5xx.
+  - name: share_file
+    label: {id: Bagikan file}
+    request:
+      method: POST
+      url: https://www.googleapis.com/drive/v3/files/{input.file_id}/permissions
+      query:
+        sendNotificationEmail: '{input.send_email}'
+        emailMessage: '{input.message}'
+        supportsAllDrives: 'true'
+      body:
+        role: '{input.role}'
+        type: '{input.type}'
+        emailAddress: '{input.email_address}'
+        domain: '{input.domain}'
+    input:
+      - {name: file_id, type: data, required: true}
+      - {name: role, type: data, default: "'reader'", help: {id: 'reader, commenter atau writer'}}
+      - {name: type, type: data, default: "'user'", help: {id: 'user, group, domain atau anyone'}}
+      - {name: email_address, type: data}
+      - {name: domain, type: data}
+      - {name: send_email, type: check, default: 'true'}
+      - {name: message, type: data}
+    output:
+      permission_id: id
+      role: role
+      type: type
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://developers.google.com/drive/api/reference/rest/v3/files/list : used by files_modified. Newest first, so the
+  # first file carries the next cursor. Trashed files are included (trashed: true) so a flow can see a file thrown away.
+  - name: list_modified
+    label: {id: Daftar file yang berubah}
+    request:
+      method: GET
+      url: https://www.googleapis.com/drive/v3/files
+      query:
+        q: "modifiedTime > '{input.since}'"
+        orderBy: modifiedTime desc
+        pageSize: '1000'
+        fields: 'files(id,name,mimeType,trashed,modifiedTime,webViewLink)'
+        supportsAllDrives: 'true'
+        includeItemsFromAllDrives: 'true'
+    input:
+      - {name: since, type: data, required: true, help: {id: 'Waktu RFC 3339, mis. 2026-11-20T00:00:00Z'}}
+    output:
+      files: "'files' in response ? files : []"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developers.google.com/drive/api/reference/rest/v3/changes/getStartPageToken
+  - name: get_start_page_token
+    label: {id: Token awal perubahan}
+    request:
+      method: GET
+      url: https://www.googleapis.com/drive/v3/changes/startPageToken
+      query: {supportsAllDrives: 'true'}
+    output:
+      start_page_token: startPageToken
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developers.google.com/drive/api/reference/rest/v3/changes/list : for the changes poll (experimental.changes_poll). includeRemoved
+  # keeps deletions and lost access in the answer (removed: true).
+  - name: list_changes
+    label: {id: Daftar perubahan}
+    request:
+      method: GET
+      url: https://www.googleapis.com/drive/v3/changes
+      query:
+        pageToken: '{input.page_token}'
+        pageSize: '100'
+        includeRemoved: 'true'
+        supportsAllDrives: 'true'
+        includeItemsFromAllDrives: 'true'
+        fields: 'nextPageToken,newStartPageToken,changes(changeType,time,removed,fileId,driveId,file(id,name,mimeType,trashed,modifiedTime,webViewLink))'
+    input:
+      - {name: page_token, type: data, required: true}
+    output:
+      changes: changes
+      next_page_token: "'nextPageToken' in response ? nextPageToken : null"
+      new_start_page_token: "'newStartPageToken' in response ? newStartPageToken : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developers.google.com/drive/api/reference/rest/v3/changes/watch and the Channel resource
+  # (id, type web_hook, address, token, expiration in ms). A changes channel lives at most one week and is not renewed
+  # by Google: call again with a new id before it ends. The address must be an https URL with a valid certificate.
+  - name: watch_changes
+    label: {id: Buka kanal push perubahan}
+    request:
+      method: POST
+      url: https://www.googleapis.com/drive/v3/changes/watch
+      query: {pageToken: '{input.page_token}', supportsAllDrives: 'true'}
+      body:
+        id: '{input.channel_id}'
+        type: web_hook
+        address: '{input.address}'
+        token: '{input.channel_token}'
+        expiration: '{input.expiration_ms}'
+    input:
+      - {name: page_token, type: data, required: true, help: {id: 'Dari get_start_page_token'}}
+      - {name: channel_id, type: data, required: true, help: {id: 'UUID baru untuk setiap kanal'}}
+      - {name: address, type: data, required: true, help: {id: 'https://<host>/hooks/<org>/google_drive/push_received'}}
+      - {name: channel_token, type: data, required: true, help: {id: 'Sama dengan auth channel_token (header X-Goog-Channel-Token)'}}
+      - {name: expiration_ms, type: int, help: {id: 'Epoch milidetik, paling lama 1 minggu'}}
+    output:
+      channel_id: id
+      resource_id: resourceId
+      expiration: expiration
+    idempotency: input.channel_id
+  # https://developers.google.com/drive/api/guides/push (POST /drive/v3/channels/stop with id and resourceId)
+  - name: stop_channel
+    label: {id: Tutup kanal push}
+    request:
+      method: POST
+      url: https://www.googleapis.com/drive/v3/channels/stop
+      body:
+        id: '{input.channel_id}'
+        resourceId: '{input.resource_id}'
+    input:
+      - {name: channel_id, type: data, required: true}
+      - {name: resource_id, type: data, required: true}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+experimental:
+  # NOT enabled: needs the kernel to seed the first cursor (call get_start_page_token when cursor is null, or a poll
+  # input that can read an owner value). Do not declare it as a trigger until then: with no start token the first call
+  # has no pageToken and Drive refuses it. A shared drive change (changeType drive) has driveId and no fileId.
+  changes_poll:
+    via: poll
+    every: 5m
+    action: list_changes
+    first_cursor: answer of get_start_page_token (startPageToken)
+    input: {page_token: cursor}
+    cursor: "next_page_token != null ? next_page_token : new_start_page_token"
+    for_each: changes[]
+    emit:
+      change_ref: "'fileId' in item ? item.fileId + ':' + item.time : item.driveId + ':' + item.time"
+      file_id: "'fileId' in item ? item.fileId : null"
+      drive_id: "'driveId' in item ? item.driveId : null"
+      change_type: item.changeType
+      removed: item.removed
+    needs: seeding the first cursor
+  # Not read by the kernel. Content upload: https://developers.google.com/drive/api/guides/manage-uploads
+  upload:
+    multipart:
+      url: https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart
+      content_type: multipart/related; boundary=<b>
+      parts: [application/json metadata (name, parents, mimeType), the file bytes with its own Content-Type]
+      note: up to 5 MB
+    resumable:
+      start: POST https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable with the JSON metadata; the session URI is in the Location response header (the kernel cannot read response headers)
+      send: PUT the bytes (binary body) to the session URI, in chunks for large files
+    needs: a binary or multipart request body, and access to a response header
+  # The push notification. Header-only (empty body), so the trigger needs the kernel to expose request headers to emit.
+  push_received:
+    via: webhook
+    verify: {header: X-Goog-Channel-Token, equals: auth.channel_token}
+    url: /hooks/<org>/google_drive/push_received
+    emit:
+      message_ref: header X-Goog-Channel-ID + ':' + header X-Goog-Message-Number
+      resource_state: header X-Goog-Resource-State
+      changed: header X-Goog-Changed
+    note: after a push a flow calls list_changes from its stored token; the first message after watch has resource_state sync
+    needs: emit from request headers; until then use the files_modified poll
+limits:
+  note: {id: 'Kuota Drive API per proyek dan pengguna; 429 dicoba ulang. Kanal push berumur paling lama 1 minggu.'}

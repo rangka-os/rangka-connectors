@@ -1,0 +1,6 @@
+{
+  "kind": "drive#permission",
+  "id": "contohPerm0001",
+  "type": "user",
+  "role": "reader"
+}

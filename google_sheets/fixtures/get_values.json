@@ -1,0 +1,15 @@
+{
+  "range": "Sheet1!A2:C3",
+  "majorDimension": "ROWS",
+  "values": [
+    [
+      "INV-001",
+      "750000",
+      "lunas"
+    ],
+    [
+      "INV-002",
+      "120000"
+    ]
+  ]
+}

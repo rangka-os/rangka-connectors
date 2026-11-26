@@ -1,0 +1,150 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Google Sheets API v4 (https://developers.google.com/sheets/api/reference/rest): read a range, append rows, update a
+# range, add a sheet (tab) and create a spreadsheet. Auth: OAuth 2.0, an owner-pasted access and refresh token that the
+# kernel refreshes at auth.token_url (the consent screen is not run by the kernel: README "Needs from the kernel").
+# Scope: https://www.googleapis.com/auth/drive.file covers spreadsheets this app created or the owner opened with it;
+# https://www.googleapis.com/auth/spreadsheets covers any spreadsheet; spreadsheets.readonly is enough for get_values.
+# No triggers: Sheets has no push notification of its own (a Drive changes.watch only says that the file changed, see
+# google_drive). A flow that imports rows polls on a schedule: get_values, keep the last imported row number in the flow.
+# Ranges are A1 notation ('Sheet1!A1:D50', a sheet name with spaces in single quotes); the kernel path-escapes the range.
+# Idempotency: append_values is NOT idempotent at Google. The key below only stops the same flow step from being queued
+# twice for one row_key; it does not undo a request Google already applied, so it is not retried on 503 (a 503 may come
+# after the rows were written: check the sheet before sending again). update_values is idempotent.
+name: google_sheets
+label: {id: Google Sheets}
+summary:
+  id: Tambah baris, baca dan ubah rentang sel, buat tab dan spreadsheet di Google Sheets.
+  en: Append rows, read and update ranges, add tabs and create spreadsheets in Google Sheets.
+category: operations
+icon: file-excel-2-line
+version: 0.1.0
+vendor: Google
+docs: https://developers.google.com/sheets/api/reference/rest
+hosts: [sheets.googleapis.com, oauth2.googleapis.com]
+auth:
+  type: oauth2
+  token_url: https://oauth2.googleapis.com/token
+  fields:
+    - name: client_id
+      label: {id: Client ID OAuth}
+      help: {id: 'Google Cloud Console > APIs & Services > Credentials'}
+    - name: client_secret
+      label: {id: Client secret OAuth}
+      secret: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Didapat setelah pemilik menyetujui scope drive.file atau spreadsheets'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      help: {id: 'Minta dengan access_type=offline dan prompt=consent'}
+triggers: []
+actions:
+  # https://developers.google.com/sheets/api/reference/rest/v4/spreadsheets.values/get
+  # Scopes: spreadsheets.readonly, spreadsheets, drive.file or drive. Rows come as lists of text/number/bool; trailing
+  # empty cells and rows are left out. value_render: FORMATTED_VALUE (default), UNFORMATTED_VALUE or FORMULA.
+  - name: get_values
+    label: {id: Baca rentang}
+    request:
+      method: GET
+      url: https://sheets.googleapis.com/v4/spreadsheets/{input.spreadsheet_id}/values/{input.range}
+      query:
+        majorDimension: ROWS
+        valueRenderOption: '{input.value_render}'
+    input:
+      - {name: spreadsheet_id, type: data, required: true}
+      - {name: range, type: data, required: true, help: {id: "Notasi A1, mis. Sheet1!A2:D"}}
+      - {name: value_render, type: data, help: {id: 'FORMATTED_VALUE, UNFORMATTED_VALUE atau FORMULA'}}
+    output:
+      range: range
+      values: "'values' in response ? values : []"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developers.google.com/sheets/api/reference/rest/v4/spreadsheets.values/append
+  # Scopes: spreadsheets, drive.file or drive. range finds the table (a sheet name alone is enough); rows are added after
+  # its last row. value_input: RAW (stored as given) or USER_ENTERED (parsed as if typed: dates, numbers, formulas).
+  # insert_data: INSERT_ROWS (new rows are inserted) or OVERWRITE (writes into the empty cells below the table).
+  - name: append_values
+    label: {id: Tambah baris}
+    request:
+      method: POST
+      url: https://sheets.googleapis.com/v4/spreadsheets/{input.spreadsheet_id}/values/{input.range}:append
+      query:
+        valueInputOption: '{input.value_input}'
+        insertDataOption: '{input.insert_data}'
+      body:
+        majorDimension: ROWS
+        values: '{input.values}'
+    input:
+      - {name: spreadsheet_id, type: data, required: true}
+      - {name: range, type: data, required: true, help: {id: 'Mis. Sheet1 atau Sheet1!A:D'}}
+      - {name: values, type: json, required: true, help: {id: 'Daftar baris, mis. [["INV-001", 750000, "lunas"]]'}}
+      - {name: value_input, type: data, default: "'USER_ENTERED'", help: {id: 'RAW atau USER_ENTERED'}}
+      - {name: insert_data, type: data, default: "'INSERT_ROWS'", help: {id: 'INSERT_ROWS atau OVERWRITE'}}
+      - {name: row_key, type: data, required: true, help: {id: 'Kunci unik per dokumen, supaya pemanggilan ulang tidak menambah baris dua kali'}}
+    output:
+      updated_range: updates.updatedRange
+      updated_rows: updates.updatedRows
+      updated_cells: updates.updatedCells
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.spreadsheet_id + '/' + input.range + '/' + input.row_key
+  # https://developers.google.com/sheets/api/reference/rest/v4/spreadsheets.values/update (PUT; valueInputOption is
+  # required). Scopes: spreadsheets, drive.file or drive.
+  - name: update_values
+    label: {id: Ubah rentang}
+    request:
+      method: PUT
+      url: https://sheets.googleapis.com/v4/spreadsheets/{input.spreadsheet_id}/values/{input.range}
+      query:
+        valueInputOption: '{input.value_input}'
+      body:
+        range: '{input.range}'
+        majorDimension: ROWS
+        values: '{input.values}'
+    input:
+      - {name: spreadsheet_id, type: data, required: true}
+      - {name: range, type: data, required: true, help: {id: 'Notasi A1, mis. Sheet1!B5:D5'}}
+      - {name: values, type: json, required: true}
+      - {name: value_input, type: data, default: "'USER_ENTERED'", help: {id: 'RAW atau USER_ENTERED'}}
+    output:
+      updated_range: updatedRange
+      updated_rows: updatedRows
+      updated_cells: updatedCells
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developers.google.com/sheets/api/reference/rest/v4/spreadsheets/batchUpdate with one AddSheetRequest
+  # (https://developers.google.com/sheets/api/reference/rest/v4/spreadsheets/request). An existing title is an error.
+  - name: add_sheet
+    label: {id: Tambah tab}
+    request:
+      method: POST
+      url: https://sheets.googleapis.com/v4/spreadsheets/{input.spreadsheet_id}:batchUpdate
+      body:
+        requests:
+          - addSheet:
+              properties:
+                title: '{input.title}'
+    input:
+      - {name: spreadsheet_id, type: data, required: true}
+      - {name: title, type: data, required: true}
+    output:
+      sheet_id: replies[0].addSheet.properties.sheetId
+      title: replies[0].addSheet.properties.title
+    retry: {max: 3, backoff: exponential, on: [429, 503]}
+  # https://developers.google.com/sheets/api/reference/rest/v4/spreadsheets/create . Scopes: spreadsheets, drive.file
+  # or drive. The new file belongs to the connected Google account, in My Drive.
+  - name: create_spreadsheet
+    label: {id: Buat spreadsheet}
+    request:
+      method: POST
+      url: https://sheets.googleapis.com/v4/spreadsheets
+      body:
+        properties:
+          title: '{input.title}'
+    input:
+      - {name: title, type: data, required: true}
+    output:
+      spreadsheet_id: spreadsheetId
+      url: spreadsheetUrl
+    retry: {max: 3, backoff: exponential, on: [429, 503]}
+limits:
+  note: {id: 'Kuota baca dan tulis per menit per proyek dan pengguna; 429 dicoba ulang dengan jeda.'}

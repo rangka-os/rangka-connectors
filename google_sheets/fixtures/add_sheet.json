@@ -1,0 +1,15 @@
+{
+  "spreadsheetId": "1contohSheet0001",
+  "replies": [
+    {
+      "addSheet": {
+        "properties": {
+          "sheetId": 123456,
+          "title": "Laporan Nov",
+          "index": 1,
+          "sheetType": "GRID"
+        }
+      }
+    }
+  ]
+}
