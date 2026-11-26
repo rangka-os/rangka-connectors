@@ -1,0 +1,17 @@
+{
+  "document": {
+    "text": "CV Contoh Sejahtera\nFaktur INV-CONTOH-0001\nTotal Rp 1.110.000",
+    "entities": [
+      {"type": "supplier_name", "mentionText": "CV Contoh Sejahtera", "confidence": 0.97},
+      {"type": "invoice_id", "mentionText": "INV-CONTOH-0001", "confidence": 0.98},
+      {"type": "invoice_date", "mentionText": "26 November 2026", "confidence": 0.95, "normalizedValue": {"text": "2026-11-26", "dateValue": {"year": 2026, "month": 11, "day": 26}}},
+      {"type": "total_amount", "mentionText": "Rp 1.110.000", "confidence": 0.96, "normalizedValue": {"text": "1110000", "moneyValue": {"currencyCode": "IDR", "units": "1110000"}}},
+      {"type": "line_item", "mentionText": "Kertas A4 10 rim 1.000.000", "confidence": 0.9, "properties": [
+        {"type": "line_item/description", "mentionText": "Kertas A4", "confidence": 0.9},
+        {"type": "line_item/quantity", "mentionText": "10", "confidence": 0.9},
+        {"type": "line_item/amount", "mentionText": "1.000.000", "confidence": 0.9}
+      ]}
+    ]
+  },
+  "humanReviewStatus": {"state": "SKIPPED"}
+}

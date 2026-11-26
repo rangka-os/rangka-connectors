@@ -1,0 +1,11 @@
+{
+  "document": {
+    "text": "Warung Contoh\n26/11/2026\nTotal 45.000",
+    "entities": [
+      {"type": "supplier_name", "mentionText": "Warung Contoh", "confidence": 0.93},
+      {"type": "receipt_date", "mentionText": "26/11/2026", "confidence": 0.94, "normalizedValue": {"text": "2026-11-26", "dateValue": {"year": 2026, "month": 11, "day": 26}}},
+      {"type": "total_amount", "mentionText": "45.000", "confidence": 0.95, "normalizedValue": {"text": "45000", "moneyValue": {"currencyCode": "IDR", "units": "45000"}}}
+    ]
+  },
+  "humanReviewStatus": {"state": "SKIPPED"}
+}

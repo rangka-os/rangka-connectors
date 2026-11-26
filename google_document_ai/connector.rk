@@ -1,0 +1,113 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Google Cloud Document AI: read a scanned or digital invoice (Invoice Parser) or a receipt (Expense Parser) and return the
+# fields found, so a person can check them and fill in a vendor bill or an expense claim.
+# Docs: https://docs.cloud.google.com/document-ai/docs/reference/rest/v1/projects.locations.processors/process (process),
+# https://docs.cloud.google.com/document-ai/docs/send-request (regional endpoint, rawDocument body),
+# https://docs.cloud.google.com/document-ai/docs/processors-list (Invoice Parser INVOICE_PROCESSOR, Expense Parser
+# EXPENSE_PROCESSOR, entity types and page limits), https://docs.cloud.google.com/document-ai/docs/file-types (mime types),
+# https://docs.cloud.google.com/document-ai/docs/reference/rest/v1/Document (Document.entities), .../RawDocument (content, mimeType).
+# Endpoint: https://{location}-documentai.googleapis.com/v1/projects/{project}/locations/{location}/processors/{id}:process,
+# the host follows the processor's location (us, eu). Only us and eu are listed in hosts: a single-region location such as
+# asia-south1 needs its host added (README).
+# Auth: OAuth 2.0, scope https://www.googleapis.com/auth/cloud-platform (IAM documentai.processors.processOnline). The kernel
+# stores the owner's pasted access and refresh token and refreshes at https://oauth2.googleapis.com/token with
+# grant_type=refresh_token (https://developers.google.com/identity/protocols/oauth2/web-server#offline). It does not run the
+# consent flow or sign a service-account JWT: the owner gets the first tokens outside Rangka (README).
+# Money rule: a parsed amount is a machine reading of a picture. It only pre-fills a draft that a person checks and submits;
+# no flow books, pays or approves from these outputs alone. `entities` carries each value's confidence for that check.
+# No webhook: the call is synchronous (online processing), so there is no trigger. Processing is read-only and costs per page,
+# so no idempotency key is needed; a retried call is billed again, hence a small retry count.
+name: google_document_ai
+label: {id: Google Document AI}
+summary:
+  id: Baca faktur dan struk dengan Document AI untuk mengisi draf tagihan atau klaim, lalu diperiksa orang.
+  en: Read invoices and receipts with Document AI to pre-fill a draft bill or claim a person checks.
+category: other
+icon: file-search-line
+version: 0.1.0
+vendor: Google Cloud
+docs: https://docs.cloud.google.com/document-ai/docs/reference/rest/v1/projects.locations.processors/process
+hosts: [us-documentai.googleapis.com, eu-documentai.googleapis.com, oauth2.googleapis.com]
+auth:
+  type: oauth2
+  token_url: https://oauth2.googleapis.com/token
+  fields:
+    - name: client_id
+      label: {id: OAuth client ID}
+      required: true
+      help: {id: 'Google Cloud Console > APIs & Services > Credentials'}
+    - name: client_secret
+      label: {id: OAuth client secret}
+      secret: true
+      required: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Diisi setelah pemilik menyetujui akses, scope https://www.googleapis.com/auth/cloud-platform'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      help: {id: 'Didapat dengan access_type=offline'}
+    - name: project_id
+      label: {id: ID project Google Cloud}
+      required: true
+      help: {id: 'Project yang memiliki prosesor, bisa ID atau nomor project'}
+    - name: location
+      label: {id: Lokasi prosesor}
+      required: true
+      help: {id: 'us atau eu, sesuai lokasi saat prosesor dibuat. Menentukan host {lokasi}-documentai.googleapis.com'}
+    - name: invoice_processor_id
+      label: {id: ID prosesor Invoice Parser}
+      help: {id: 'Document AI > Processors > prosesor tipe Invoice Parser (INVOICE_PROCESSOR) > ID'}
+    - name: expense_processor_id
+      label: {id: ID prosesor Expense Parser}
+      help: {id: 'Document AI > Processors > prosesor tipe Expense Parser (EXPENSE_PROCESSOR) > ID'}
+actions:
+  # https://docs.cloud.google.com/document-ai/docs/reference/rest/v1/projects.locations.processors/process
+  # Invoice Parser entity types (processors-list): supplier_name, supplier_tax_id, supplier_address, invoice_id, invoice_date,
+  # due_date, purchase_order, currency, net_amount, total_tax_amount, total_amount, payment_terms, receiver_name, and
+  # line_item with properties line_item/description, line_item/quantity, line_item/unit, line_item/unit_price, line_item/amount.
+  - name: process_invoice
+    label: {id: Baca faktur pemasok}
+    request:
+      method: POST
+      url: https://{auth.location}-documentai.googleapis.com/v1/projects/{auth.project_id}/locations/{auth.location}/processors/{auth.invoice_processor_id}:process
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        rawDocument:
+          content: '{input.content_base64}'
+          mimeType: '{input.mime_type}'
+        # FieldMask: only top-level Document fields; leaves out the page images, which make the answer large
+        fieldMask: '{input.field_mask}'
+    input:
+      - {name: content_base64, type: text, required: true, help: {id: 'Isi berkas dalam base64. Online maksimal 15 halaman untuk Invoice Parser'}}
+      - {name: mime_type, type: data, default: "'application/pdf'", help: {id: 'application/pdf, image/jpeg, image/png, image/tiff, image/gif, image/bmp atau image/webp'}}
+      - {name: field_mask, type: data, default: "'entities,text'"}
+    # entities: list of {type, mentionText, confidence, normalizedValue {text | moneyValue {currencyCode, units, nanos} |
+    # dateValue {year, month, day}}, properties[]}; line_item rows carry their columns in properties
+    output: {entities: document.entities, text: document.text, review_state: humanReviewStatus.state}
+    retry: {max: 2, backoff: exponential, on: [429, 500, 503]}
+  # https://docs.cloud.google.com/document-ai/docs/processors-list (Expense Parser, EXPENSE_PROCESSOR)
+  # Entity types: supplier_name, supplier_address, supplier_city, receipt_date, purchase_time, currency, net_amount,
+  # total_tax_amount, tip_amount, total_amount, payment_type, credit_card_last_four_digits, line_item (line_item/description,
+  # line_item/amount, line_item/product_code).
+  - name: process_expense
+    label: {id: Baca struk biaya}
+    request:
+      method: POST
+      url: https://{auth.location}-documentai.googleapis.com/v1/projects/{auth.project_id}/locations/{auth.location}/processors/{auth.expense_processor_id}:process
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        rawDocument:
+          content: '{input.content_base64}'
+          mimeType: '{input.mime_type}'
+        fieldMask: '{input.field_mask}'
+    input:
+      - {name: content_base64, type: text, required: true, help: {id: 'Isi berkas dalam base64. Online maksimal 10 halaman untuk Expense Parser'}}
+      - {name: mime_type, type: data, default: "'application/pdf'", help: {id: 'application/pdf, image/jpeg, image/png, image/tiff, image/gif, image/bmp atau image/webp'}}
+      - {name: field_mask, type: data, default: "'entities,text'"}
+    output: {entities: document.entities, text: document.text, review_state: humanReviewStatus.state}
+    retry: {max: 2, backoff: exponential, on: [429, 500, 503]}
+limits:
+  rate: 120/minute
+  note: {id: 'Online: 120 per menit per project per tipe prosesor (us, eu); 15 halaman faktur, 10 struk'}

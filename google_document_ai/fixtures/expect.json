@@ -1,0 +1,4 @@
+{
+  "process_invoice.json": {"review_state": "SKIPPED"},
+  "process_expense.json": {"review_state": "SKIPPED"}
+}

@@ -1,0 +1,122 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Google Chat: post a message or a card into one space through an incoming webhook, optionally inside a thread.
+# Docs: https://developers.google.com/workspace/chat/quickstart/webhooks (webhook URL, thread via threadKey, messageReplyOption,
+# response, 1 request per second per space), https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces.messages/create
+# (messageReplyOption values; for a webhook only name and thread.name are filled in the answer),
+# https://developers.google.com/workspace/chat/api/reference/rest/v1/cards (cardsV2: cardId, card, header, sections, widgets).
+# Auth: the webhook URL itself, https://chat.googleapis.com/v1/spaces/SPACE_ID/messages?key=KEY&token=TOKEN, copied from
+# Space > Apps & integrations > Webhooks. The key and token are in its query and "must stay secret". The kernel refuses a secret
+# inside a URL and accepts one in the query only with allow_secret_in: [query], so the one URL is split into its parts: space_id
+# (not secret, goes in the path), key and token (secret auth fields, sent in the query by allow_secret_in: [query], a warning
+# kept visible on purpose). Chat takes no header for webhooks, so the query is the only place. No OAuth: a webhook posts only into
+# the space it was made in, as the webhook's own name, and cannot read anything.
+# Idempotency: a webhook has no request id (the requestId parameter belongs to the OAuth API), so a retried post can show twice.
+# Retries are therefore limited to 429 and 503 (nothing was posted), and a flow posts once per event it handles.
+# No trigger: receiving a message or a button click needs a Chat app (bot), whose HTTP events carry a Google-signed JWT bearer
+# token that the 0.5 kernel cannot verify. Described under experimental, README "Needs from the kernel".
+name: google_chat
+label: {id: Google Chat}
+summary:
+  id: Kirim pesan dan kartu ke ruang Google Chat lewat webhook masuk, termasuk balasan di utas.
+  en: Post messages and cards to a Google Chat space through an incoming webhook, including thread replies.
+category: messaging
+icon: chat-3-line
+version: 0.1.0
+vendor: Google
+docs: https://developers.google.com/workspace/chat/quickstart/webhooks
+hosts: [chat.googleapis.com]
+auth:
+  type: none
+  fields:
+    - name: space_id
+      label: {id: ID ruang}
+      required: true
+      help: {id: 'Bagian SPACE_ID di URL webhook: chat.googleapis.com/v1/spaces/SPACE_ID/messages'}
+    - name: key
+      label: {id: Kunci webhook (key)}
+      secret: true
+      required: true
+      help: {id: 'Nilai key= di URL webhook'}
+    - name: token
+      label: {id: Token webhook (token)}
+      secret: true
+      required: true
+      help: {id: 'Nilai token= di URL webhook. Rahasia: siapa pun yang memegangnya bisa menulis ke ruang'}
+actions:
+  # https://developers.google.com/workspace/chat/quickstart/webhooks
+  - name: post_message
+    label: {id: Kirim pesan ke ruang}
+    request:
+      method: POST
+      url: https://chat.googleapis.com/v1/spaces/{auth.space_id}/messages
+      query:
+        key: '{auth.key}'
+        token: '{auth.token}'
+        messageReplyOption: '{input.reply_option}'
+      body:
+        text: '{input.text}'
+        thread:
+          threadKey: '{input.thread_key}'
+    allow_secret_in: [query]
+    input:
+      - {name: text, type: text, required: true, help: {id: 'Teks pesan; mendukung format Chat seperti *tebal* dan _miring_'}}
+      - {name: thread_key, type: data, help: {id: 'Teks bebas milik kita, misalnya nomor faktur. Pesan dengan kunci yang sama masuk satu utas'}}
+      - {name: reply_option, type: data, help: {id: 'REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD atau REPLY_MESSAGE_OR_FAIL; kosong membuat utas baru'}}
+    # for a webhook only name and thread.name are filled in
+    output: {message_name: name, thread_name: thread.name}
+    retry: {max: 3, backoff: exponential, on: [429, 503]}
+  # Cards v2 basics: one card with a header, one text paragraph and one link button.
+  # https://developers.google.com/workspace/chat/api/reference/rest/v1/cards
+  - name: post_card
+    label: {id: Kirim kartu ke ruang}
+    request:
+      method: POST
+      url: https://chat.googleapis.com/v1/spaces/{auth.space_id}/messages
+      query:
+        key: '{auth.key}'
+        token: '{auth.token}'
+        messageReplyOption: '{input.reply_option}'
+      body:
+        cardsV2:
+          - cardId: '{input.card_id}'
+            card:
+              header:
+                title: '{input.title}'
+                subtitle: '{input.subtitle}'
+              sections:
+                - widgets:
+                    - textParagraph:
+                        text: '{input.text}'
+                    - buttonList:
+                        buttons:
+                          - text: '{input.button_text}'
+                            onClick:
+                              openLink:
+                                url: '{input.button_url}'
+        thread:
+          threadKey: '{input.thread_key}'
+    allow_secret_in: [query]
+    input:
+      - {name: card_id, type: data, required: true, help: {id: 'ID kartu, unik di dalam pesan'}}
+      - {name: title, type: data, required: true}
+      - {name: subtitle, type: data}
+      - {name: text, type: text, required: true, help: {id: 'Isi kartu; mendukung HTML sederhana seperti <b> dan <a>'}}
+      - {name: button_text, type: data, required: true}
+      - {name: button_url, type: data, required: true, help: {id: 'Alamat https yang dibuka tombol, misalnya tautan dokumen di Rangka'}}
+      - {name: thread_key, type: data}
+      - {name: reply_option, type: data}
+    output: {message_name: name, thread_name: thread.name}
+    retry: {max: 3, backoff: exponential, on: [429, 503]}
+limits:
+  rate: 1/second
+  note: {id: 'Satu permintaan per detik per ruang, dibagi semua webhook di ruang itu'}
+experimental:
+  # A Chat app (bot) is added to a space and Chat POSTs it an event (message, added to space, card click) over HTTPS. Each
+  # request carries "Authorization: Bearer <JWT>" signed by Google (RS256, keys from the JWKS of chat@system.gserviceaccount.com
+  # or the project's OIDC issuer). A flow may read the sender's text only after the kernel checks that token. Reference:
+  # https://developers.google.com/workspace/chat/verify-requests-from-chat
+  chat_app_events:
+    status: needs kernel
+    verify: "jwt bearer: RS256 signature against Google JWKS, iss, aud (the app's project number or URL), exp"
+    trigger_would_emit: [message_ref, space, sender, text, thread_name]
+    money_flags: none, an event never carries an outcome
