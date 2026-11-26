@@ -195,6 +195,12 @@ Part of the Rangka family: [rangka-os](https://github.com/rangka-os/rangka-os) Â
 | [`glints`](glints/README.md) | Glints (research note) | none | none | Research note |
 | [`kalibrr`](kalibrr/README.md) | Kalibrr (research note) | none | none | Research note |
 | [`linkedin_jobs`](linkedin_jobs/README.md) | LinkedIn Jobs (Job Posting API, Apply Connect) (research note) | none | none | Research note |
+| [`snowflake`](snowflake/connector.rk) | Snowflake: Export Rangka data into Snowflake for BI and run read queries through the SQL API. | none | `run_statement`, `get_statement`, `cancel_statement` | Spec (needs kernel features, see README) |
+| [`redshift`](redshift/connector.rk) | Amazon Web Services: Export Rangka data into Redshift and run queries through the Data API (needs SigV4, not yet in the kernel). | none | none | Spec (needs kernel features, see README) |
+| [`clickhouse`](clickhouse/connector.rk) | ClickHouse: Export Rangka data into ClickHouse for BI and run read queries over HTTP. | none | `run_query`, `insert_row` | Spec (needs kernel features, see README) |
+| [`dropbox`](dropbox/connector.rk) | Dropbox: Create folders, list a folder, create share links and watch a drop folder for new files in Dropbox. | `file_listed` | `create_folder`, `list_folder`, `list_folder_continue`, `get_latest_cursor`, `get_metadata`, `create_shared_link`, `list_shared_links`, `list_watch_folder` | Spec (needs kernel features, see README) |
+| [`box`](box/connector.rk) | Box: Create folders, list a folder, create shared links and watch file events in Box. | `event_occurred` | `create_folder`, `list_items`, `get_file`, `create_shared_link`, `list_events` | Spec (needs kernel features, see README) |
+| [`google_cloud_storage`](google_cloud_storage/connector.rk) | Google: Store JSON documents, list a bucket and watch for new objects in Google Cloud Storage. | `object_listed` | `list_objects`, `get_object`, `put_json_object`, `list_watch_objects` | Spec (needs kernel features, see README) |
 
 Specs with a `fixtures/` folder are checked without network or account: `python3 tests/check_fixtures.py` (needs PyYAML) resolves
 every emit and output against the synthetic payloads and the values pinned in `fixtures/expect.json`.
