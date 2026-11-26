@@ -1,0 +1,299 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Calendly (API v2): a booking made on a Calendly page becomes an appointment in rangka-apps (modules/appointments), and a
+# cancellation or reschedule updates it. Lists scheduled events, reads one event and its invitee, cancels an event and
+# registers the webhook subscription. Calendly has NO reschedule endpoint (the invitee or host uses the reschedule_url
+# that get_invitee returns), so a reschedule is seen as two notifications: invitee.canceled (the old event) and
+# invitee.created (the new one, with old_invitee pointing back).
+# Docs: API reference https://developer.calendly.com/api-docs (OpenAPI https://developer.calendly.com/openapi/calendly-api.yaml),
+# personal access tokens https://developer.calendly.com/docs/authentication/how-to-authenticate-with-personal-access-tokens,
+# webhook subscriptions https://developer.calendly.com/docs/api-guides/receive-data-from-scheduled-events-in-real-time-with-webhook-subscriptions,
+# reschedule payloads https://developer.calendly.com/docs/api-guides/see-how-webhook-payloads-change-when-invitees-reschedule-events,
+# signatures https://developer.calendly.com/api-docs/overview/webhooks/webhook-signatures,
+# rate limits https://developer.calendly.com/api-docs/overview/rate-limits.
+#
+# Auth: a personal access token as Bearer (Calendly shows it once). Calls go to api.calendly.com only.
+#
+# Webhook verification: Calendly signs a delivery with Calendly-Webhook-Signature: t=<unix>,v1=<hex>, where v1 is
+# HMAC-SHA256(signing key, t + '.' + raw body). The 0.5 kernel cannot check that today: verify.signature takes the whole
+# header value (it would have to split t= and v1=), and its `lines` can hold the body only as {request.digest}, never as the
+# raw text after "t.". So the signature is not checked (experimental.verify). Rule 11 instead: the trigger CONFIRMS each
+# notification by re-reading the scheduled event from Calendly (confirm: get_event, a GET), and the outcome flags
+# (created, canceled) come from Calendly's answer, never from the body. A forged notification for an event that does not exist
+# fails the confirm and starts no flow. The invitee's own fields (name, email, phone, answers) are read from the body and
+# are NOT confirmed: a flow that needs them certain calls get_invitee (it is a GET on payload.uri).
+# No signing key is sent when the subscription is created (the kernel refuses a secret in a request body).
+#
+# Webhook routing (rule 12): Calendly takes one URL per subscription for both events, so ONE trigger (booking_notified) emits
+# both shapes; flows filter on kind / created / canceled. Register /hooks/<org>/calendly/booking_notified.
+#
+# Idempotency: invitee_ref (the invitee URI) is unique per booking and per reschedule (a reschedule makes a new invitee),
+# so a flow keys on invitee_ref plus kind. Creating a webhook subscription is retried on 429 only (Calendly answers 409 for
+# a subscription that already exists); cancel_event is retried on 429 only.
+name: calendly
+label: {id: Calendly}
+summary:
+  id: Ubah pemesanan Calendly menjadi janji temu, dan ikuti pembatalannya.
+  en: Turn Calendly bookings into appointments and follow cancellations.
+category: operations
+icon: calendar-check-line
+version: 0.1.0
+vendor: Calendly
+docs: https://developer.calendly.com/api-docs
+hosts: [api.calendly.com]
+auth:
+  type: token
+  fields:
+    - name: token
+      label: {id: Personal access token}
+      secret: true
+      required: true
+      help: {id: 'Calendly > Profil > Developer > Personal access tokens. Dilihat sekali saja. Token admin organisasi membaca seluruh organisasi'}
+triggers:
+  # https://developer.calendly.com/api-docs/overview/webhooks/webhook-signatures (payload: event, created_at, created_by,
+  # payload = the invitee with scheduled_event inside). Confirmed with get_event: GET /scheduled_events/{uuid} where uuid is
+  # the last path segment of payload.event.
+  - name: booking_notified
+    label: {id: Pemesanan Calendly masuk atau dibatalkan}
+    via: webhook
+    confirm:
+      action: get_event
+      input:
+        event_uuid: "payload.event.replace('https://api.calendly.com/scheduled_events/', '')"
+    emit:
+      # invitee.created or invitee.canceled, as the body says (not confirmed): the flow filters on created / canceled
+      kind: event
+      # the invitee URI: stable per booking and new for every reschedule; the idempotency reference
+      invitee_ref: payload.uri
+      event_ref: payload.event
+      # all from Calendly's answer (the scheduled event as it is now)
+      status: confirmed.status
+      start_at: confirmed.start_at
+      end_at: confirmed.end_at
+      title: confirmed.name
+      event_type: confirmed.event_type
+      location_type: confirmed.location_type
+      location: confirmed.location
+      join_url: confirmed.join_url
+      host_name: confirmed.host_name
+      host_email: confirmed.host_email
+      cancel_reason: confirmed.cancel_reason
+      canceled_by: confirmed.canceled_by
+      # true only when Calendly confirms an active event that is the one named in the body
+      created: "event == 'invitee.created' && confirmed.status == 'active' && confirmed.event_ref == payload.event"
+      # true only when Calendly confirms the event is canceled (a reschedule cancels the old event too)
+      canceled: "event == 'invitee.canceled' && confirmed.status == 'canceled' && confirmed.event_ref == payload.event"
+      # reschedule links as the body gives them, for people and flows to read; a reschedule is told by canceled (old event)
+      # and created (new event with old_invitee_ref set). rescheduled_raw is not confirmed: never act on it alone
+      rescheduled_raw: payload.rescheduled
+      old_invitee_ref: payload.old_invitee
+      new_invitee_ref: payload.new_invitee
+      # from the body, not confirmed: find or make the customer with them, or call get_invitee first
+      invitee_name: payload.name
+      invitee_email: payload.email
+      invitee_phone: payload.text_reminder_number
+      time_zone: payload.timezone
+      answers: payload.questions_and_answers
+      occurred_at: created_at
+actions:
+  # https://developer.calendly.com/api-docs/calendly-api/users/get-current-user (scope users:read)
+  - name: get_current_user
+    label: {id: Siapa saya di Calendly}
+    request:
+      method: GET
+      url: https://api.calendly.com/users/me
+      headers: {Authorization: 'Bearer {auth.token}'}
+    output:
+      user_uri: resource.uri
+      organization_uri: resource.current_organization
+      name: resource.name
+      email: resource.email
+      time_zone: resource.timezone
+      scheduling_url: resource.scheduling_url
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.calendly.com/api-docs/calendly-api/scheduled-events/list-scheduled-events (scope scheduled_events:read).
+  # One of user or organization is required. Cursor paging: send next_page_token as page_token.
+  - name: list_events
+    label: {id: Daftar jadwal Calendly}
+    request:
+      method: GET
+      url: https://api.calendly.com/scheduled_events
+      headers: {Authorization: 'Bearer {auth.token}'}
+      query:
+        user: '{input.user}'
+        organization: '{input.organization}'
+        invitee_email: '{input.invitee_email}'
+        status: '{input.status}'
+        min_start_time: '{input.min_start_time}'
+        max_start_time: '{input.max_start_time}'
+        sort: '{input.sort}'
+        count: '{input.count}'
+        page_token: '{input.page_token}'
+    input:
+      - {name: user, type: text, help: {id: 'URI pengguna (dari get_current_user). Isi user atau organization'}}
+      - {name: organization, type: text, help: {id: 'URI organisasi, hanya untuk pemilik atau admin'}}
+      - {name: invitee_email, type: text}
+      - {name: status, type: text, help: {id: 'active atau canceled'}}
+      - {name: min_start_time, type: text, help: {id: 'Waktu UTC, misalnya 2026-12-01T00:00:00Z'}}
+      - {name: max_start_time, type: text}
+      - {name: sort, type: text, help: {id: 'start_time:asc atau start_time:desc'}}
+      - {name: count, type: number, help: {id: 'Satu halaman, 1 sampai 100 (bawaan 20)'}}
+      - {name: page_token, type: text}
+    output:
+      events: collection
+      next_page_token: pagination.next_page_token
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.calendly.com/api-docs/calendly-api/scheduled-events/get-scheduled-event (scope scheduled_events:read).
+  # This is the confirm read of booking_notified: keep its output keys in step with the emits above.
+  - name: get_event
+    label: {id: Ambil satu jadwal Calendly}
+    request:
+      method: GET
+      url: https://api.calendly.com/scheduled_events/{input.event_uuid}
+      headers: {Authorization: 'Bearer {auth.token}'}
+    input:
+      - {name: event_uuid, type: text, required: true, help: {id: 'UUID jadwal: bagian terakhir dari URI event'}}
+    output:
+      event_ref: resource.uri
+      status: resource.status
+      start_at: resource.start_time
+      end_at: resource.end_time
+      name: resource.name
+      event_type: resource.event_type
+      location_type: "'location' in resource && resource.location != null ? resource.location.type : null"
+      location: "'location' in resource && resource.location != null && 'location' in resource.location ? resource.location.location : null"
+      join_url: "'location' in resource && resource.location != null && 'join_url' in resource.location ? resource.location.join_url : null"
+      host_name: "'event_memberships' in resource && size(resource.event_memberships) > 0 ? resource.event_memberships[0].user_name : null"
+      host_email: "'event_memberships' in resource && size(resource.event_memberships) > 0 ? resource.event_memberships[0].user_email : null"
+      cancel_reason: "'cancellation' in resource && resource.cancellation != null ? resource.cancellation.reason : null"
+      canceled_by: "'cancellation' in resource && resource.cancellation != null ? resource.cancellation.canceled_by : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.calendly.com/api-docs/calendly-api/scheduled-events/get-event-invitee (scope scheduled_events:read)
+  - name: get_invitee
+    label: {id: Ambil data pemesan}
+    request:
+      method: GET
+      url: https://api.calendly.com/scheduled_events/{input.event_uuid}/invitees/{input.invitee_uuid}
+      headers: {Authorization: 'Bearer {auth.token}'}
+    input:
+      - {name: event_uuid, type: text, required: true}
+      - {name: invitee_uuid, type: text, required: true, help: {id: 'Bagian terakhir dari invitee_ref'}}
+    output:
+      invitee_ref: resource.uri
+      event_ref: resource.event
+      status: resource.status
+      name: resource.name
+      email: resource.email
+      phone: resource.text_reminder_number
+      time_zone: resource.timezone
+      answers: resource.questions_and_answers
+      rescheduled: resource.rescheduled
+      old_invitee_ref: resource.old_invitee
+      new_invitee_ref: resource.new_invitee
+      cancel_url: resource.cancel_url
+      reschedule_url: resource.reschedule_url
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.calendly.com/api-docs/calendly-api/scheduled-events/list-event-invitees (scope scheduled_events:read)
+  - name: list_invitees
+    label: {id: Daftar pemesan satu jadwal}
+    request:
+      method: GET
+      url: https://api.calendly.com/scheduled_events/{input.event_uuid}/invitees
+      headers: {Authorization: 'Bearer {auth.token}'}
+      query:
+        status: '{input.status}'
+        email: '{input.email}'
+        sort: '{input.sort}'
+        count: '{input.count}'
+        page_token: '{input.page_token}'
+    input:
+      - {name: event_uuid, type: text, required: true}
+      - {name: status, type: text, help: {id: 'active atau canceled'}}
+      - {name: email, type: text}
+      - {name: sort, type: text, help: {id: 'created_at:asc atau created_at:desc'}}
+      - {name: count, type: number}
+      - {name: page_token, type: text}
+    output:
+      invitees: collection
+      next_page_token: pagination.next_page_token
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.calendly.com/api-docs/calendly-api/scheduled-events/create-scheduled-event-cancellation
+  # (scope scheduled_events:write). Calendly sends the invitees the cancellation e-mail. No vendor idempotency: 429 only.
+  - name: cancel_event
+    label: {id: Batalkan jadwal Calendly}
+    request:
+      method: POST
+      url: https://api.calendly.com/scheduled_events/{input.event_uuid}/cancellation
+      headers: {Authorization: 'Bearer {auth.token}'}
+      body:
+        reason: '{input.reason}'
+    input:
+      - {name: event_uuid, type: text, required: true}
+      - {name: reason, type: text, help: {id: 'Alasan, maksimal 10000 karakter; dikirim ke pemesan'}}
+    output:
+      canceled_by: resource.canceled_by
+      canceler_type: resource.canceler_type
+      canceled_at: resource.created_at
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.event_uuid
+  # https://developer.calendly.com/api-docs/calendly-api/webhooks/create-webhook-subscription (scope webhooks:write).
+  # No signing_key: the kernel refuses a secret in a request body, and cannot check the signature anyway (see the header).
+  - name: create_webhook_subscription
+    label: {id: Daftarkan webhook Calendly}
+    request:
+      method: POST
+      url: https://api.calendly.com/webhook_subscriptions
+      headers: {Authorization: 'Bearer {auth.token}'}
+      body:
+        url: '{input.url}'
+        events: '{input.events}'
+        organization: '{input.organization}'
+        user: '{input.user}'
+        scope: '{input.scope}'
+    input:
+      - {name: url, type: text, required: true, help: {id: 'https://<situs>/hooks/<org>/calendly/booking_notified'}}
+      - {name: organization, type: text, required: true, help: {id: 'URI organisasi dari get_current_user'}}
+      - {name: scope, type: text, default: "'organization'", help: {id: 'organization (pemilik atau admin) atau user'}}
+      - {name: user, type: text, help: {id: 'URI pengguna, wajib bila scope user'}}
+      - {name: events, type: json, default: "['invitee.created', 'invitee.canceled']"}
+    output:
+      subscription_ref: resource.uri
+      state: resource.state
+      callback_url: resource.callback_url
+      scope: resource.scope
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.url + ':' + input.scope
+  # https://developer.calendly.com/api-docs/calendly-api/webhooks/list-webhook-subscriptions (scope webhooks:read)
+  - name: list_webhook_subscriptions
+    label: {id: Daftar webhook Calendly}
+    request:
+      method: GET
+      url: https://api.calendly.com/webhook_subscriptions
+      headers: {Authorization: 'Bearer {auth.token}'}
+      query:
+        organization: '{input.organization}'
+        scope: '{input.scope}'
+        user: '{input.user}'
+        count: '{input.count}'
+        page_token: '{input.page_token}'
+    input:
+      - {name: organization, type: text, required: true}
+      - {name: scope, type: text, required: true, help: {id: 'organization, user atau group'}}
+      - {name: user, type: text}
+      - {name: count, type: number}
+      - {name: page_token, type: text}
+    output:
+      subscriptions: collection
+      next_page_token: pagination.next_page_token
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  rate: 500 requests per user per minute on paid plans, 50 on the free plan
+  note: {id: 'Calendly mencoba ulang webhook sampai 24 jam, lalu mematikannya: buat ulang dengan create_webhook_subscription'}
+experimental:
+  # https://developer.calendly.com/api-docs/overview/webhooks/webhook-signatures
+  verify:
+    needs: >-
+      A signature check over a composite header. Calendly-Webhook-Signature is `t=<unix>,v1=<hex>`; the signed text is
+      t + '.' + raw body, HMAC-SHA256 with the subscription's signing key, hex, rejecting a t older than 3 minutes. The kernel
+      needs (1) a way to take a named part of a header (t, v1) and (2) the raw body as a line/message part, or a dedicated
+      `scheme: calendly`. Until then the trigger confirms with get_event instead.
+  reschedule: Calendly has no reschedule endpoint; the invitee or host follows reschedule_url (get_invitee).

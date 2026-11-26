@@ -1,0 +1,213 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Cal.com (cloud, API v2 at api.cal.com/v2): a booking made on a Cal.com page becomes an appointment in rangka-apps
+# (modules/appointments), and a cancellation or reschedule updates it. Lists and reads bookings, cancels and reschedules one.
+# CLOUD ONLY: a self-hosted Cal.com has its own host per instance, and the kernel drops a per-account host from the allowed
+# hosts (rule in the how-to, lessons of Tasks 11-14), so a self-hosted instance is NOT supported here.
+# Docs: https://cal.com/docs/api-reference/v2/introduction (auth, rate limits), bookings
+# https://cal.com/docs/api-reference/v2/bookings/get-all-bookings (OpenAPI https://cal.com/docs/api-reference/v2/openapi.json),
+# webhooks https://cal.com/help/webhooks and the signature note on https://cal.com/docs/features/workflow-webhooks
+# (X-Cal-Signature-256 = HMAC-SHA256 hex digest of the request body with the webhook secret).
+#
+# Auth: an API key (cal_live_... or cal_...) as Bearer; every call also sends the cal-api-version header. The list call is
+# versioned 2026-05-01 and the get/cancel/reschedule calls 2026-02-25, as the OpenAPI document pins them per endpoint. Cal.com
+# recommends OAuth for integrations; an OAuth access token expires after 60 minutes and the kernel's oauth2 refreshes only a
+# pasted refresh token at a fixed URL, so the API key is the supported route here.
+#
+# Webhook verification: X-Cal-Signature-256 is the plain lowercase hex HMAC-SHA256 of the raw body, so verify.signature
+# expresses it directly (header, alg hmac-sha256, key webhook_secret, hex, no prefix). A delivery of a webhook that has no secret
+# carries "no-secret-provided" and is refused (401). Cal.com does NOT sign a timestamp, so a replay of an old signed body is not
+# detectable; the kernel dedupes by the emitted fields, which include occurred_at.
+#
+# Webhook routing (rule 12): one subscriber URL takes every trigger event, so ONE trigger (booking_notified) emits every shape
+# and flows filter on kind / created / cancelled / rescheduled. Register /hooks/<org>/cal_com/booking_notified and subscribe to
+# BOOKING_CREATED, BOOKING_CANCELLED, BOOKING_RESCHEDULED (and BOOKING_REQUESTED, BOOKING_REJECTED when bookings need approval).
+# A reschedule makes a NEW booking uid: BOOKING_RESCHEDULED carries the new uid in booking_ref and the old one in
+# reschedule_from_ref.
+#
+# Idempotency: booking_ref (the booking uid) plus kind. cancel_booking and reschedule_booking have no vendor idempotency and are
+# retried on 429 only.
+name: cal_com
+label: {id: Cal.com}
+summary:
+  id: Ubah pemesanan Cal.com menjadi janji temu, dan ikuti pembatalan dan perubahan jadwalnya.
+  en: Turn Cal.com bookings into appointments and follow cancellations and reschedules.
+category: operations
+icon: calendar-check-line
+version: 0.1.0
+vendor: Cal.com
+docs: https://cal.com/docs/api-reference/v2/introduction
+hosts: [api.cal.com]
+auth:
+  type: token
+  fields:
+    - name: api_key
+      label: {id: API key}
+      secret: true
+      required: true
+      help: {id: 'Cal.com > Settings > Security > API keys. Awalan cal_ (uji) atau cal_live_'}
+    - name: webhook_secret
+      label: {id: Secret webhook}
+      secret: true
+      generate: true
+      required: true
+      help: {id: 'Isi di Cal.com > Settings > Developer > Webhooks > Secret dengan nilai ini. Tidak bisa dilihat lagi setelah disimpan'}
+triggers:
+  # https://cal.com/help/webhooks (envelope: triggerEvent, createdAt, payload). Booking fields live under payload; the
+  # cancelled payload has no metadata, the rescheduled one has rescheduleUid and the old slot.
+  - name: booking_notified
+    label: {id: Pemesanan Cal.com masuk atau berubah}
+    via: webhook
+    verify:
+      signature:
+        header: X-Cal-Signature-256
+        alg: hmac-sha256
+        key: webhook_secret
+        encoding: hex
+    emit:
+      # BOOKING_CREATED, BOOKING_CANCELLED, BOOKING_RESCHEDULED, BOOKING_REQUESTED, BOOKING_REJECTED
+      kind: triggerEvent
+      occurred_at: createdAt
+      # the booking uid: the idempotency reference and appointment.external ref; new for a rescheduled booking
+      booking_ref: payload.uid
+      # the status as the webhook spells it (ACCEPTED, CANCELLED, PENDING, ...; the REST API spells it in lower case)
+      status: "'status' in payload ? payload.status : null"
+      title: payload.title
+      start_at: payload.startTime
+      end_at: payload.endTime
+      event_type_id: "'eventTypeId' in payload ? payload.eventTypeId : null"
+      location: "'location' in payload ? payload.location : null"
+      video_url: "'metadata' in payload && payload.metadata != null && 'videoCallUrl' in payload.metadata ? payload.metadata.videoCallUrl : null"
+      attendee_name: "size(payload.attendees) > 0 ? payload.attendees[0].name : null"
+      attendee_email: "size(payload.attendees) > 0 ? payload.attendees[0].email : null"
+      time_zone: "size(payload.attendees) > 0 ? payload.attendees[0].timeZone : null"
+      organizer_name: payload.organizer.name
+      organizer_email: payload.organizer.email
+      cancellation_reason: "'cancellationReason' in payload ? payload.cancellationReason : null"
+      reschedule_from_ref: "'rescheduleUid' in payload ? payload.rescheduleUid : null"
+      reschedule_from_start: "'rescheduleStartTime' in payload ? payload.rescheduleStartTime : null"
+      answers: "'responses' in payload ? payload.responses : null"
+      # outcome flags: the signature is checked, so the trigger event itself is the answer
+      created: triggerEvent == 'BOOKING_CREATED'
+      cancelled: triggerEvent == 'BOOKING_CANCELLED'
+      rescheduled: triggerEvent == 'BOOKING_RESCHEDULED'
+      requested: triggerEvent == 'BOOKING_REQUESTED'
+      rejected: triggerEvent == 'BOOKING_REJECTED'
+actions:
+  # https://cal.com/docs/api-reference/v2/bookings/get-all-bookings (cal-api-version 2026-05-01). Cursor paging: send
+  # next_cursor as cursor while has_more is true. status is a single value: upcoming, recurring, past, cancelled, unconfirmed.
+  - name: list_bookings
+    label: {id: Daftar pemesanan Cal.com}
+    request:
+      method: GET
+      url: https://api.cal.com/v2/bookings
+      headers: {Authorization: 'Bearer {auth.api_key}', cal-api-version: '2026-05-01'}
+      query:
+        status: '{input.status}'
+        attendeeEmail: '{input.attendee_email}'
+        attendeeName: '{input.attendee_name}'
+        eventTypeId: '{input.event_type_id}'
+        afterStart: '{input.after_start}'
+        beforeEnd: '{input.before_end}'
+        afterUpdatedAt: '{input.after_updated_at}'
+        beforeUpdatedAt: '{input.before_updated_at}'
+        sortStart: '{input.sort_start}'
+        cursor: '{input.cursor}'
+        limit: '{input.limit}'
+    input:
+      - {name: status, type: text, help: {id: 'upcoming, recurring, past, cancelled atau unconfirmed (satu nilai)'}}
+      - {name: attendee_email, type: text}
+      - {name: attendee_name, type: text}
+      - {name: event_type_id, type: number}
+      - {name: after_start, type: text, help: {id: 'Mulai setelah, ISO 8601 UTC, misalnya 2026-12-01T00:00:00.000Z'}}
+      - {name: before_end, type: text}
+      - {name: after_updated_at, type: text, help: {id: 'Diubah setelah waktu ini: untuk mengejar perubahan yang terlewat'}}
+      - {name: before_updated_at, type: text}
+      - {name: sort_start, type: text, help: {id: 'asc atau desc'}}
+      - {name: cursor, type: text}
+      - {name: limit, type: number, help: {id: '1 sampai 100 (bawaan 50)'}}
+    output:
+      bookings: data
+      next_cursor: pagination.nextCursor
+      has_more: pagination.hasMore
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://cal.com/docs/api-reference/v2/bookings/get-a-booking (cal-api-version 2026-02-25)
+  - name: get_booking
+    label: {id: Ambil satu pemesanan}
+    request:
+      method: GET
+      url: https://api.cal.com/v2/bookings/{input.booking_uid}
+      headers: {Authorization: 'Bearer {auth.api_key}', cal-api-version: '2026-02-25'}
+    input:
+      - {name: booking_uid, type: text, required: true, help: {id: 'booking_ref dari trigger'}}
+    output:
+      booking_ref: data.uid
+      status: data.status
+      start_at: data.start
+      end_at: data.end
+      duration_min: data.duration
+      event_type_id: "'eventType' in data ? data.eventType.id : null"
+      location: "'location' in data ? data.location : null"
+      attendee_name: "'attendees' in data && size(data.attendees) > 0 ? data.attendees[0].name : null"
+      attendee_email: "'attendees' in data && size(data.attendees) > 0 ? data.attendees[0].email : null"
+      time_zone: "'attendees' in data && size(data.attendees) > 0 ? data.attendees[0].timeZone : null"
+      host_name: "'hosts' in data && size(data.hosts) > 0 ? data.hosts[0].name : null"
+      host_email: "'hosts' in data && size(data.hosts) > 0 ? data.hosts[0].email : null"
+      cancellation_reason: "'cancellationReason' in data ? data.cancellationReason : null"
+      reschedule_from_ref: "'rescheduledFromUid' in data ? data.rescheduledFromUid : null"
+      reschedule_to_ref: "'rescheduledToUid' in data ? data.rescheduledToUid : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://cal.com/docs/api-reference/v2/bookings/cancel-a-booking (cal-api-version 2026-02-25). Cal.com e-mails the attendee.
+  # No vendor idempotency: 429 only. The booking's status in the answer is the outcome (cancelled).
+  - name: cancel_booking
+    label: {id: Batalkan pemesanan Cal.com}
+    request:
+      method: POST
+      url: https://api.cal.com/v2/bookings/{input.booking_uid}/cancel
+      headers: {Authorization: 'Bearer {auth.api_key}', cal-api-version: '2026-02-25'}
+      body:
+        cancellationReason: '{input.reason}'
+    input:
+      - {name: booking_uid, type: text, required: true}
+      - {name: reason, type: text, help: {id: 'Alasan pembatalan, dikirim ke pemesan'}}
+    output:
+      booking_ref: data.uid
+      status: data.status
+      cancellation_reason: "'cancellationReason' in data ? data.cancellationReason : null"
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.booking_uid
+  # https://cal.com/docs/api-reference/v2/bookings/reschedule-a-booking (cal-api-version 2026-02-25). start is the new start in
+  # ISO 8601 UTC. The answer is the NEW booking (new uid). rescheduled_by: the host's e-mail confirms it at once for an event
+  # type that needs confirmation; the attendee's e-mail (or none) leaves it for the host. No vendor idempotency: 429 only.
+  - name: reschedule_booking
+    label: {id: Pindahkan jadwal pemesanan}
+    request:
+      method: POST
+      url: https://api.cal.com/v2/bookings/{input.booking_uid}/reschedule
+      headers: {Authorization: 'Bearer {auth.api_key}', cal-api-version: '2026-02-25'}
+      body:
+        start: '{input.start}'
+        rescheduledBy: '{input.rescheduled_by}'
+        reschedulingReason: '{input.reason}'
+    input:
+      - {name: booking_uid, type: text, required: true}
+      - {name: start, type: text, required: true, help: {id: 'Mulai baru, ISO 8601 UTC, misalnya 2026-12-08T03:00:00Z'}}
+      - {name: rescheduled_by, type: text}
+      - {name: reason, type: text}
+    output:
+      booking_ref: data.uid
+      status: data.status
+      start_at: data.start
+      end_at: data.end
+      reschedule_from_ref: "'rescheduledFromUid' in data ? data.rescheduledFromUid : null"
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.booking_uid + ':' + input.start
+limits:
+  rate: 120 requests per minute per API key (raiseable on request)
+  note: {id: 'Hanya Cal.com cloud (api.cal.com). Cal.com yang di-host sendiri punya alamat sendiri dan belum didukung'}
+experimental:
+  oauth:
+    needs: >-
+      OAuth access tokens last 60 minutes; the kernel refreshes only a pasted refresh token at a fixed token_url. An API key is
+      used instead.
+  self_hosted:
+    needs: a per-account host ({auth.host}) in the allowed hosts and in the secret-bearing request URL.

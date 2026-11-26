@@ -1,0 +1,47 @@
+{
+  "status": "success",
+  "data": [
+    {
+      "id": 1,
+      "uid": "contohuid0001",
+      "hosts": [
+        {
+          "id": 101,
+          "name": "Contoh Host",
+          "email": "host@contoh.test",
+          "username": "contoh-host",
+          "timeZone": "Asia/Jakarta"
+        }
+      ],
+      "status": "accepted",
+      "start": "2026-12-05T02:00:00Z",
+      "end": "2026-12-05T02:30:00Z",
+      "duration": 30,
+      "eventTypeId": 123,
+      "eventType": {
+        "id": 123,
+        "slug": "potong-rambut"
+      },
+      "location": "Salon Contoh, Jl. Contoh 1",
+      "createdAt": "2026-12-01T03:00:00.000Z",
+      "updatedAt": "2026-12-01T03:00:00.000Z",
+      "attendees": [
+        {
+          "name": "Contoh Pelanggan",
+          "email": "pelanggan@contoh.test",
+          "timeZone": "Asia/Jakarta",
+          "language": "id",
+          "absent": false
+        }
+      ],
+      "guests": [],
+      "bookingFieldsResponses": {
+        "name": "Contoh Pelanggan"
+      }
+    }
+  ],
+  "pagination": {
+    "nextCursor": "contoh-cursor",
+    "hasMore": true
+  }
+}

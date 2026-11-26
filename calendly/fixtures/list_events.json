@@ -1,0 +1,37 @@
+{
+  "collection": [
+    {
+      "uri": "https://api.calendly.com/scheduled_events/contoh-evt-0001",
+      "name": "Potong rambut",
+      "status": "active",
+      "start_time": "2026-12-05T02:00:00.000000Z",
+      "end_time": "2026-12-05T02:30:00.000000Z",
+      "event_type": "https://api.calendly.com/event_types/contoh-type-01",
+      "location": {
+        "type": "physical",
+        "location": "Salon Contoh, Jl. Contoh 1"
+      },
+      "invitees_counter": {
+        "total": 1,
+        "active": 1,
+        "limit": 1
+      },
+      "created_at": "2026-12-01T03:00:00.000000Z",
+      "updated_at": "2026-12-01T03:00:00.000000Z",
+      "event_memberships": [
+        {
+          "user": "https://api.calendly.com/users/contoh-user-01",
+          "user_email": "host@contoh.test",
+          "user_name": "Contoh Host"
+        }
+      ]
+    }
+  ],
+  "pagination": {
+    "count": 1,
+    "next_page": "https://api.calendly.com/scheduled_events?page_token=contoh-tok",
+    "previous_page": null,
+    "next_page_token": "contoh-tok",
+    "previous_page_token": null
+  }
+}

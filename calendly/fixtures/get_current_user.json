@@ -1,0 +1,17 @@
+{
+  "resource": {
+    "uri": "https://api.calendly.com/users/contoh-user-01",
+    "name": "Contoh Host",
+    "slug": "contoh-host",
+    "email": "host@contoh.test",
+    "scheduling_url": "https://calendly.com/contoh-host",
+    "timezone": "Asia/Jakarta",
+    "time_notation": "24h",
+    "avatar_url": null,
+    "created_at": "2026-01-01T00:00:00.000000Z",
+    "updated_at": "2026-01-01T00:00:00.000000Z",
+    "current_organization": "https://api.calendly.com/organizations/contoh-org-01",
+    "resource_type": "User",
+    "locale": "en"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "triggerEvent": "BOOKING_REJECTED",
+  "createdAt": "2026-12-03T05:00:00.000Z",
+  "payload": {
+    "type": "potong-rambut",
+    "title": "Potong rambut antara Contoh Host dan Contoh Pelanggan",
+    "startTime": "2026-12-06T03:00:00Z",
+    "endTime": "2026-12-06T03:30:00Z",
+    "organizer": {
+      "id": 101,
+      "name": "Contoh Host",
+      "email": "host@contoh.test",
+      "username": "contoh-host",
+      "timeZone": "Asia/Jakarta"
+    },
+    "attendees": [
+      {
+        "email": "pelanggan@contoh.test",
+        "name": "Contoh Pelanggan",
+        "timeZone": "Asia/Jakarta",
+        "language": {
+          "locale": "id"
+        },
+        "utcOffset": 420
+      }
+    ],
+    "location": "Salon Contoh, Jl. Contoh 1",
+    "uid": "contohuid0003",
+    "eventTypeId": 123,
+    "responses": {
+      "name": {
+        "label": "Nama",
+        "value": "Contoh Pelanggan",
+        "isHidden": false
+      },
+      "email": {
+        "label": "Email",
+        "value": "pelanggan@contoh.test",
+        "isHidden": false
+      }
+    },
+    "status": "REJECTED",
+    "metadata": {}
+  }
+}

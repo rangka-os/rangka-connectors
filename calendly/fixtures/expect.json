@@ -1,0 +1,104 @@
+{
+  "booking_notified.json": {
+    "kind": "invitee.created",
+    "invitee_ref": "https://api.calendly.com/scheduled_events/contoh-evt-0001/invitees/contoh-inv-0001",
+    "event_ref": "https://api.calendly.com/scheduled_events/contoh-evt-0001",
+    "status": "active",
+    "start_at": "2026-12-05T02:00:00.000000Z",
+    "end_at": "2026-12-05T02:30:00.000000Z",
+    "title": "Potong rambut",
+    "location_type": "physical",
+    "location": "Salon Contoh, Jl. Contoh 1",
+    "join_url": null,
+    "host_email": "host@contoh.test",
+    "created": true,
+    "canceled": false,
+    "rescheduled_raw": false,
+    "old_invitee_ref": null,
+    "invitee_email": "pelanggan@contoh.test",
+    "invitee_phone": "+620000000000",
+    "time_zone": "Asia/Jakarta"
+  },
+  "booking_notified_canceled.json": {
+    "kind": "invitee.canceled",
+    "status": "canceled",
+    "created": false,
+    "canceled": true,
+    "cancel_reason": "Berhalangan",
+    "canceled_by": "Contoh Pelanggan",
+    "rescheduled_raw": false
+  },
+  "booking_notified_rescheduled_old.json": {
+    "kind": "invitee.canceled",
+    "canceled": true,
+    "created": false,
+    "rescheduled_raw": true,
+    "new_invitee_ref": "https://api.calendly.com/scheduled_events/contoh-evt-0002/invitees/contoh-inv-0002",
+    "cancel_reason": null
+  },
+  "booking_notified_rescheduled_new.json": {
+    "kind": "invitee.created",
+    "created": true,
+    "canceled": false,
+    "rescheduled_raw": false,
+    "old_invitee_ref": "https://api.calendly.com/scheduled_events/contoh-evt-0001/invitees/contoh-inv-0001",
+    "event_ref": "https://api.calendly.com/scheduled_events/contoh-evt-0002",
+    "start_at": "2026-12-06T03:00:00.000000Z"
+  },
+  "booking_notified_relabelled.json": {
+    "kind": "invitee.canceled",
+    "status": "active",
+    "canceled": false,
+    "created": false
+  },
+  "booking_notified_other_event.json": {
+    "kind": "invitee.created",
+    "created": false,
+    "canceled": false,
+    "event_ref": "https://api.calendly.com/scheduled_events/contoh-evt-0002",
+    "status": "active"
+  },
+  "get_current_user.json": {
+    "user_uri": "https://api.calendly.com/users/contoh-user-01",
+    "organization_uri": "https://api.calendly.com/organizations/contoh-org-01",
+    "email": "host@contoh.test",
+    "time_zone": "Asia/Jakarta"
+  },
+  "list_events.json": {
+    "next_page_token": "contoh-tok"
+  },
+  "get_event.json": {
+    "event_ref": "https://api.calendly.com/scheduled_events/contoh-evt-0001",
+    "status": "active",
+    "start_at": "2026-12-05T02:00:00.000000Z",
+    "name": "Potong rambut",
+    "host_name": "Contoh Host",
+    "cancel_reason": null
+  },
+  "get_invitee.json": {
+    "invitee_ref": "https://api.calendly.com/scheduled_events/contoh-evt-0001/invitees/contoh-inv-0001",
+    "event_ref": "https://api.calendly.com/scheduled_events/contoh-evt-0001",
+    "status": "active",
+    "email": "pelanggan@contoh.test",
+    "phone": "+620000000000",
+    "rescheduled": false,
+    "old_invitee_ref": null,
+    "cancel_url": "https://calendly.com/cancellations/contoh-inv-0001"
+  },
+  "list_invitees.json": {
+    "next_page_token": null
+  },
+  "cancel_event.json": {
+    "canceled_by": "Contoh Host",
+    "canceler_type": "host",
+    "canceled_at": "2026-12-02T03:00:00.000000Z"
+  },
+  "create_webhook_subscription.json": {
+    "subscription_ref": "https://api.calendly.com/webhook_subscriptions/contoh-sub-01",
+    "state": "active",
+    "scope": "organization"
+  },
+  "list_webhook_subscriptions.json": {
+    "next_page_token": null
+  }
+}
