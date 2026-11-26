@@ -8,11 +8,15 @@ webhook.
 
 | Action | Product | Does |
 |---|---|---|
-| `upload_document`, `create_envelope`, `start_signature`, `get_status`, `download_signed` | VSP OpenAPI | Upload a PDF (from a print format), make an envelope with recipients and Signature / QR / E-Meterai fields, start, read status (`signed` = COMPLETED, `declined` = DECLINED), download the signed PDF |
+| `start_signature`, `get_status`, `download_signed` | VSP OpenAPI | Start an envelope, read status (`signed` = COMPLETED, `declined` = DECLINED), download the signed PDF |
 | `vsp_emeterai_quota`, `vsp_emeterai_doc_types` | VSP OpenAPI | Quota (`data.available_quota`) and document types, `/core/external-api/rest/v1/emeterai/...` |
 | `verify_identity` | Indonesia Verification (Sync API) | NIK + selfie + name + birth date + mobile + consent; `verified` = `data.certificateIssued == 200` |
 | `get_kyc_status` | Indonesia Verification | Status by `eventId`: verified (200), in progress (440), failed (444, 443) |
 | `emeterai_quota`, `emeterai_doc_types`, `emeterai_upload`, `emeterai_status` | e-Meterai API | Standalone stamping: quota (`data.quota`), types (`/api/v1/emeterai/doctype`), upload with `refNum`, status (`stamped` on "Signing Success") |
+
+Status: `upload_document` and `create_envelope` are multipart and sit under `experimental.actions` (they do not run
+today); the other actions run today, but `start_signature`, `get_status` and `download_signed` need an envelope id made
+in the VIDA Sign dashboard until those two run.
 
 The standalone e-Meterai API and the VSP e-Meterai calls are different products with different paths and answers
 (`data.quota` vs `data.available_quota`); both are kept as documented. The Async KYC API (same request, answers only
@@ -42,10 +46,20 @@ signing (VSP OpenAPI) is polled with `get_status`. OAuth2 client credentials for
 
 - `experimental.token` and `token_sso`: OAuth2 `client_credentials` (the 0.5 oauth2 type refreshes with a refresh token
   only); tokens live 5 minutes in production.
-- `experimental.multipart`: `upload_document` and `create_envelope` are `multipart/form-data`.
+- Form/multipart request bodies: `upload_document` (a PDF file part) and `create_envelope` (`envelope_details` as a JSON
+  text part) are `multipart/form-data` and the VIDA pages document no JSON variant; they are under `experimental.actions`.
 - Binary answer of `download_signed` (PDF/ZIP) stored as an attachment.
 - A non-2xx documented answer (HTTP 440 in progress from `get_kyc_status`) read as an answer, not an error.
 - Webhook OAuth2 client credentials.
+
+## Sample (upload_document, create_envelope)
+
+Answers from the VIDA pages, synthetic ids; not checked by the fixture checker because the actions are experimental.
+
+`upload_document` -> `{"success": true, "data": {"id": "11111111-0000-0000-0000-000000000001"}}` (output `document_id`
+= `data.id`).
+`create_envelope` -> `{"success": true, "data": {"id": "22222222-0000-0000-0000-000000000002"}}` (output `envelope_id`
+= `data.id`).
 
 ## UU PDP (personal data)
 

@@ -101,6 +101,77 @@ experimental:
     action: get_status
     method: POST
     input: {order_id: order_id}
+  # Rule 14: create_va and get_status take form-urlencoded bodies only, which the kernel cannot send (JSON only), so they are
+  # here, not under actions:. Unchanged otherwise. Espay documents no JSON variant of these non-SNAP calls.
+  actions:
+    # https://docs.espay.id/pembayaran/direct-api/non-snap/virtual-account/en/ (send invoice)
+    - name: create_va
+      label: {id: Buat virtual account}
+      request:
+        method: POST
+        url: https://{auth.api_host}/rest/merchantpg/sendinvoice
+        headers: {Content-Type: application/x-www-form-urlencoded}
+        body:
+          order_id: '{input.external_id}'
+          amount: '{input.amount_text}'
+          ccy: IDR
+          comm_code: '{auth.comm_code}'
+          remark1: '{input.customer_phone}'
+          remark2: '{input.customer_name}'
+          remark3: '{input.customer_email}'
+          update: '{input.update}'
+          bank_code: '{input.bank_code}'
+          va_expired: '{input.due_minutes}'
+      input:
+        - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur, hanya huruf dan angka (A-Z, 0-9), maks 20. Bayar dicatat ke faktur saja'}}
+        - {name: amount, type: currency, required: true, help: {id: Rupiah utuh}}
+        - {name: bank_code, type: data, required: true, help: {id: 'Kode bank Espay, mis. 014 (BCA). Lihat daftar kode bank Espay'}}
+        - {name: customer_name, type: data, required: true, help: {id: 'Huruf, angka dan spasi, maks 30'}}
+        - {name: customer_phone, type: data, required: true, help: {id: 'Nomor telepon pembeli (remark1 Espay)'}}
+        - {name: customer_email, type: data}
+        - {name: due_minutes, type: int, default: '1440', help: {id: 'Masa berlaku VA dalam menit; bawaan Espay 1440'}}
+        - {name: attempt, type: int, default: '1', help: {id: 'Naikkan (2 atau lebih) untuk memperbarui VA faktur yang sama setelah kedaluwarsa'}}
+        # derived, leave them out
+        - {name: update, type: data, default: "input.attempt > 1 ? 'Y' : 'N'"}
+        - {name: amount_text, type: data, default: "string(input.amount) + '.00'"}
+      output:
+        # Espay answers without the order id: gateway_ref of this payment is the external_id that was sent
+        account_number: "'va_number' in response ? va_number : null"
+        expires_at: "'expired' in response ? expired : null"
+        status_code: error_code
+        message: error_message
+        fee: "'fee' in response ? fee.replace('.00', '') : null"
+        total_amount: "'total_amount' in response ? total_amount.replace('.00', '') : null"
+      retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+      idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
+    # https://sandbox-kit.espay.id/docs/v2/docespay/en/checkps.php (check payment status)
+    # UNVERIFIED against the current docs: only the legacy kit page was readable (capture of 17 Nov 2025), it names the
+    # host api.espay.id for production (hence status_host), and it sends `uuid` where the other calls send `rq_uuid`.
+    # The current docs list the SNAP "Inquiry Status" page (api-opsional/snap/inquiry-status), which was not readable.
+    # This is the only money source of the connector: flows treat `paid` here as unconfirmed until it is checked in the
+    # Espay sandbox.
+    - name: get_status
+      label: {id: Cek status pembayaran}
+      request:
+        method: POST
+        url: https://{auth.status_host}/rest/merchant/status
+        headers: {Content-Type: application/x-www-form-urlencoded}
+        body:
+          order_id: '{input.order_id}'
+          comm_code: '{auth.comm_code}'
+      input:
+        - {name: order_id, type: data, required: true, help: {id: 'Nomor order Espay (gateway_ref pembayaran)'}}
+      output:
+        gateway_ref: "'order_id' in response ? order_id : null"
+        status_code: error_code
+        # S success, F failed, SP suspect, IP in process, EX expired, WC waiting correction
+        status: "'tx_status' in response ? tx_status : null"
+        paid: "error_code == '0000' && 'tx_status' in response && tx_status == 'S'"
+        paid_amount: "'amount' in response ? amount.replace('.00', '') : null"
+        payment_ref: "'payment_ref' in response ? payment_ref : null"
+        channel: "'product_name' in response ? product_name : null"
+      retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+      idempotency: input.order_id
 triggers:
   - name: payment_notified
     label: {id: Notifikasi pembayaran Espay}
@@ -121,46 +192,6 @@ triggers:
       channel: product_code
       bank_code: debit_from_bank
 actions:
-  # https://docs.espay.id/pembayaran/direct-api/non-snap/virtual-account/en/ (send invoice)
-  - name: create_va
-    label: {id: Buat virtual account}
-    request:
-      method: POST
-      url: https://{auth.api_host}/rest/merchantpg/sendinvoice
-      headers: {Content-Type: application/x-www-form-urlencoded}
-      body:
-        order_id: '{input.external_id}'
-        amount: '{input.amount_text}'
-        ccy: IDR
-        comm_code: '{auth.comm_code}'
-        remark1: '{input.customer_phone}'
-        remark2: '{input.customer_name}'
-        remark3: '{input.customer_email}'
-        update: '{input.update}'
-        bank_code: '{input.bank_code}'
-        va_expired: '{input.due_minutes}'
-    input:
-      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur, hanya huruf dan angka (A-Z, 0-9), maks 20. Bayar dicatat ke faktur saja'}}
-      - {name: amount, type: currency, required: true, help: {id: Rupiah utuh}}
-      - {name: bank_code, type: data, required: true, help: {id: 'Kode bank Espay, mis. 014 (BCA). Lihat daftar kode bank Espay'}}
-      - {name: customer_name, type: data, required: true, help: {id: 'Huruf, angka dan spasi, maks 30'}}
-      - {name: customer_phone, type: data, required: true, help: {id: 'Nomor telepon pembeli (remark1 Espay)'}}
-      - {name: customer_email, type: data}
-      - {name: due_minutes, type: int, default: '1440', help: {id: 'Masa berlaku VA dalam menit; bawaan Espay 1440'}}
-      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan (2 atau lebih) untuk memperbarui VA faktur yang sama setelah kedaluwarsa'}}
-      # derived, leave them out
-      - {name: update, type: data, default: "input.attempt > 1 ? 'Y' : 'N'"}
-      - {name: amount_text, type: data, default: "string(input.amount) + '.00'"}
-    output:
-      # Espay answers without the order id: gateway_ref of this payment is the external_id that was sent
-      account_number: "'va_number' in response ? va_number : null"
-      expires_at: "'expired' in response ? expired : null"
-      status_code: error_code
-      message: error_message
-      fee: "'fee' in response ? fee.replace('.00', '') : null"
-      total_amount: "'total_amount' in response ? total_amount.replace('.00', '') : null"
-    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
-    idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
   # https://docs.espay.id/pembayaran/direct-api/snap/qris/en/ (Generate QRIS, QR MPM, service code 47)
   - name: create_qris
     label: {id: Buat QRIS dinamis}
@@ -256,33 +287,5 @@ actions:
       payment_url: webRedirectUrl
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
     idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
-  # https://sandbox-kit.espay.id/docs/v2/docespay/en/checkps.php (check payment status)
-  # UNVERIFIED against the current docs: only the legacy kit page was readable (capture of 17 Nov 2025), it names the
-  # host api.espay.id for production (hence status_host), and it sends `uuid` where the other calls send `rq_uuid`.
-  # The current docs list the SNAP "Inquiry Status" page (api-opsional/snap/inquiry-status), which was not readable.
-  # This is the only money source of the connector: flows treat `paid` here as unconfirmed until it is checked in the
-  # Espay sandbox.
-  - name: get_status
-    label: {id: Cek status pembayaran}
-    request:
-      method: POST
-      url: https://{auth.status_host}/rest/merchant/status
-      headers: {Content-Type: application/x-www-form-urlencoded}
-      body:
-        order_id: '{input.order_id}'
-        comm_code: '{auth.comm_code}'
-    input:
-      - {name: order_id, type: data, required: true, help: {id: 'Nomor order Espay (gateway_ref pembayaran)'}}
-    output:
-      gateway_ref: "'order_id' in response ? order_id : null"
-      status_code: error_code
-      # S success, F failed, SP suspect, IP in process, EX expired, WC waiting correction
-      status: "'tx_status' in response ? tx_status : null"
-      paid: "error_code == '0000' && 'tx_status' in response && tx_status == 'S'"
-      paid_amount: "'amount' in response ? amount.replace('.00', '') : null"
-      payment_ref: "'payment_ref' in response ? payment_ref : null"
-      channel: "'product_name' in response ? product_name : null"
-    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
-    idempotency: input.order_id
 limits:
   note: {id: 'order_id unik per transaksi; update=Y memperbarui order yang sama. Biaya per transaksi mengikuti kontrak Espay'}

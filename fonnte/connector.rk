@@ -11,7 +11,8 @@
 #   webhook setup    https://docs.fonnte.com/webhook-url/              (Device > Edit; auto read must be On)
 #   file limits      https://docs.fonnte.com/file-limitation/
 # Auth: the device token goes in the Authorization header, without "Bearer" (https://docs.fonnte.com/token-api-key/).
-# Requests are form fields (the documented examples use multipart/form-data and form posts); answers are JSON. A failed
+# Requests are form fields (the documented examples use multipart/form-data and form posts), so send_text and send_media
+# are under experimental.actions (rule 14); answers are JSON. A failed
 # request is still an answer with `status: false` and a `reason`, so a flow checks `ok` of the answer.
 # Acceptance is not delivery: a send answers "success! message in queue" with the message id (id[0]).
 #
@@ -74,62 +75,6 @@ triggers:
       read: 'false == true'
       failed: 'false == true'
 actions:
-  # https://docs.fonnte.com/api-send-message/
-  # HTTP 200 with status false is a failure (token invalid, input invalid, insufficient quota, target invalid, ...).
-  - name: send_text
-    label: {id: Kirim pesan teks, en: Send a text message}
-    request:
-      method: POST
-      url: https://api.fonnte.com/send
-      headers:
-        Authorization: '{auth.token}'
-        Content-Type: application/x-www-form-urlencoded
-      body:
-        target: '{input.to}'
-        message: '{input.text}'
-    input:
-      - {name: to, type: phone, required: true, help: {id: 'Nomor tujuan; 08... diubah ke 62... oleh Fonnte. Kirim satu nomor per panggilan'}}
-      - {name: text, type: text, required: true, help: {id: 'Maksimal 60.000 karakter'}}
-      - {name: message_ref, type: data, required: true, help: {id: 'ID unik pesan dari kita, kunci idempotensi kernel (Fonnte tidak punya)'}}
-    output:
-      ok: status
-      message_ref: id[0]
-      request_ref: requestid
-      process: process
-      detail: detail
-      reason: reason
-    retry: {max: 2, backoff: exponential, on: [429]}
-    idempotency: input.message_ref
-  # https://docs.fonnte.com/api-send-message/ (url, message as caption) and https://docs.fonnte.com/file-limitation/
-  # url must be a public direct link to the file (not a web page, not localhost); sending by url needs the super,
-  # advanced or ultra package. Allowed: png jpg jpeg webp, mp4, pdf doc docx xls xlsx csv txt, mp3; 10 MB by the
-  # file-limitation page (the send page says 4 MB: keep files small).
-  - name: send_media
-    label: {id: 'Kirim media (gambar, video, dokumen, audio)', en: 'Send media (image, video, document, audio)'}
-    request:
-      method: POST
-      url: https://api.fonnte.com/send
-      headers:
-        Authorization: '{auth.token}'
-        Content-Type: application/x-www-form-urlencoded
-      body:
-        target: '{input.to}'
-        url: '{input.file_url}'
-        message: '{input.caption}'
-    input:
-      - {name: to, type: phone, required: true}
-      - {name: file_url, type: data, required: true, help: {id: 'Link langsung ke berkas, bukan halaman web. Maksimal 4 MB'}}
-      - {name: caption, type: text, help: {id: 'Teks pendamping'}}
-      - {name: message_ref, type: data, required: true}
-    output:
-      ok: status
-      message_ref: id[0]
-      request_ref: requestid
-      process: process
-      detail: detail
-      reason: reason
-    retry: {max: 2, backoff: exponential, on: [429]}
-    idempotency: input.message_ref
   # https://docs.fonnte.com/api-device-profile/ (the page says the call is rate-limited: prefer the device status webhook)
   - name: get_device
     label: {id: Status perangkat, en: Device status}
@@ -154,6 +99,66 @@ limits:
     id: 'Tidak ada batas resmi: beri jeda antar pesan dan jangan kirim massal ke orang yang belum setuju.'
     en: 'No published limit: space messages out and never blast people who did not opt in.'
 experimental:
+  # Rule 14: send_text and send_media take form fields / multipart (the documented examples are PHP CURLOPT_POSTFIELDS arrays;
+  # https://docs.fonnte.com/api-send-message/ documents no JSON request body, only JSON-encoded strings inside the `data`
+  # field), which the kernel cannot send (JSON only). They are here, not under actions:. Unchanged otherwise.
+  actions:
+    # https://docs.fonnte.com/api-send-message/
+    # HTTP 200 with status false is a failure (token invalid, input invalid, insufficient quota, target invalid, ...).
+    - name: send_text
+      label: {id: Kirim pesan teks, en: Send a text message}
+      request:
+        method: POST
+        url: https://api.fonnte.com/send
+        headers:
+          Authorization: '{auth.token}'
+          Content-Type: application/x-www-form-urlencoded
+        body:
+          target: '{input.to}'
+          message: '{input.text}'
+      input:
+        - {name: to, type: phone, required: true, help: {id: 'Nomor tujuan; 08... diubah ke 62... oleh Fonnte. Kirim satu nomor per panggilan'}}
+        - {name: text, type: text, required: true, help: {id: 'Maksimal 60.000 karakter'}}
+        - {name: message_ref, type: data, required: true, help: {id: 'ID unik pesan dari kita, kunci idempotensi kernel (Fonnte tidak punya)'}}
+      output:
+        ok: status
+        message_ref: id[0]
+        request_ref: requestid
+        process: process
+        detail: detail
+        reason: reason
+      retry: {max: 2, backoff: exponential, on: [429]}
+      idempotency: input.message_ref
+    # https://docs.fonnte.com/api-send-message/ (url, message as caption) and https://docs.fonnte.com/file-limitation/
+    # url must be a public direct link to the file (not a web page, not localhost); sending by url needs the super,
+    # advanced or ultra package. Allowed: png jpg jpeg webp, mp4, pdf doc docx xls xlsx csv txt, mp3; 10 MB by the
+    # file-limitation page (the send page says 4 MB: keep files small).
+    - name: send_media
+      label: {id: 'Kirim media (gambar, video, dokumen, audio)', en: 'Send media (image, video, document, audio)'}
+      request:
+        method: POST
+        url: https://api.fonnte.com/send
+        headers:
+          Authorization: '{auth.token}'
+          Content-Type: application/x-www-form-urlencoded
+        body:
+          target: '{input.to}'
+          url: '{input.file_url}'
+          message: '{input.caption}'
+      input:
+        - {name: to, type: phone, required: true}
+        - {name: file_url, type: data, required: true, help: {id: 'Link langsung ke berkas, bukan halaman web. Maksimal 4 MB'}}
+        - {name: caption, type: text, help: {id: 'Teks pendamping'}}
+        - {name: message_ref, type: data, required: true}
+      output:
+        ok: status
+        message_ref: id[0]
+        request_ref: requestid
+        process: process
+        detail: detail
+        reason: reason
+      retry: {max: 2, backoff: exponential, on: [429]}
+      idempotency: input.message_ref
   risk:
     level: unofficial
     reason: {id: 'API WhatsApp tidak resmi, bukan dari Meta; nomor bisa diblokir WhatsApp', en: 'Unofficial WhatsApp API, not approved by Meta; the number can be banned by WhatsApp'}

@@ -14,27 +14,6 @@
   "channel": "KLIKPAY",
   "paid": false
  },
- "create_va.json": {
-  "account_number": "8920800679171597",
-  "status_code": "0000",
-  "fee": "5000",
-  "total_amount": "755000"
- },
- "create_va_duplicate.json": {
-  "account_number": null,
-  "status_code": "0014"
- },
- "get_status.json": {
-  "gateway_ref": "INV202600007",
-  "status": "S",
-  "paid": true,
-  "paid_amount": "750000",
-  "payment_ref": "338746162U313G"
- },
- "get_status_expired.json": {
-  "status": "EX",
-  "paid": false
- },
  "create_qris.json": {
   "status_code": "2004700",
   "gateway_ref": "INV202600014",

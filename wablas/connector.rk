@@ -5,13 +5,16 @@
 # Docs (official, read 26 Nov 2026): https://deu.wablas.com/documentation/api (the same page is served by every Wablas
 # server host, e.g. https://pati.wablas.com/documentation/api). Sections used:
 #   Send Simple Text Message / Single Send Text   POST /api/send-message
-#   Single Send Image / Document / Video          POST /api/send-image, /api/send-document, /api/send-video (public URL)
+#   Send Text Message (v2 API) / Multiple Send Image / Document / Video   POST /api/v2/send-message, /api/v2/send-image,
+#                                                 /api/v2/send-document, /api/v2/send-video (public URL)
 #   Device Info                                   GET  /api/device/info
 #   Webhook For Receive Incoming Whatsapp Message, Webhook For Tracking Whatsapp Message, Webhook Device
 #   Change Device Webhook URL / Tracking URL      POST /api/device/change-webhook-url, /change-tracking-url
 # Auth: POST endpoints take `Authorization: <token>.<secret_key>` (token from Device > Settings; the secret key is
 # generated in the device settings and sent to the admin's WhatsApp). Device Info takes the token in the query string
-# (allow_secret_in: query, warning accepted). Requests are form-encoded as in the docs' PHP examples; answers are JSON
+# (allow_secret_in: query, warning accepted). Sends use the documented v2 JSON endpoints (POST /api/v2/send-message,
+# /send-image, /send-document, /send-video, body {data: [ {phone, ...} ]}, Content-Type application/json; one item per
+# call here), because the kernel only sends JSON bodies (rule 14); answers are JSON
 # with `status` (boolean) and `message`; read both, some legacy errors come as HTTP 500.
 # Server host: every account lives on one Wablas server (deu.wablas.com, pati.wablas.com, ...): auth.api_host.
 # Acceptance is not delivery: a send answers status "pending" (queued) with data.messages[].id; the final state comes
@@ -107,14 +110,14 @@ actions:
     label: {id: Kirim pesan teks, en: Send a text message}
     request:
       method: POST
-      url: https://{auth.api_host}/api/send-message
+      url: https://{auth.api_host}/api/v2/send-message
       headers:
         Authorization: '{auth.token}.{auth.secret_key}'
-        Content-Type: application/x-www-form-urlencoded
       body:
-        phone: '{input.to}'
-        message: '{input.text}'
-        ref_id: '{input.message_ref}'
+        data:
+          - phone: '{input.to}'
+            message: '{input.text}'
+            ref_id: '{input.message_ref}'
     input:
       - {name: to, type: phone, required: true, help: {id: 'Nomor tujuan, boleh dengan atau tanpa kode negara. Satu nomor per panggilan'}}
       - {name: text, type: text, required: true, help: {id: 'Maksimal 1024 karakter'}}
@@ -134,15 +137,15 @@ actions:
     label: {id: Kirim gambar, en: Send an image}
     request:
       method: POST
-      url: https://{auth.api_host}/api/send-image
+      url: https://{auth.api_host}/api/v2/send-image
       headers:
         Authorization: '{auth.token}.{auth.secret_key}'
-        Content-Type: application/x-www-form-urlencoded
       body:
-        phone: '{input.to}'
-        image: '{input.file_url}'
-        caption: '{input.caption}'
-        ref_id: '{input.message_ref}'
+        data:
+          - phone: '{input.to}'
+            image: '{input.file_url}'
+            caption: '{input.caption}'
+            ref_id: '{input.message_ref}'
     input:
       - {name: to, type: phone, required: true}
       - {name: file_url, type: data, required: true, help: {id: 'URL publik gambar jpg, jpeg atau png, maksimal 2 MB'}}
@@ -160,15 +163,15 @@ actions:
     label: {id: Kirim dokumen, en: Send a document}
     request:
       method: POST
-      url: https://{auth.api_host}/api/send-document
+      url: https://{auth.api_host}/api/v2/send-document
       headers:
         Authorization: '{auth.token}.{auth.secret_key}'
-        Content-Type: application/x-www-form-urlencoded
       body:
-        phone: '{input.to}'
-        document: '{input.file_url}'
-        caption: '{input.caption}'
-        ref_id: '{input.message_ref}'
+        data:
+          - phone: '{input.to}'
+            document: '{input.file_url}'
+            caption: '{input.caption}'
+            ref_id: '{input.message_ref}'
     input:
       - {name: to, type: phone, required: true}
       - {name: file_url, type: data, required: true, help: {id: 'URL publik dokumen (doc, docx, pdf, odt, csv, ppt, pptx, xls, xlsx, txt)'}}
@@ -186,15 +189,15 @@ actions:
     label: {id: Kirim video, en: Send a video}
     request:
       method: POST
-      url: https://{auth.api_host}/api/send-video
+      url: https://{auth.api_host}/api/v2/send-video
       headers:
         Authorization: '{auth.token}.{auth.secret_key}'
-        Content-Type: application/x-www-form-urlencoded
       body:
-        phone: '{input.to}'
-        video: '{input.file_url}'
-        caption: '{input.caption}'
-        ref_id: '{input.message_ref}'
+        data:
+          - phone: '{input.to}'
+            video: '{input.file_url}'
+            caption: '{input.caption}'
+            ref_id: '{input.message_ref}'
     input:
       - {name: to, type: phone, required: true}
       - {name: file_url, type: data, required: true, help: {id: 'URL publik video mp4 atau mpeg'}}

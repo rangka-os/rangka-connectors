@@ -42,13 +42,5 @@
   "status": "failed",
   "failed": false,
   "error_code": 470
- },
- "send_template.json": {
-  "message_ref": "GSID-CONTOH-0001",
-  "status": "submitted"
- },
- "send_text.json": {
-  "message_ref": "GSID-CONTOH-0001",
-  "status": "submitted"
  }
 }

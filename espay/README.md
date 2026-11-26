@@ -1,8 +1,10 @@
 # ESPay
 
-Non-SNAP `create_va` (send invoice, dynamic virtual account), SNAP `create_qris` (QR MPM) and `create_payment_page`
-(payment host to host: Espay checkout page, e-wallet and other redirect methods), `get_status`, trigger
-`payment_notified` (Espay's Payment URL). The SNAP calls need an asymmetric X-SIGNATURE (see below).
+Status today: the supported actions that run are none until the kernel gains the asymmetric X-SIGNATURE: `create_qris` and
+`create_payment_page` (SNAP JSON) are declared under `actions:` but need it (see below). Non-SNAP `create_va` (send invoice,
+dynamic virtual account) and `get_status` take form-urlencoded bodies only (Espay documents no JSON variant), so they
+are under `experimental.actions` (rule 14) and cannot run. Trigger `payment_notified` (Espay's Payment URL) cannot receive
+form bodies yet.
 
 ## Setup (owner)
 1. Get `comm_code` and the signature key from the Espay team; register the Payment URL in the Espay Sandbox Portal: `/hooks/<org>/espay/payment_notified`.
@@ -10,14 +12,94 @@ Non-SNAP `create_va` (send invoice, dynamic virtual account), SNAP `create_qris`
 3. Invoice numbers sent as `external_id` must be alphanumeric (A-Z, 0-9, at most 20).
 
 ## Money semantics
-`gateway_ref` and `external_id` are Espay's `order_id`. The notification signature is not checkable in 0.5 and the status check is a POST, so `paid`/`refunded` are `false == true` (rule 11). Amounts are whole rupiah (`paid_amount`; raw text in `paid_amount_raw`). Flows take money from `get_status` (`paid` when `tx_status` is `S`), which is UNVERIFIED against the current docs (below). From attempt 2 `create_va` sends `update=Y` for the same order.
+`gateway_ref` and `external_id` are Espay's `order_id`. The notification signature is not checkable in 0.5 and the status check is a POST, so `paid`/`refunded` are `false == true` (rule 11). Amounts are whole rupiah (`paid_amount`; raw text in `paid_amount_raw`). Flows would take money from `get_status` (experimental, not runnable yet) (`paid` when `tx_status` is `S`), which is UNVERIFIED against the current docs (below). From attempt 2 `create_va` sends `update=Y` for the same order.
 
 ## Needs from the kernel
+- Form/multipart request bodies (form-urlencoded) for `create_va` and `get_status`, now under `experimental.actions`.
 - Form-urlencoded webhook bodies. Espay posts form fields; the kernel's webhook reader is JSON only (`kernel/internal/connectors/webhook.go` `json.Unmarshal` answers 400, `bodysig.go` `decodeSigned` is JSON only), so `payment_notified` cannot receive a real notification until the kernel decodes form bodies. The fixtures are JSON of the fields.
 - Asymmetric X-SIGNATURE, X-TIMESTAMP and X-EXTERNAL-ID for `create_qris` and `create_payment_page` (`experimental.sign_snap`; the string to sign is on Espay's "Asymmetric Signature" page, not read).
 - Computed request fields: `rq_uuid`, `rq_datetime` and `signature` = SHA-256 of the upper-cased `##key##...##` string (`experimental.request_signature`); form-urlencoded bodies.
 - Webhook verification with that signature (needs upper-casing before the hash) and a computed JSON answer with its own signature, `reconcile_id` and `reconcile_datetime` (`experimental.verify`).
 - `confirm:` with a POST action.
+
+## Sample (create_va and get_status, not fixtures)
+Responses of the moved actions, kept from the former fixtures:
+
+create_va (response):
+```json
+{
+ "rq_uuid": "fbd39734-0000-0000-0000-000000000007",
+ "rs_datetime": "2026-11-26 10:06:16",
+ "error_code": "0000",
+ "error_message": "",
+ "va_number": "8920800679171597",
+ "expired": "2026-11-27 10:06:16",
+ "description": "Invoice INV202600007",
+ "total_amount": "755000.00",
+ "amount": "750000.00",
+ "fee": "5000.00"
+}
+```
+
+create_va_duplicate (response):
+```json
+{
+ "rq_uuid": "fbd39734-0000-0000-0000-000000000008",
+ "rs_datetime": "2026-11-26 10:06:17",
+ "error_code": "0014",
+ "error_message": "Duplicate Order ID"
+}
+```
+
+get_status (response):
+```json
+{
+ "rq_uuid": "baefa025-0000-0000-0000-000000000007",
+ "rs_datetime": "2026-11-26 10:14:00",
+ "error_code": "0000",
+ "error_message": "",
+ "comm_code": "SGWCONTOH",
+ "tx_id": "SG31516158283435J",
+ "order_id": "INV202600007",
+ "ccy_id": "IDR",
+ "amount": "750000",
+ "tx_status": "S",
+ "tx_reason": "",
+ "tx_date": "2026-11-26",
+ "created": "2026-11-26 10:06:16",
+ "expired": "2026-11-27 10:06:16",
+ "bank_name": "BANK CONTOH",
+ "product_name": "BCA ATM",
+ "product_value": "",
+ "payment_ref": "338746162U313G",
+ "merchant_code": "01"
+}
+```
+
+get_status_expired (response):
+```json
+{
+ "rq_uuid": "baefa025-0000-0000-0000-000000000008",
+ "rs_datetime": "2026-11-26 10:14:00",
+ "error_code": "0000",
+ "error_message": "",
+ "comm_code": "SGWCONTOH",
+ "tx_id": "SG31516158283436J",
+ "order_id": "INV202600009",
+ "ccy_id": "IDR",
+ "amount": "125000",
+ "tx_status": "EX",
+ "tx_reason": "",
+ "tx_date": "2026-11-25",
+ "created": "2026-11-25 09:00:00",
+ "expired": "2026-11-25 10:00:00",
+ "bank_name": "BANK CONTOH",
+ "product_name": "BCA ATM",
+ "product_value": "",
+ "payment_ref": "",
+ "merchant_code": "01"
+}
+```
 
 ## Notes
 - docs.espay.id was down (HTTP 522) during research; pages were read from web.archive.org copies: the 2026 captures (11 Aug 2026 for the virtual account, QRIS and host-to-host pages) and, for the legacy kit pages (signature, check status), the capture of 17 Nov 2025.

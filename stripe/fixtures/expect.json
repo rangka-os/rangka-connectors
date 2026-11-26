@@ -62,25 +62,11 @@
     "paid": false,
     "paid_amount": 0
   },
-  "create_payment_intent.json": {
-    "gateway_ref": "pi_contoh0001",
-    "status": "requires_payment_method",
-    "amount": 2500,
-    "currency": "usd",
-    "client_secret": "pi_contoh_secret_contoh"
-  },
   "get_payment_intent.json": {
     "gateway_ref": "pi_contoh0001",
     "status": "succeeded",
     "paid": true,
     "paid_amount": 2500
-  },
-  "create_refund.json": {
-    "refund_ref": "re_contoh0001",
-    "status": "succeeded",
-    "amount": 1000,
-    "gateway_ref": "pi_contoh0001",
-    "charge_id": "ch_contoh0001"
   },
   "get_event.json": {
     "event_type": "payment_intent.succeeded",

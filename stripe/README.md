@@ -3,14 +3,14 @@
 International card and wallet payments. A PaymentIntent is created on the server, the customer pays in your own front end
 with the `client_secret`, and Stripe sends events. Refunds go through the API.
 
-Status: Spec (public API reference; synthetic fixtures in `fixtures/`; no account used).
+Status: Spec (public API reference; synthetic fixtures in `fixtures/`; no account used). Runs today: trigger `payment_event`, `get_payment_intent`, `get_event`. `create_payment_intent` and `create_refund` are experimental (form bodies).
 
 ## Covers
 
 - Trigger `payment_event` (webhook): `payment_intent.succeeded`, `payment_intent.payment_failed`,
   `payment_intent.canceled`, `charge.refunded`. Emits `event_ref`, `gateway_ref` (the PaymentIntent id), `external_id`,
   `amount`, `currency`, and the flags `paid`, `failed`, `canceled`, `refunded`, `fully_refunded`.
-- Actions: `create_payment_intent`, `get_payment_intent`, `create_refund`, `get_event` (the confirm action).
+- Actions: `get_payment_intent`, `get_event` (the confirm action). Experimental, not run by the kernel yet: `create_payment_intent`, `create_refund` (Stripe takes form bodies only).
 
 ## Setup (owner)
 
@@ -40,8 +40,28 @@ block cannot read that header, so the trigger confirms every event with Stripe i
 - **Stripe-Signature check** (`experimental.webhook_verify`): parse `t` and every `v1` out of one header, HMAC-SHA256
   over `<t>.<raw body>` with the `webhook_secret` (every accepted version), accept if any `v1` matches, reject outside a
   300 second tolerance. Ignore `v0`, `secret`, `destination` and `payload` entries.
-- **Form-encoded request bodies** (`experimental.request_body_encoding: form`): the v1 API reads
-  `application/x-www-form-urlencoded` only; bodies in `connector.rk` use Stripe's bracket keys and must not be sent as JSON.
+- **form/multipart request bodies** (`experimental.request_body_encoding: form`): the v1 API reads
+  `application/x-www-form-urlencoded` only; the bodies of the experimental actions use Stripe's bracket keys and must not be sent as JSON.
+
+## Sample (experimental actions)
+
+`create_payment_intent` answer (`POST /v1/payment_intents`, amount 2500 usd, `metadata[external_id]=INV-2026-00007`):
+
+```json
+{"id": "pi_contoh0001", "object": "payment_intent", "amount": 2500, "amount_received": 0, "currency": "usd",
+ "status": "requires_payment_method", "latest_charge": null, "livemode": false,
+ "metadata": {"external_id": "INV-2026-00007"}, "client_secret": "pi_contoh_secret_contoh"}
+```
+Maps to `gateway_ref: pi_contoh0001`, `status: requires_payment_method`, `amount: 2500`, `currency: usd`, `client_secret`.
+
+`create_refund` answer (`POST /v1/refunds`, payment_intent pi_contoh0001, amount 1000):
+
+```json
+{"id": "re_contoh0001", "object": "refund", "amount": 1000, "charge": "ch_contoh0001", "currency": "usd",
+ "payment_intent": "pi_contoh0001", "reason": "requested_by_customer", "status": "succeeded",
+ "metadata": {"external_id": "RET-2026-00001"}}
+```
+Maps to `refund_ref: re_contoh0001`, `status: succeeded`, `amount: 1000`, `gateway_ref: pi_contoh0001`, `charge_id: ch_contoh0001`.
 
 ## Sources
 

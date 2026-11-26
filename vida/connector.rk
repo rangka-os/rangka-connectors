@@ -111,44 +111,6 @@ triggers:
       # the Indonesia Verification payload is not on the pages read: the KYC outcome comes from get_kyc_status
       verified: "false == true"
 actions:
-  # https://docs.vida.id/identity-stack/sign/digital-signature/vsp-openapi/api-reference/document-upload.md
-  - name: upload_document
-    label: {id: Unggah dokumen}
-    request:
-      method: POST
-      url: https://{auth.environment_url}/document/external-api/rest/v1/document
-      headers:
-        Authorization: 'Bearer {auth.access_token}'
-        Content-Type: multipart/form-data
-      body:
-        file: '{input.file}'
-        creator_email: '{auth.creator_email}'
-    input:
-      - {name: file, type: data, required: true, help: {id: 'PDF dari print format (maks 50 MB, 500 halaman), dikirim sebagai berkas multipart'}}
-    output:
-      document_id: data.id
-    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
-  # https://docs.vida.id/identity-stack/sign/digital-signature/vsp-openapi/api-reference/create-envelope.md
-  - name: create_envelope
-    label: {id: Buat envelope tanda tangan}
-    request:
-      method: POST
-      url: https://{auth.environment_url}/core/external-api/rest/v1/envelope
-      headers:
-        Authorization: 'Bearer {auth.access_token}'
-        Content-Type: multipart/form-data
-      body:
-        document_ids: '{input.document_ids}'
-        creator_email: '{auth.creator_email}'
-        envelope_details: '{input.envelope_details}'
-    input:
-      - {name: external_id, type: data, required: true, help: {id: 'Nomor dokumen kita; jadi kunci idempotensi'}}
-      - {name: document_ids, type: json, required: true, help: {id: 'Daftar document_id dari upload_document (maks 10)'}}
-      - {name: envelope_details, type: json, required: true, help: {id: 'Objek JSON envelope_details menurut dokumentasi VIDA (nama, urutan, tipe tanda tangan, penerima, bidang). Dikirim sebagai teks JSON'}}
-    output:
-      envelope_id: data.id
-    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
-    idempotency: input.external_id
   # https://docs.vida.id/identity-stack/sign/digital-signature/vsp-openapi/api-reference/start-envelope-signature.md
   - name: start_signature
     label: {id: Mulai penandatanganan}
@@ -361,9 +323,48 @@ experimental:
     body: grant_type=client_credentials&client_id={auth.client_id}&client_secret={auth.client_secret}
     store: {access_token: access_token, expires_in: expires_in}
     refresh_before_seconds: 60
-  # upload_document and create_envelope are multipart/form-data (a file part, and envelope_details as a JSON text part);
-  # the 0.5 request body is JSON only.
-  multipart: [upload_document, create_envelope]
+  # Rule 14: upload_document and create_envelope are multipart/form-data (a file part, and envelope_details as a JSON text
+  # part) and the VIDA pages document no JSON variant; the kernel sends JSON only, so they are here, not under actions:.
+  # Unchanged otherwise. Until they run, start_signature and the rest need an envelope made in the VIDA Sign dashboard.
+  actions:
+    # https://docs.vida.id/identity-stack/sign/digital-signature/vsp-openapi/api-reference/document-upload.md
+    - name: upload_document
+      label: {id: Unggah dokumen}
+      request:
+        method: POST
+        url: https://{auth.environment_url}/document/external-api/rest/v1/document
+        headers:
+          Authorization: 'Bearer {auth.access_token}'
+          Content-Type: multipart/form-data
+        body:
+          file: '{input.file}'
+          creator_email: '{auth.creator_email}'
+      input:
+        - {name: file, type: data, required: true, help: {id: 'PDF dari print format (maks 50 MB, 500 halaman), dikirim sebagai berkas multipart'}}
+      output:
+        document_id: data.id
+      retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    # https://docs.vida.id/identity-stack/sign/digital-signature/vsp-openapi/api-reference/create-envelope.md
+    - name: create_envelope
+      label: {id: Buat envelope tanda tangan}
+      request:
+        method: POST
+        url: https://{auth.environment_url}/core/external-api/rest/v1/envelope
+        headers:
+          Authorization: 'Bearer {auth.access_token}'
+          Content-Type: multipart/form-data
+        body:
+          document_ids: '{input.document_ids}'
+          creator_email: '{auth.creator_email}'
+          envelope_details: '{input.envelope_details}'
+      input:
+        - {name: external_id, type: data, required: true, help: {id: 'Nomor dokumen kita; jadi kunci idempotensi'}}
+        - {name: document_ids, type: json, required: true, help: {id: 'Daftar document_id dari upload_document (maks 10)'}}
+        - {name: envelope_details, type: json, required: true, help: {id: 'Objek JSON envelope_details menurut dokumentasi VIDA (nama, urutan, tipe tanda tangan, penerima, bidang). Dikirim sebagai teks JSON'}}
+      output:
+        envelope_id: data.id
+      retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+      idempotency: input.external_id
   token_sso:
     # KYC and the standalone e-Meterai API: the Keycloak-style token page
     # https://docs.vida.id/identity-stack/sign/e-meterai-stamp/api-integration/e-meterai-api/api-reference/authentication.md

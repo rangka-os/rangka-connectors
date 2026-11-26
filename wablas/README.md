@@ -9,13 +9,14 @@ Status: **Spec**, checked against synthetic fixtures only. `experimental.risk.le
 
 | | Name | Wablas API |
 | --- | --- | --- |
-| Action | `send_text {to, text, message_ref}` | `POST /api/send-message` |
-| Action | `send_image`, `send_document`, `send_video` `{to, file_url, caption, message_ref}` | `POST /api/send-image`, `/send-document`, `/send-video` (public URL) |
+| Action | `send_text {to, text, message_ref}` | `POST /api/v2/send-message` (JSON `{data: [ {...} ]}`, one item) |
+| Action | `send_image`, `send_document`, `send_video` `{to, file_url, caption, message_ref}` | `POST /api/v2/send-image`, `/v2/send-document`, `/v2/send-video` (JSON, public URL) |
 | Action | `get_device_info` | `GET /api/device/info?token=` (secret in the query: validator warning `secret_in_query`, accepted) |
 | Trigger | `message_in` | Webhook URL for inbound message |
 | Trigger | `message_status` | Tracking URL (pending, delivered, received, sent, read, cancel, rejected) |
 | Trigger | `device_status` | device webhook (connected, disconnected) |
 
+Sends use the documented v2 JSON endpoints (the v1 endpoints are form-encoded, which the kernel cannot send, rule 14); one message per call, though v2 takes up to 50.
 Every call goes to the account's own Wablas server (`auth.api_host`, for example `deu.wablas.com`). POST calls use
 `Authorization: <token>.<secret_key>`. HTTP 200 is not enough: read `ok` (`status`). A send answers "pending" (queued); `message_ref` is the
 Wablas message id, and `message_ref` input is also sent as `ref_id`. Wablas says ref_id is a tracking key, not an idempotency guarantee:

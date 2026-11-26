@@ -6,7 +6,5 @@
   "event_status_invalid.json": {"kind": "status", "message_ref": "80367171", "status": "invalid", "state": null, "state_id": null, "failed": false},
   "event_device.json": {"kind": "device", "device": "6281200000001", "status": "connect", "message_ref": null, "reason": null, "at": "1764200300", "failed": false},
   "event_device_disconnect.json": {"kind": "device", "status": "disconnect", "reason": "logout from phone"},
-  "send_text.json": {"ok": true, "message_ref": "80367170", "request_ref": 2937124, "process": "pending", "reason": null},
-  "send_media.json": {"ok": true, "message_ref": "80367170", "reason": null},
   "get_device.json": {"ok": true, "device_status": "connect", "quota": "78", "package": "Reguler", "reason": null}
 }

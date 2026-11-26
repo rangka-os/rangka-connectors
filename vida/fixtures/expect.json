@@ -1,10 +1,4 @@
 {
- "upload_document.json": {
-  "document_id": "11111111-0000-0000-0000-000000000001"
- },
- "create_envelope.json": {
-  "envelope_id": "22222222-0000-0000-0000-000000000002"
- },
  "start_signature.json": {
   "envelope_ref": "22222222-0000-0000-0000-000000000002",
   "status": "PENDING"

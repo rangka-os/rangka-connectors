@@ -7,6 +7,7 @@
 # https://docs.gupshup.io/docs/webhooks and https://docs.gupshup.io/docs/set-webhookcallback-url.md (callback URL).
 #
 # Auth: the account API key in the `apikey` header; requests are form-encoded (application/x-www-form-urlencoded),
+# which the kernel cannot send (rule 14), so send_template and send_text sit under experimental.actions;
 # `template` and `message` are JSON texts inside the form; the answer is JSON {status: "submitted", messageId}.
 #
 # Webhook: Gupshup posts one JSON shape per event, version 2: type "message" (inbound) or "message-event" (delivery),
@@ -66,62 +67,63 @@ triggers:
       delivered: "false == true"
       read: "false == true"
       failed: "false == true"
-actions:
-  # https://docs.gupshup.io/docs/template-messages
-  - name: send_template
-    label: {id: Kirim pesan template}
-    request:
-      method: POST
-      url: https://api.gupshup.io/wa/api/v1/template/msg
-      headers: {apikey: '{auth.api_key}', Content-Type: application/x-www-form-urlencoded}
-      body:
-        source: '{auth.source}'
-        destination: '{input.to}'
-        template: '{input.template}'
-        'src.name': '{auth.app_name}'
-        channel: whatsapp
-    input:
-      - {name: to, type: phone, required: true, help: {id: 'Nomor tujuan tanpa +, misalnya 6281200000001'}}
-      - {name: template, type: data, required: true, help: {id: 'Teks JSON {"id":"<id template>","params":["nilai1","nilai2"]}, parameter sesuai urutan'}}
-      - {name: idempotency_key, type: data}
-    output:
-      message_ref: messageId
-      status: status
-    retry:
-      max: 3
-      backoff: exponential
-      on: [429, 500, 502, 503]
-    idempotency: input.idempotency_key
-  # Only inside the 24-hour window after the customer's last message.
-  # https://docs.gupshup.io/reference/session-text-message.md
-  - name: send_text
-    label: {id: Kirim pesan teks (jendela 24 jam)}
-    request:
-      method: POST
-      url: https://api.gupshup.io/wa/api/v1/msg
-      headers: {apikey: '{auth.api_key}', Content-Type: application/x-www-form-urlencoded}
-      body:
-        source: '{auth.source}'
-        destination: '{input.to}'
-        message: '{input.message}'
-        'src.name': '{auth.app_name}'
-        channel: whatsapp
-    input:
-      - {name: to, type: phone, required: true}
-      - {name: message, type: data, required: true, help: {id: 'Teks JSON {"type":"text","text":"Halo"}'}}
-      - {name: idempotency_key, type: data}
-    output:
-      message_ref: messageId
-      status: status
-    retry:
-      max: 3
-      backoff: exponential
-      on: [429, 500, 502, 503]
-    idempotency: input.idempotency_key
 limits:
   note: {id: 'Template hanya untuk pengguna yang sudah opt-in. Pesan teks bebas hanya dalam jendela 24 jam.'}
 experimental:
-  request_body_encoding: form
+  # Gupshup takes form-urlencoded bodies only (docs show --header Content-Type: application/x-www-form-urlencoded);
+  # the kernel JSON-marshals every non-GET body (rule 14), so both sends wait for form request bodies.
+  actions:
+    # https://docs.gupshup.io/docs/template-messages
+    - name: send_template
+      label: {id: Kirim pesan template}
+      request:
+        method: POST
+        url: https://api.gupshup.io/wa/api/v1/template/msg
+        headers: {apikey: '{auth.api_key}', Content-Type: application/x-www-form-urlencoded}
+        body:
+          source: '{auth.source}'
+          destination: '{input.to}'
+          template: '{input.template}'
+          'src.name': '{auth.app_name}'
+          channel: whatsapp
+      input:
+        - {name: to, type: phone, required: true, help: {id: 'Nomor tujuan tanpa +, misalnya 6281200000001'}}
+        - {name: template, type: data, required: true, help: {id: 'Teks JSON {"id":"<id template>","params":["nilai1","nilai2"]}, parameter sesuai urutan'}}
+        - {name: idempotency_key, type: data}
+      output:
+        message_ref: messageId
+        status: status
+      retry:
+        max: 3
+        backoff: exponential
+        on: [429, 500, 502, 503]
+      idempotency: input.idempotency_key
+    # Only inside the 24-hour window after the customer's last message.
+    # https://docs.gupshup.io/reference/session-text-message.md
+    - name: send_text
+      label: {id: Kirim pesan teks (jendela 24 jam)}
+      request:
+        method: POST
+        url: https://api.gupshup.io/wa/api/v1/msg
+        headers: {apikey: '{auth.api_key}', Content-Type: application/x-www-form-urlencoded}
+        body:
+          source: '{auth.source}'
+          destination: '{input.to}'
+          message: '{input.message}'
+          'src.name': '{auth.app_name}'
+          channel: whatsapp
+      input:
+        - {name: to, type: phone, required: true}
+        - {name: message, type: data, required: true, help: {id: 'Teks JSON {"type":"text","text":"Halo"}'}}
+        - {name: idempotency_key, type: data}
+      output:
+        message_ref: messageId
+        status: status
+      retry:
+        max: 3
+        backoff: exponential
+        on: [429, 500, 502, 503]
+      idempotency: input.idempotency_key
   # What the flags would be once the callback can be authenticated (an IP allowlist check, or a signature Gupshup adds).
   flags:
     delivered: "type == 'message-event' && (payload.type == 'delivered' || payload.type == 'read')"
