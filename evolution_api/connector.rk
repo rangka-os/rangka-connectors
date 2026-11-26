@@ -17,9 +17,9 @@
 #                  multipart/form-data with a binary media; the repo DTO (SendMediaDto) takes JSON {number, mediatype,
 #                  mimetype, caption, fileName, media} with media a URL or base64. This spec uses the JSON form. CONFIRM.
 #   connection     https://docs.evolutionfoundation.com.br/evolution-api/get-connection-state.md ; GET
-#                  /instance/connectionState/{instance} -> {instance:{instanceName, state: open|close|connecting}}
+#                  /instance/connectionState/{auth.instance} -> {instance:{instanceName, state: open|close|connecting}}
 #   webhooks       https://docs.evolutionfoundation.com.br/evolution-api/configuration/webhooks.md and set-webhook.md
-#                  (POST /webhook/set/{instance}: enabled, url, events, headers, base64, webhook_by_events)
+#                  (POST /webhook/set/{auth.instance}: enabled, url, events, headers, base64, webhook_by_events)
 #   payload shapes src/api/integrations/event/webhook/webhook.controller.ts (envelope event, instance, data, destination,
 #                  date_time, sender, server_url, apikey), whatsapp.baileys.service.ts (messages.upsert data is the message
 #                  with key, pushName, message, messageType, messageTimestamp, status, source; messages.update data is
@@ -67,6 +67,14 @@ experimental:
 auth:
   type: token
   fields:
+    - name: base_host
+      label: {id: Alamat server Evolution API}
+      required: true
+      help: {id: 'Alamat server Evolution API Anda tanpa https://, misalnya evo.perusahaan.id (wajib https)'}
+    - name: instance
+      label: {id: Nama instance}
+      required: true
+      help: {id: 'Nama instance WhatsApp di Evolution API'}
     - name: api_key
       label: {id: API key Evolution API}
       secret: true
@@ -104,13 +112,13 @@ triggers:
       connection_state: "event == 'connection.update' ? data.state : null"
       status_reason: "event == 'connection.update' ? data.statusReason : null"
 actions:
-  # https://docs.evolutionfoundation.com.br/evolution-api/send-text-message.md : POST /message/sendText/{instance}.
+  # https://docs.evolutionfoundation.com.br/evolution-api/send-text-message.md : POST /message/sendText/{auth.instance}.
   # number is the international number without + (6281200000001). Answer: the sent message (key, message, status).
   - name: send_text
     label: {id: Kirim teks WhatsApp, en: Send a WhatsApp text}
     request:
       method: POST
-      url: https://{base_host}/message/sendText/{instance}
+      url: https://{auth.base_host}/message/sendText/{auth.instance}
       headers:
         apikey: '{auth.api_key}'
         Content-Type: application/json
@@ -125,13 +133,13 @@ actions:
       message_ref: key.id
       remote_jid: key.remoteJid
       status: status
-  # https://docs.evolutionfoundation.com.br/evolution-api/send-media-message.md : POST /message/sendMedia/{instance}.
+  # https://docs.evolutionfoundation.com.br/evolution-api/send-media-message.md : POST /message/sendMedia/{auth.instance}.
   # mediatype is image, video, audio or document; media is a URL or base64 (see the header note on the doc discrepancy).
   - name: send_media
     label: {id: Kirim media WhatsApp, en: Send WhatsApp media}
     request:
       method: POST
-      url: https://{base_host}/message/sendMedia/{instance}
+      url: https://{auth.base_host}/message/sendMedia/{auth.instance}
       headers:
         apikey: '{auth.api_key}'
         Content-Type: application/json
@@ -154,12 +162,12 @@ actions:
       message_ref: key.id
       remote_jid: key.remoteJid
       status: status
-  # https://docs.evolutionfoundation.com.br/evolution-api/get-connection-state.md : GET /instance/connectionState/{instance}
+  # https://docs.evolutionfoundation.com.br/evolution-api/get-connection-state.md : GET /instance/connectionState/{auth.instance}
   - name: get_connection_state
     label: {id: Status koneksi WhatsApp, en: WhatsApp connection state}
     request:
       method: GET
-      url: https://{base_host}/instance/connectionState/{instance}
+      url: https://{auth.base_host}/instance/connectionState/{auth.instance}
       headers:
         apikey: '{auth.api_key}'
         Accept: application/json
@@ -174,6 +182,3 @@ actions:
 limits:
   rate: 1 requests/s, and no bursts (a conservative cap for an unofficial stack; the vendor publishes no limit)
   note: {id: 'Tidak resmi: nomor bisa diblokir. Jangan kirim massal atau ke yang belum setuju; pesan penting pakai whatsapp_business.'}
-settings:
-  - {name: base_host, type: data, required: true, help: {id: 'Alamat server Evolution API Anda tanpa https://, misalnya evo.perusahaan.id (wajib https)'}}
-  - {name: instance, type: data, required: true, help: {id: 'Nama instance WhatsApp di Evolution API'}}

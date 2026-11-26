@@ -31,7 +31,7 @@ Keep flows to replies and notifications a customer expects.
 ## Setup for the owner
 
 1. Run WAHA behind HTTPS (reverse proxy). The kernel sends the API key only over https.
-2. Connector settings: `base_host` (for example `waha.perusahaan.id`), `session` (for example `default`); auth `api_key`
+2. Auth fields `base_host` (for example `waha.perusahaan.id`), `session` (for example `default`), `api_key`
    (the plain `WAHA_API_KEY`, not its sha512) and `webhook_hmac_key` (a long random string).
 3. Register ONE webhook on the session (`POST /api/sessions` or `PUT /api/sessions/{session}`), with the same key:
 
@@ -50,8 +50,8 @@ Keep flows to replies and notifications a customer expects.
 ## Needs from the kernel
 
 - **Owner-declared host (blocks the connector).** The host is the owner's own server. The kernel matches the request
-  host exactly against `hosts:` and drops templated hosts, so it refuses to send the API key to `{base_host}`. `hosts:`
-  is left out and the host is the setting `base_host` (as in `infobip/`). Until the kernel accepts a host the owner
+  host exactly against `hosts:` and drops templated hosts, so it refuses to send the API key to `{auth.base_host}`. `hosts:`
+  is left out and the host is the auth field `base_host` (as in `infobip/`). Until the kernel accepts a host the owner
   declares, the actions are refused. See `experimental.hosts_needed`.
 - Optional: per-kind routing (`experimental.split`) so one hook URL can feed `waha_message_received`,
   `waha_message_ack` and `waha_session_status` separately.

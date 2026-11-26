@@ -18,7 +18,7 @@ tax, income recipients, signers, NPWP/NIK verification, user management, `/get-t
 1. Register at https://pajak.io and ask support (https://pajak.io/h2h-solution) to enable the OpenAPI.
 2. Get the user token (dashboard or support; sandbox and production tokens differ).
 3. Encode the token to base64 yourself and store the result as the `token` field (the kernel cannot encode it).
-4. Set `environment` to `sandbox-openapi.pajak.io` to test, `openapi.pajak.io` for production.
+4. Set the `api_host` auth field to `sandbox-openapi.pajak.io` to test, `openapi.pajak.io` for production.
 5. Flow idea: Rangka invoice -> `create_vat_output` (autoUpload false first) -> poll `get_vat_output` until
    `approved` -> store `nofa` on the invoice.
 

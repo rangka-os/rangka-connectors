@@ -17,7 +17,7 @@
 # BLOCKED UNTIL THE KERNEL ALLOWS OWNER-DECLARED HOSTS: the server is the owner's own (http(s)://their-host:3000), so no
 # host can be written here. The kernel matches the request host exactly against hosts: (render.go allowedHosts) and drops
 # templated hosts, so it refuses to send the API key to {base_host}. This connector therefore declares NO hosts:, takes
-# the host as the setting base_host, and the send and status actions are refused until the kernel accepts an
+# the host as the auth field base_host, and the send and status actions are refused until the kernel accepts an
 # owner-declared host (experimental.hosts_needed). The kernel also sends secrets only over https, so the owner's WAHA
 # must sit behind TLS (a reverse proxy, as the WAHA docs recommend).
 #
@@ -60,6 +60,14 @@ auth:
       secret: true
       required: true
       help: {id: 'Nilai WAHA_API_KEY di server Anda (kunci biasa, bukan hash sha512). Dikirim sebagai header X-Api-Key'}
+    - name: base_host
+      label: {id: Alamat server WAHA}
+      required: true
+      help: {id: 'Alamat server WAHA Anda tanpa https://, misalnya waha.perusahaan.id (wajib https lewat reverse proxy)'}
+    - name: session
+      label: {id: Nama sesi WAHA}
+      required: true
+      help: {id: 'Nama sesi WAHA, misalnya default'}
     - name: webhook_hmac_key
       label: {id: Kunci HMAC webhook}
       secret: true
@@ -104,13 +112,13 @@ actions:
     label: {id: Kirim teks WhatsApp, en: Send a WhatsApp text}
     request:
       method: POST
-      url: https://{base_host}/api/sendText
+      url: https://{auth.base_host}/api/sendText
       headers:
         X-Api-Key: '{auth.api_key}'
         Content-Type: application/json
         Accept: application/json
       body:
-        session: '{settings.session}'
+        session: '{auth.session}'
         chatId: '{input.chat_id}'
         text: '{input.text}'
     input:
@@ -124,13 +132,13 @@ actions:
     label: {id: Kirim gambar WhatsApp, en: Send a WhatsApp image}
     request:
       method: POST
-      url: https://{base_host}/api/sendImage
+      url: https://{auth.base_host}/api/sendImage
       headers:
         X-Api-Key: '{auth.api_key}'
         Content-Type: application/json
         Accept: application/json
       body:
-        session: '{settings.session}'
+        session: '{auth.session}'
         chatId: '{input.chat_id}'
         file:
           mimetype: '{input.mimetype}'
@@ -151,13 +159,13 @@ actions:
     label: {id: Kirim berkas WhatsApp, en: Send a WhatsApp file}
     request:
       method: POST
-      url: https://{base_host}/api/sendFile
+      url: https://{auth.base_host}/api/sendFile
       headers:
         X-Api-Key: '{auth.api_key}'
         Content-Type: application/json
         Accept: application/json
       body:
-        session: '{settings.session}'
+        session: '{auth.session}'
         chatId: '{input.chat_id}'
         file:
           mimetype: '{input.mimetype}'
@@ -179,7 +187,7 @@ actions:
     label: {id: Status sesi WhatsApp, en: WhatsApp session status}
     request:
       method: GET
-      url: https://{base_host}/api/sessions/{settings.session}
+      url: https://{auth.base_host}/api/sessions/{auth.session}
       headers:
         X-Api-Key: '{auth.api_key}'
         Accept: application/json
@@ -196,6 +204,3 @@ actions:
 limits:
   rate: 1 requests/s, and no bursts (a conservative cap for an unofficial stack; the vendor publishes no limit)
   note: {id: 'Tidak resmi: nomor bisa diblokir. Jangan kirim massal atau ke yang belum setuju; pesan penting pakai whatsapp_business.'}
-settings:
-  - {name: base_host, type: data, required: true, help: {id: 'Alamat server WAHA Anda tanpa https://, misalnya waha.perusahaan.id (wajib https lewat reverse proxy)'}}
-  - {name: session, type: data, required: true, help: {id: 'Nama sesi WAHA, misalnya default'}}

@@ -29,7 +29,7 @@ Keep flows to replies and notifications a customer expects.
 ## Setup for the owner
 
 1. Run the server behind HTTPS. The kernel sends the `apikey` only over https.
-2. Connector settings: `base_host` (for example `evo.perusahaan.id`), `instance` (the instance name); auth `api_key`
+2. Auth fields `base_host` (for example `evo.perusahaan.id`), `instance` (the instance name), `api_key`
    (the global `AUTHENTICATION_API_KEY` or the instance token) and `webhook_token` (a long random string).
 3. Set ONE webhook on the instance, keeping `webhook_by_events` false (so every event goes to one URL):
 
@@ -47,7 +47,7 @@ Keep flows to replies and notifications a customer expects.
 ## Needs from the kernel
 
 - **Owner-declared host (blocks the connector).** Same as `waha/`: the host is the owner's server, the kernel refuses to
-  send the `apikey` to a templated host, so `hosts:` is left out and the host is the setting `base_host`
+  send the `apikey` to a templated host, so `hosts:` is left out and the host is the auth field `base_host`
   (`experimental.hosts_needed`).
 - Optional: per-kind routing (`experimental.split`).
 
