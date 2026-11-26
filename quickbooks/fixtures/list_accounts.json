@@ -1,0 +1,1 @@
+{"QueryResponse": {"Account": [{"Id": "42", "Name": "Biaya Contoh", "AccountType": "Expense", "Classification": "Expense", "Active": true, "SyncToken": "0"}], "startPosition": 1, "maxResults": 1}, "time": "2026-11-27T04:00:00-08:00"}

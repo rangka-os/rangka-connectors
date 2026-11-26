@@ -1,0 +1,1 @@
+{"Id":"a1b2c3d4-0000-4000-8000-000000000008","Status":"OK","TaxRates":[{"Name":"PPN Contoh","TaxType":"INPUT","Status":"ACTIVE","DisplayTaxRate":11.0,"EffectiveRate":11.0,"TaxComponents":[{"Name":"PPN","Rate":11.0,"IsCompound":false,"IsNonRecoverable":false}]}]}

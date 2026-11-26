@@ -1,0 +1,3 @@
+key: contoh-verifier-token
+body: qbo_event.json (the file bytes as stored)
+intuit-signature: whJUN9TyiG3Whz1Lc2bi9fOkK2OjXqA/AS4QA92q4Pg=

@@ -1,0 +1,1 @@
+{"QueryResponse": {"TaxRate": [{"Id": "1", "Name": "PPN 11", "RateValue": 11, "Active": true}], "startPosition": 1, "maxResults": 1}, "time": "2026-11-27T04:00:00-08:00"}

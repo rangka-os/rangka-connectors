@@ -1,0 +1,53 @@
+{
+ "xero_event.json": {
+  "event_ref": "11111111-1111-4111-8111-111111111111:INVOICE:UPDATE:2026-11-27T03:12:43.883",
+  "resource_id": "11111111-1111-4111-8111-111111111111",
+  "category": "INVOICE",
+  "event_type": "UPDATE",
+  "tenant_type": "ORGANISATION"
+ },
+ "xero_event_contact.json": {
+  "event_ref": "33333333-3333-4333-8333-333333333333:CONTACT:CREATE:2026-11-27T04:00:01.120",
+  "category": "CONTACT",
+  "event_type": "CREATE"
+ },
+ "create_manual_journal.json": {
+  "journal_id": "44444444-4444-4444-8444-444444444444",
+  "status": "DRAFT",
+  "posted": false
+ },
+ "create_manual_journal_posted.json": {
+  "status": "POSTED",
+  "posted": true
+ },
+ "get_manual_journal.json": {
+  "status": "DRAFT",
+  "posted": false
+ },
+ "create_invoice.json": {
+  "invoice_id": "11111111-1111-4111-8111-111111111111",
+  "invoice_number": "INV-2026-00007",
+  "status": "DRAFT",
+  "total_raw": 750000.0,
+  "amount_due_raw": 750000.0,
+  "currency_code": "IDR"
+ },
+ "get_invoice.json": {
+  "status": "PAID",
+  "amount_due_raw": 0.0,
+  "amount_paid_raw": 750000.0,
+  "type": "ACCREC"
+ },
+ "upsert_contact.json": {
+  "contact_id": "33333333-3333-4333-8333-333333333333",
+  "status": "ACTIVE"
+ },
+ "list_contacts.json": {
+  "page_count": 1,
+  "item_count": 1
+ },
+ "upsert_item.json": {
+  "item_id": "55555555-5555-4555-8555-555555555555",
+  "code": "BRG-001"
+ }
+}

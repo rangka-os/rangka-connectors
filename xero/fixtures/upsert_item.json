@@ -1,0 +1,1 @@
+{"Id":"a1b2c3d4-0000-4000-8000-000000000006","Status":"OK","Items":[{"ItemID":"55555555-5555-4555-8555-555555555555","Code":"BRG-001","Name":"Barang Contoh","IsSold":true,"IsPurchased":false,"SalesDetails":{"UnitPrice":50000.0,"AccountCode":"200","TaxType":"NONE"}}]}

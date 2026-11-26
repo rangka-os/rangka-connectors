@@ -1,0 +1,474 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# QuickBooks Online (accounting): push journal entries, invoices and bills, customers, vendors and items; pull the chart
+# of accounts and tax codes for mapping; receive webhook notices of changes.
+# Docs (Intuit developer, Accounting API v3; the developer.intuit.com reference pages are rendered in the browser and could
+# not be read by the research tool, so request shapes come from Intuit's official Postman collection of the Accounting API,
+# "QuickBooks Online V3API Collections - OAuth2", plus the facts quoted in README Sources; check each body against
+# the API Explorer with a sandbox company before real use):
+#   API reference     https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/journalentry
+#                     (same layout for invoice, bill, customer, vendor, item, account, taxcode, taxrate, query)
+#   minor versions    https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api/minor-versions
+#   webhooks          https://developer.intuit.com/app/developer/qbo/docs/develop/webhooks
+#   OAuth 2.0         https://developer.intuit.com/app/developer/qbo/docs/develop/authentication-and-authorization/oauth-2.0
+#   OpenID discovery  https://developer.api.intuit.com/.well-known/openid_configuration (token endpoint
+#                     https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer, lists client_secret_post and client_secret_basic)
+#
+# Auth: OAuth 2.0. The kernel sends the pasted access token as Bearer and refreshes it at the token endpoint with
+# grant_type=refresh_token, client_id and client_secret in the form body (client_secret_post, which the discovery document
+# lists). Intuit rotates the refresh token: the answer carries a new refresh_token (x_refresh_token_expires_in), and the old
+# one stops working; oauth.go stores the new one whenever it differs (oauth.go:162-167). A refresh token unused for 100 days
+# expires, so a connector the flows never call needs a reconnect. The realm (company) id is in every path, so it is the
+# auth field realm_id (rule 13). api_host is quickbooks.api.intuit.com (production) or sandbox-quickbooks.api.intuit.com
+# (sandbox company with sandbox keys). The consent screen is not run by the kernel (experimental.consent).
+#
+# minorversion: every call sends minorversion=75 (setting minor_version): Intuit now serves any lower value as 75.
+# Idempotency: Intuit takes a requestid query parameter on writes; a retry with the same requestid returns the first
+# result instead of creating a duplicate. Every write sends input.ref as requestid (max 50 characters) and as the
+# kernel idempotency key.
+#
+# Money: QuickBooks amounts are decimal numbers; IDR has no decimals, so a flow sends whole rupiah (and the company must be
+# set up with IDR as home currency, or a CurrencyRef on the document). Posting: QuickBooks has no draft for journal entries,
+# invoices or bills: a document exists once the answer carries its Id and SyncToken. The actions answer those and nothing
+# else is claimed. A failed write answers HTTP 400 with a Fault, which the kernel treats as an error.
+#
+# Updates: QuickBooks updates a customer, vendor or item by sending its Id and current SyncToken in the same POST (sparse=true
+# changes only the fields sent). upsert_* take id and sync_token for that; read the SyncToken with list_* first.
+#
+# Webhooks: Intuit signs the raw body with HMAC-SHA256 keyed by the app's Verifier Token, base64, header intuit-signature.
+# A wrong or missing signature is 401 (webhook.go verify). Intuit wants HTTP 200 within 3 seconds and retries later.
+# Notifications are thin (entity name, id, operation, lastUpdated) so they carry no money flag: a flow reads the document
+# with get_invoice.
+# WEBHOOK MAY BE NON-FUNCTIONAL: Intuit announced 15 May 2026 as the cutoff for moving webhooks to CloudEvents (a top-level
+# JSON array, content-type application/cloudevents-batch+json, intuit-notification-schema-version 2.0), and either format may
+# arrive during the migration, so the legacy eventNotifications body this trigger reads may already be gone. The kernel's
+# for_each cannot read a top-level array (webhook.go forEach reads body keys only): such a delivery passes the signature
+# check, answers 200 (Intuit stops retrying) and emits NOTHING, so events are dropped silently. The kernel does not look at the
+# content-type, so the array is parsed, but no emit runs. Until the kernel reads top-level arrays treat qbo_event as
+# unreliable and use the poll triggers below (invoice_changed, bill_changed, customer_changed), which read the Change Data
+# Capture endpoint GET /v3/company/{realmId}/cdc?entities=...&changedSince=... (listed with those two parameters in Intuit's
+# official Postman collection of the Accounting API).
+# CDC polls: the cursor is the `time` of the CDC answer (Intuit's server time) and becomes changedSince of the next poll
+# (rule 15: cursor and for_each name mapped output keys). changedSince is required, so the first poll (no cursor) starts at
+# today 00:00 UTC, string(today()) + 'T00:00:00Z' (today() is the kernel server's local date, as google_drive uses it): a new
+# connection does not replay earlier changes. CDC returns at most 1000 entities per entity type per answer (from memory) and
+# the kernel moves the cursor to server_time anyway, so changes past the cap are lost: poll often (every 5m here). The answer
+# shape CDCResponse[0].QueryResponse[0].<Entity> is from Intuit's documented CDC answer as I know it; the Postman collection
+# holds no sample, so check it once in the API Explorer.
+name: quickbooks
+label: {id: QuickBooks Online}
+summary:
+  id: Kirim jurnal, faktur, tagihan, pelanggan, pemasok dan barang ke QuickBooks Online; tarik daftar akun dan pajak.
+  en: Push journal entries, invoices, bills, customers, vendors and items to QuickBooks Online; pull accounts and tax codes.
+category: finance
+icon: book-2-line
+version: 0.1.0
+vendor: Intuit
+docs: https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/account
+money: true
+hosts: [quickbooks.api.intuit.com, sandbox-quickbooks.api.intuit.com, oauth.platform.intuit.com]
+settings:
+  - name: minor_version
+    label: {id: Minor version API}
+    default: "'75'"
+    help: {id: 'Parameter minorversion di setiap permintaan (75 adalah yang terendah yang masih dilayani Intuit)'}
+auth:
+  type: oauth2
+  token_url: https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer
+  fields:
+    - name: client_id
+      label: {id: Client ID aplikasi Intuit}
+      required: true
+      help: {id: 'developer.intuit.com > aplikasi > Keys and credentials (kunci Development untuk sandbox, Production untuk nyata)'}
+    - name: client_secret
+      label: {id: Client secret aplikasi Intuit}
+      secret: true
+      required: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Boleh kosong: kernel mengambilnya dari refresh token'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      required: true
+      help: {id: 'Dari persetujuan dengan scope com.intuit.quickbooks.accounting. Intuit mengganti refresh token; kernel menyimpan yang baru'}
+    - name: realm_id
+      label: {id: Realm ID (ID perusahaan)}
+      required: true
+      help: {id: 'Angka yang muncul di URL callback persetujuan (realmId), atau di Settings QuickBooks > Account and settings'}
+    - name: api_host
+      label: {id: Server API}
+      required: true
+      help: {id: 'sandbox-quickbooks.api.intuit.com untuk uji, quickbooks.api.intuit.com untuk perusahaan nyata'}
+    - name: verifier_token
+      label: {id: Verifier token webhook}
+      secret: true
+      help: {id: 'developer.intuit.com > aplikasi > Webhooks. Untuk memeriksa tanda tangan intuit-signature'}
+triggers:
+  # https://developer.intuit.com/app/developer/qbo/docs/develop/webhooks
+  # One endpoint URL per app for every entity and operation (rule 12). One event per changed entity: realm_id comes from the
+  # notification the entity sits in (for_each scope eventNotifications). Register /hooks/<org>/quickbooks/qbo_event.
+  - name: qbo_event
+    label: {id: Kabar dari QuickBooks, en: QuickBooks event}
+    via: webhook
+    verify:
+      signature:
+        header: intuit-signature
+        alg: hmac-sha256
+        key: verifier_token
+        encoding: base64
+    for_each: eventNotifications[].dataChangeEvent.entities[]
+    emit:
+      event_ref: "eventNotifications.realmId + ':' + item.name + ':' + item.id + ':' + item.operation + ':' + item.lastUpdated"
+      realm_id: eventNotifications.realmId
+      entity: item.name
+      entity_id: item.id
+      operation: item.operation
+      deleted_id: item.deletedId
+      last_updated: item.lastUpdated
+  # Change Data Capture polls (see the header): one trigger per entity, each calls cdc_changes with a fixed entity.
+  - name: invoice_changed
+    label: {id: Faktur baru atau berubah, en: Invoice created or changed}
+    via: poll
+    every: 5m
+    action: cdc_changes
+    input:
+      entities: "'Invoice'"
+      changed_since: "cursor != null ? cursor : string(today()) + 'T00:00:00Z'"
+    cursor: server_time
+    for_each: invoices[]
+    emit:
+      invoice_ref: "item.Id + ':' + item.SyncToken"
+      invoice_id: item.Id
+      sync_token: item.SyncToken
+      doc_number: item.DocNumber
+      total_raw: item.TotalAmt
+      balance_raw: item.Balance
+      status: item.status
+      last_updated: item.MetaData.LastUpdatedTime
+  - name: bill_changed
+    label: {id: Tagihan baru atau berubah, en: Bill created or changed}
+    via: poll
+    every: 5m
+    action: cdc_changes
+    input:
+      entities: "'Bill'"
+      changed_since: "cursor != null ? cursor : string(today()) + 'T00:00:00Z'"
+    cursor: server_time
+    for_each: bills[]
+    emit:
+      bill_ref: "item.Id + ':' + item.SyncToken"
+      bill_id: item.Id
+      sync_token: item.SyncToken
+      doc_number: item.DocNumber
+      total_raw: item.TotalAmt
+      balance_raw: item.Balance
+      status: item.status
+      last_updated: item.MetaData.LastUpdatedTime
+  - name: customer_changed
+    label: {id: Pelanggan baru atau berubah, en: Customer created or changed}
+    via: poll
+    every: 5m
+    action: cdc_changes
+    input:
+      entities: "'Customer'"
+      changed_since: "cursor != null ? cursor : string(today()) + 'T00:00:00Z'"
+    cursor: server_time
+    for_each: customers[]
+    emit:
+      customer_ref: "item.Id + ':' + item.SyncToken"
+      customer_id: item.Id
+      sync_token: item.SyncToken
+      display_name: item.DisplayName
+      active: item.Active
+      status: item.status
+      last_updated: item.MetaData.LastUpdatedTime
+actions:
+  # https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/changedatacapture
+  - name: cdc_changes
+    label: {id: Baca perubahan (CDC) QuickBooks}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v3/company/{auth.realm_id}/cdc
+      headers: {Accept: application/json}
+      query: {minorversion: '{settings.minor_version}', entities: '{input.entities}', changedSince: '{input.changed_since}'}
+    input:
+      - {name: entities, type: data, required: true, help: {id: 'Satu atau beberapa entitas dipisah koma, contoh Invoice'}}
+      - {name: changed_since, type: data, required: true, help: {id: 'Waktu ISO 8601'}}
+    output:
+      invoices: CDCResponse[0].QueryResponse[0].Invoice
+      bills: CDCResponse[0].QueryResponse[0].Bill
+      customers: CDCResponse[0].QueryResponse[0].Customer
+      server_time: time
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/journalentry
+  - name: create_journal_entry
+    label: {id: Buat jurnal QuickBooks}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v3/company/{auth.realm_id}/journalentry
+      headers: {Accept: application/json}
+      query: {minorversion: '{settings.minor_version}', requestid: '{input.ref}'}
+      body:
+        DocNumber: '{input.doc_number}'
+        TxnDate: '{input.date}'
+        PrivateNote: '{input.note}'
+        CurrencyRef: '{input.currency_ref}'
+        Line: '{input.lines}'
+    input:
+      - {name: ref, type: data, required: true, help: {id: 'Nomor jurnal di Rangka (maks 50). Jadi requestid'}}
+      - {name: doc_number, type: data, help: {id: 'Maks 21 karakter'}}
+      - {name: date, type: date}
+      - {name: note, type: text}
+      - {name: currency_ref, type: json, help: {id: '{"value": "IDR"} bila mata uang bukan mata uang dasar'}}
+      - {name: lines, type: json, required: true, help: {id: 'Baris JournalEntryLineDetail: PostingType Debit/Credit, AccountRef. Lihat README'}}
+    output:
+      journal_entry_id: JournalEntry.Id
+      sync_token: JournalEntry.SyncToken
+      doc_number: JournalEntry.DocNumber
+      txn_date: JournalEntry.TxnDate
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.ref
+  # https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/invoice
+  - name: create_invoice
+    label: {id: Buat faktur penjualan QuickBooks}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v3/company/{auth.realm_id}/invoice
+      headers: {Accept: application/json}
+      query: {minorversion: '{settings.minor_version}', requestid: '{input.ref}'}
+      body:
+        CustomerRef: {value: '{input.customer_id}'}
+        DocNumber: '{input.doc_number}'
+        TxnDate: '{input.date}'
+        DueDate: '{input.due_date}'
+        PrivateNote: '{input.note}'
+        CurrencyRef: '{input.currency_ref}'
+        GlobalTaxCalculation: '{input.tax_calculation}'
+        Line: '{input.lines}'
+    input:
+      - {name: ref, type: data, required: true, help: {id: 'Nomor faktur di Rangka (maks 50). Jadi requestid'}}
+      - {name: customer_id, type: data, required: true, help: {id: 'Id pelanggan QuickBooks dari upsert_customer'}}
+      - {name: doc_number, type: data, help: {id: 'Maks 21 karakter. Kosong: QuickBooks menomori sendiri bila diaktifkan'}}
+      - {name: date, type: date}
+      - {name: due_date, type: date}
+      - {name: note, type: text}
+      - {name: currency_ref, type: json}
+      - {name: tax_calculation, type: data, help: {id: 'TaxExcluded, TaxInclusive atau NotApplicable (perusahaan non-AS)'}}
+      - {name: lines, type: json, required: true, help: {id: 'Baris SalesItemLineDetail: ItemRef, Qty, UnitPrice. Lihat README'}}
+    output:
+      invoice_id: Invoice.Id
+      sync_token: Invoice.SyncToken
+      doc_number: Invoice.DocNumber
+      total_raw: Invoice.TotalAmt
+      balance_raw: Invoice.Balance
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.ref
+  # https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/invoice (read one)
+  - name: get_invoice
+    label: {id: Baca faktur QuickBooks}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v3/company/{auth.realm_id}/invoice/{input.invoice_id}
+      headers: {Accept: application/json}
+      query: {minorversion: '{settings.minor_version}'}
+    input:
+      - {name: invoice_id, type: data, required: true}
+    output:
+      invoice_id: Invoice.Id
+      sync_token: Invoice.SyncToken
+      doc_number: Invoice.DocNumber
+      total_raw: Invoice.TotalAmt
+      balance_raw: Invoice.Balance
+      due_date: Invoice.DueDate
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/bill
+  - name: create_bill
+    label: {id: Buat tagihan pemasok QuickBooks}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v3/company/{auth.realm_id}/bill
+      headers: {Accept: application/json}
+      query: {minorversion: '{settings.minor_version}', requestid: '{input.ref}'}
+      body:
+        VendorRef: {value: '{input.vendor_id}'}
+        DocNumber: '{input.doc_number}'
+        TxnDate: '{input.date}'
+        DueDate: '{input.due_date}'
+        PrivateNote: '{input.note}'
+        CurrencyRef: '{input.currency_ref}'
+        Line: '{input.lines}'
+    input:
+      - {name: ref, type: data, required: true, help: {id: 'Nomor tagihan di Rangka (maks 50). Jadi requestid'}}
+      - {name: vendor_id, type: data, required: true, help: {id: 'Id pemasok QuickBooks dari upsert_vendor'}}
+      - {name: doc_number, type: data, help: {id: 'Nomor tagihan dari pemasok (maks 21)'}}
+      - {name: date, type: date}
+      - {name: due_date, type: date}
+      - {name: note, type: text}
+      - {name: currency_ref, type: json}
+      - {name: lines, type: json, required: true, help: {id: 'Baris AccountBasedExpenseLineDetail: AccountRef. Lihat README'}}
+    output:
+      bill_id: Bill.Id
+      sync_token: Bill.SyncToken
+      doc_number: Bill.DocNumber
+      total_raw: Bill.TotalAmt
+      balance_raw: Bill.Balance
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.ref
+  # https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/customer
+  - name: upsert_customer
+    label: {id: Simpan pelanggan QuickBooks}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v3/company/{auth.realm_id}/customer
+      headers: {Accept: application/json}
+      query: {minorversion: '{settings.minor_version}', requestid: '{input.ref}'}
+      body:
+        Id: '{input.id}'
+        SyncToken: '{input.sync_token}'
+        sparse: '{input.sparse}'
+        DisplayName: '{input.display_name}'
+        PrimaryEmailAddr: '{input.email_addr}'
+        Notes: '{input.note}'
+    input:
+      - {name: ref, type: data, required: true, help: {id: 'Kode pelanggan di Rangka plus versi perubahan (maks 50). Jadi requestid'}}
+      - {name: id, type: data, help: {id: 'Isi (dengan sync_token) untuk mengubah pelanggan yang ada'}}
+      - {name: sync_token, type: data}
+      - {name: sparse, type: check, help: {id: 'Centang agar hanya field yang dikirim yang berubah'}}
+      - {name: display_name, type: data, required: true, help: {id: 'Harus unik di seluruh pelanggan, pemasok dan karyawan'}}
+      - {name: email_addr, type: json, help: {id: '{"Address": "contoh@example.com"}'}}
+      - {name: note, type: text}
+    output:
+      customer_id: Customer.Id
+      sync_token: Customer.SyncToken
+      display_name: Customer.DisplayName
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.ref
+  # https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/vendor
+  - name: upsert_vendor
+    label: {id: Simpan pemasok QuickBooks}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v3/company/{auth.realm_id}/vendor
+      headers: {Accept: application/json}
+      query: {minorversion: '{settings.minor_version}', requestid: '{input.ref}'}
+      body:
+        Id: '{input.id}'
+        SyncToken: '{input.sync_token}'
+        sparse: '{input.sparse}'
+        DisplayName: '{input.display_name}'
+        PrimaryEmailAddr: '{input.email_addr}'
+    input:
+      - {name: ref, type: data, required: true, help: {id: 'Kode pemasok di Rangka plus versi perubahan (maks 50). Jadi requestid'}}
+      - {name: id, type: data}
+      - {name: sync_token, type: data}
+      - {name: sparse, type: check}
+      - {name: display_name, type: data, required: true}
+      - {name: email_addr, type: json, help: {id: '{"Address": "contoh@example.com"}'}}
+    output:
+      vendor_id: Vendor.Id
+      sync_token: Vendor.SyncToken
+      display_name: Vendor.DisplayName
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.ref
+  # https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/item
+  - name: upsert_item
+    label: {id: Simpan barang atau jasa QuickBooks}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v3/company/{auth.realm_id}/item
+      headers: {Accept: application/json}
+      query: {minorversion: '{settings.minor_version}', requestid: '{input.ref}'}
+      body:
+        Id: '{input.id}'
+        SyncToken: '{input.sync_token}'
+        sparse: '{input.sparse}'
+        Name: '{input.name}'
+        Sku: '{input.sku}'
+        Type: '{input.type}'
+        UnitPrice: '{input.unit_price}'
+        IncomeAccountRef: '{input.income_account_ref}'
+        ExpenseAccountRef: '{input.expense_account_ref}'
+    input:
+      - {name: ref, type: data, required: true, help: {id: 'Kode barang di Rangka plus versi perubahan (maks 50). Jadi requestid'}}
+      - {name: id, type: data}
+      - {name: sync_token, type: data}
+      - {name: sparse, type: check}
+      - {name: name, type: data, required: true}
+      - {name: sku, type: data}
+      - {name: type, type: data, default: "'Service'", help: {id: 'Service atau NonInventory. Barang berstok (Inventory) perlu akun aset dan tanggal mulai: belum disediakan'}}
+      - {name: unit_price, type: currency, help: {id: Rupiah utuh}}
+      - {name: income_account_ref, type: json, help: {id: '{"value": "<Id akun pendapatan>"}'}}
+      - {name: expense_account_ref, type: json, help: {id: '{"value": "<Id akun biaya>"}'}}
+    output:
+      item_id: Item.Id
+      sync_token: Item.SyncToken
+      name: Item.Name
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.ref
+  # https://developer.intuit.com/app/developer/qbo/docs/learn/explore-the-quickbooks-online-api/data-queries (GET /query?query=...)
+  - name: list_accounts
+    label: {id: Daftar akun (chart of accounts) QuickBooks}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v3/company/{auth.realm_id}/query
+      headers: {Accept: application/json}
+      query: {minorversion: '{settings.minor_version}', query: '{input.statement}'}
+    input:
+      - {name: start, type: int, default: '1', help: {id: 'Posisi awal (mulai dari 1)'}}
+      - {name: max, type: int, default: '100', help: {id: 'Maks 1000 per jawaban'}}
+      - {name: active_only, type: check, default: 'true'}
+      # derived, leave it out: the statement (a request template only fills placeholders)
+      - {name: statement, type: data, default: "input.active_only ? 'select * from Account where Active = true startposition ' + string(input.start) + ' maxresults ' + string(input.max) : 'select * from Account startposition ' + string(input.start) + ' maxresults ' + string(input.max)"}
+    output:
+      accounts: QueryResponse.Account
+      start_position: QueryResponse.startPosition
+      max_results: QueryResponse.maxResults
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/taxcode (tax codes a line refers to)
+  - name: list_tax_codes
+    label: {id: Daftar kode pajak QuickBooks}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v3/company/{auth.realm_id}/query
+      headers: {Accept: application/json}
+      query: {minorversion: '{settings.minor_version}', query: '{input.statement}'}
+    input:
+      - {name: start, type: int, default: '1'}
+      - {name: max, type: int, default: '100'}
+      - {name: statement, type: data, default: "'select * from TaxCode startposition ' + string(input.start) + ' maxresults ' + string(input.max)"}
+    output:
+      tax_codes: QueryResponse.TaxCode
+      start_position: QueryResponse.startPosition
+      max_results: QueryResponse.maxResults
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/taxrate
+  - name: list_tax_rates
+    label: {id: Daftar tarif pajak QuickBooks}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v3/company/{auth.realm_id}/query
+      headers: {Accept: application/json}
+      query: {minorversion: '{settings.minor_version}', query: '{input.statement}'}
+    input:
+      - {name: start, type: int, default: '1'}
+      - {name: max, type: int, default: '100'}
+      - {name: statement, type: data, default: "'select * from TaxRate startposition ' + string(input.start) + ' maxresults ' + string(input.max)"}
+    output:
+      tax_rates: QueryResponse.TaxRate
+      start_position: QueryResponse.startPosition
+      max_results: QueryResponse.maxResults
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  rate: 500/minute per company, 10 concurrent
+  note: {id: 'QuickBooks menjawab 429 saat batas terlampaui; permintaan batch dan laporan punya batas sendiri'}
+experimental:
+  consent:
+    authorize_url: https://appcenter.intuit.com/connect/oauth2
+    token_url: https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer
+    scopes: [com.intuit.quickbooks.accounting]
+    note: the kernel does not run the consent flow; the owner makes the first refresh token once (README)
+  cloudevents:
+    note: "Intuit's CloudEvents webhook body (cutoff announced 15 May 2026; content-type application/cloudevents-batch+json) is a top-level JSON array (type qbo.invoice.created.v1, intuitentityid, intuitaccountid, data {}); qbo_event reads the legacy eventNotifications body, which may already be gone. A CloudEvents delivery is verified, answered 200 and emits nothing."
+    needs: [for_each over a top-level array body]
+    emit_when_supported: {entity: "item.type.split('.')[1]", entity_id: item.intuitentityid, realm_id: item.intuitaccountid}

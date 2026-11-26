@@ -1,0 +1,353 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Xero (accounting): push manual journals, sales invoices and supplier bills,
+# contacts and items; pull the chart of accounts, tax rates and contacts for mapping; receive webhook notices.
+# Docs (Xero Accounting API; the request and response shapes below are read from Xero's official OpenAPI description,
+# https://github.com/XeroAPI/Xero-OpenAPI/blob/master/xero_accounting.yaml, version 20.1.0):
+#   Manual journals   https://developer.xero.com/documentation/api/accounting/manualjournals
+#   Invoices (ACCREC sales, ACCPAY bills)  https://developer.xero.com/documentation/api/accounting/invoices
+#   Contacts          https://developer.xero.com/documentation/api/accounting/contacts
+#   Items             https://developer.xero.com/documentation/api/accounting/items
+#   Accounts          https://developer.xero.com/documentation/api/accounting/accounts
+#   Tax rates         https://developer.xero.com/documentation/api/accounting/taxrates
+#   Webhooks          https://developer.xero.com/documentation/guides/webhooks/overview/
+#   OAuth 2.0 token   https://developer.xero.com/documentation/guides/oauth2/auth-flow/ (token endpoint
+#                     https://identity.xero.com/connect/token, which lists client_secret_post and refresh_token)
+#   Rate limits       https://developer.xero.com/documentation/guides/oauth2/limits/ (page not readable by the research
+#                     tool: the figures in limits: are from memory, check them)
+# (Xero's own documentation pages are rendered in the browser and could not be read by the research tool: webhook
+# behaviour below comes from Xero's webhook guide as quoted by several integration guides, see README Sources. Check
+# the intent-to-receive step in a real Xero app before relying on it.)
+#
+# Auth: OAuth 2.0. The kernel sends the pasted access token as Bearer and refreshes it at identity.xero.com with
+# grant_type=refresh_token, client_id and client_secret in the form body (oauth.go refresh). XERO ROTATES THE REFRESH TOKEN
+# ON EVERY REFRESH and the old one dies after a 30 minute grace window: oauth.go stores the new refresh_token (and
+# expires_at) whenever it differs from the stored one, under the secrets lock (oauth.go:162-167), so rotation is safe in
+# the kernel. The owner makes the first refresh token once (README) and pastes it; the kernel does not run the consent
+# screen (experimental.consent). Every accounting call needs the xero-tenant-id header: the organisation's tenant id is the
+# auth field tenant_id (rule 13), found with GET https://api.xero.com/connections after consent (README).
+#
+# Idempotency: Xero takes an Idempotency-Key header (max 128 characters) on PUT/POST and replays the first answer for a key
+# it has seen. Creates (create_manual_journal, create_invoice) send input.ref (the document number of the flow's own
+# record) as that header, so a retry after a timeout does not create a second document. upsert_contact and upsert_item are
+# also UPDATES, and a fixed key would replay the first result and silently skip a later change: their key is
+# <ref or code>:<revision>, where the flow raises `revision` for each change of the same record (a counter, or a hash of
+# the fields sent). A retry of the same change keeps the revision and so the key. The same text is the kernel idempotency key.
+#
+# Money: Xero amounts are decimal numbers (up to 2 dp, unit prices up to 4 dp with unitdp=4); IDR has no decimals, so
+# a flow sends whole rupiah. Journal lines are signed: debit positive, credit negative, and the lines must sum to zero.
+# Posting: a journal or invoice is posted only when Xero's answer says so. create_manual_journal defaults to DRAFT and
+# answers `status`; `posted` is true only when Xero answers POSTED. An invoice defaults to DRAFT too: `status` is
+# AUTHORISED/PAID only when Xero says so. A flow must read the answer, never assume the status it asked for.
+#
+# Webhooks: Xero sends ONE URL all events, signed with x-xero-signature = base64(HMAC-SHA256(raw body, webhook key)).
+# The kernel answers 401 for a missing or wrong signature (webhook.go verify) and 200 for a correct one, which is exactly
+# what Xero's "intent to receive" check wants (200 for a correctly signed validation payload, 401 for a wrongly signed
+# one). The validation payload has an empty events list, so for_each emits nothing and the answer is still 200. Events are
+# thin (a resource id and a category) so they carry no money flag: a flow reads the document with get_invoice. Xero
+# batches events and may send one more than once; event_ref is stable and the kernel drops identical events.
+name: xero
+label: {id: Xero}
+summary:
+  id: Kirim jurnal manual, faktur penjualan dan tagihan pemasok, kontak dan barang ke Xero; tarik daftar akun dan pajak.
+  en: Push manual journals, sales invoices and bills, contacts and items to Xero; pull the chart of accounts and tax rates.
+category: finance
+icon: book-2-line
+version: 0.1.0
+vendor: Xero
+docs: https://developer.xero.com/documentation/api/accounting/overview
+money: true
+hosts: [api.xero.com, identity.xero.com]
+auth:
+  type: oauth2
+  token_url: https://identity.xero.com/connect/token
+  fields:
+    - name: client_id
+      label: {id: Client ID aplikasi Xero}
+      required: true
+      help: {id: 'developer.xero.com > My Apps > aplikasi > Configuration'}
+    - name: client_secret
+      label: {id: Client secret aplikasi Xero}
+      secret: true
+      required: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Boleh kosong: kernel mengambilnya dari refresh token'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      required: true
+      help: {id: 'Dari persetujuan dengan scope offline_access. Xero mengganti refresh token tiap kali dipakai; kernel menyimpan yang baru'}
+    - name: tenant_id
+      label: {id: ID organisasi Xero (tenant)}
+      required: true
+      help: {id: 'Dari GET https://api.xero.com/connections setelah persetujuan (field tenantId). Dikirim di header xero-tenant-id'}
+    - name: webhook_key
+      label: {id: Webhook key}
+      secret: true
+      help: {id: 'developer.xero.com > aplikasi > Webhooks > Webhook keys. Untuk memeriksa tanda tangan x-xero-signature'}
+triggers:
+  # https://developer.xero.com/documentation/guides/webhooks/overview/
+  # One URL per app and every event type on it (rule 12): events are INVOICE, CONTACT, CREDITNOTE (tenantType
+  # ORGANISATION) and SUBSCRIPTION (tenantType APPLICATION). A flow filters on category and event_type, then reads the
+  # resource with get_invoice (or list_contacts). Register /hooks/<org>/xero/xero_event.
+  - name: xero_event
+    label: {id: Kabar dari Xero, en: Xero event}
+    via: webhook
+    verify:
+      signature:
+        header: x-xero-signature
+        alg: hmac-sha256
+        key: webhook_key
+        encoding: base64
+    for_each: events[]
+    emit:
+      event_ref: "item.resourceId + ':' + item.eventCategory + ':' + item.eventType + ':' + item.eventDateUtc"
+      resource_id: item.resourceId
+      resource_url: item.resourceUrl
+      category: item.eventCategory
+      event_type: item.eventType
+      tenant_id: item.tenantId
+      tenant_type: item.tenantType
+      event_at: item.eventDateUtc
+actions:
+  # https://developer.xero.com/documentation/api/accounting/manualjournals (PUT creates; summarizeErrors=true makes a
+  # journal with a validation error fail with HTTP 400 instead of 200 with a mix)
+  - name: create_manual_journal
+    label: {id: Buat jurnal manual Xero}
+    request:
+      method: PUT
+      url: https://api.xero.com/api.xro/2.0/ManualJournals
+      headers:
+        xero-tenant-id: '{auth.tenant_id}'
+        Idempotency-Key: '{input.ref}'
+      query: {summarizeErrors: 'true'}
+      body:
+        ManualJournals:
+          - Narration: '{input.narration}'
+            Date: '{input.date}'
+            Status: '{input.status}'
+            LineAmountTypes: '{input.line_amount_types}'
+            JournalLines: '{input.lines}'
+    input:
+      - {name: ref, type: data, required: true, help: {id: 'Nomor jurnal di Rangka (maks 128). Jadi Idempotency-Key; taruh juga di narration agar terbaca di Xero'}}
+      - {name: narration, type: data, required: true}
+      - {name: date, type: date, help: {id: 'Tanggal jurnal (YYYY-MM-DD). Kosong: hari ini menurut Xero'}}
+      - {name: status, type: data, default: "'DRAFT'", help: {id: 'DRAFT (aman) atau POSTED. Jurnal tercatat hanya bila jawaban Xero berisi POSTED'}}
+      - {name: line_amount_types, type: data, default: "'NoTax'", help: {id: 'NoTax, Exclusive atau Inclusive'}}
+      - {name: lines, type: json, required: true, help: {id: 'Daftar [{LineAmount, AccountCode, Description, TaxType}]. Debit positif, kredit negatif, jumlah harus nol. Rupiah utuh'}}
+    output:
+      journal_id: ManualJournals[0].ManualJournalID
+      status: ManualJournals[0].Status
+      posted: "ManualJournals[0].Status == 'POSTED'"
+      narration: ManualJournals[0].Narration
+      updated_at: ManualJournals[0].UpdatedDateUTC
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.ref
+  # https://developer.xero.com/documentation/api/accounting/manualjournals (GET one)
+  - name: get_manual_journal
+    label: {id: Baca jurnal manual Xero}
+    request:
+      method: GET
+      url: https://api.xero.com/api.xro/2.0/ManualJournals/{input.journal_id}
+      headers: {xero-tenant-id: '{auth.tenant_id}'}
+    input:
+      - {name: journal_id, type: data, required: true}
+    output:
+      journal_id: ManualJournals[0].ManualJournalID
+      status: ManualJournals[0].Status
+      posted: "ManualJournals[0].Status == 'POSTED'"
+      narration: ManualJournals[0].Narration
+      updated_at: ManualJournals[0].UpdatedDateUTC
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.xero.com/documentation/api/accounting/invoices (Type ACCREC = sales invoice, ACCPAY = supplier bill)
+  - name: create_invoice
+    label: {id: Buat faktur atau tagihan Xero}
+    request:
+      method: PUT
+      url: https://api.xero.com/api.xro/2.0/Invoices
+      headers:
+        xero-tenant-id: '{auth.tenant_id}'
+        Idempotency-Key: '{input.ref}'
+      query: {summarizeErrors: 'true'}
+      body:
+        Invoices:
+          - Type: '{input.type}'
+            Contact: {ContactID: '{input.contact_id}'}
+            Date: '{input.date}'
+            DueDate: '{input.due_date}'
+            InvoiceNumber: '{input.invoice_number}'
+            Reference: '{input.reference}'
+            Status: '{input.status}'
+            CurrencyCode: '{input.currency_code}'
+            LineAmountTypes: '{input.line_amount_types}'
+            LineItems: '{input.line_items}'
+    input:
+      - {name: ref, type: data, required: true, help: {id: 'Nomor faktur di Rangka (maks 128). Jadi Idempotency-Key'}}
+      - {name: type, type: data, default: "'ACCREC'", help: {id: 'ACCREC faktur penjualan, ACCPAY tagihan pemasok'}}
+      - {name: contact_id, type: data, required: true, help: {id: 'ContactID Xero dari upsert_contact atau list_contacts'}}
+      - {name: date, type: date}
+      - {name: due_date, type: date}
+      - {name: invoice_number, type: data, help: {id: 'Nomor faktur. Untuk ACCPAY ini nomor dari pemasok'}}
+      - {name: reference, type: data}
+      - {name: status, type: data, default: "'DRAFT'", help: {id: 'DRAFT, SUBMITTED atau AUTHORISED. Dokumen final hanya bila jawaban Xero berisi AUTHORISED'}}
+      - {name: currency_code, type: data, help: {id: 'Kosong: mata uang dasar organisasi'}}
+      - {name: line_amount_types, type: data, default: "'Exclusive'", help: {id: 'Exclusive, Inclusive atau NoTax'}}
+      - {name: line_items, type: json, required: true, help: {id: 'Daftar [{Description, Quantity, UnitAmount, ItemCode, AccountCode, TaxType}]. Rupiah utuh'}}
+    output:
+      invoice_id: Invoices[0].InvoiceID
+      invoice_number: Invoices[0].InvoiceNumber
+      status: Invoices[0].Status
+      total_raw: Invoices[0].Total
+      amount_due_raw: Invoices[0].AmountDue
+      amount_paid_raw: Invoices[0].AmountPaid
+      currency_code: Invoices[0].CurrencyCode
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.ref
+  # https://developer.xero.com/documentation/api/accounting/invoices (GET one)
+  - name: get_invoice
+    label: {id: Baca faktur atau tagihan Xero}
+    request:
+      method: GET
+      url: https://api.xero.com/api.xro/2.0/Invoices/{input.invoice_id}
+      headers: {xero-tenant-id: '{auth.tenant_id}'}
+    input:
+      - {name: invoice_id, type: data, required: true}
+    output:
+      invoice_id: Invoices[0].InvoiceID
+      invoice_number: Invoices[0].InvoiceNumber
+      type: Invoices[0].Type
+      status: Invoices[0].Status
+      total_raw: Invoices[0].Total
+      amount_due_raw: Invoices[0].AmountDue
+      amount_paid_raw: Invoices[0].AmountPaid
+      fully_paid_on: Invoices[0].FullyPaidOnDate
+      currency_code: Invoices[0].CurrencyCode
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.xero.com/documentation/api/accounting/contacts (POST creates, or updates when ContactID is given)
+  - name: upsert_contact
+    label: {id: Simpan kontak Xero}
+    request:
+      method: POST
+      url: https://api.xero.com/api.xro/2.0/Contacts
+      headers:
+        xero-tenant-id: '{auth.tenant_id}'
+        Idempotency-Key: '{input.ref}:{input.revision}'
+      query: {summarizeErrors: 'true'}
+      body:
+        Contacts:
+          - ContactID: '{input.contact_id}'
+            Name: '{input.name}'
+            AccountNumber: '{input.account_number}'
+            EmailAddress: '{input.email}'
+    input:
+      - {name: ref, type: data, required: true, help: {id: 'Kode kontak di Rangka. Bagian dari Idempotency-Key (ref:revision, maks 128)'}}
+      - {name: revision, type: data, required: true, help: {id: 'Wajib. Naikkan setiap kali kontak yang sama diubah lagi; kunci yang sama mengulang jawaban lama Xero'}}
+      - {name: contact_id, type: data, help: {id: 'Isi untuk mengubah kontak yang ada; kosong untuk membuat baru'}}
+      - {name: name, type: data, required: true}
+      - {name: account_number, type: data}
+      - {name: email, type: data}
+    output:
+      contact_id: Contacts[0].ContactID
+      name: Contacts[0].Name
+      status: Contacts[0].ContactStatus
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.ref + ':' + input.revision
+  # https://developer.xero.com/documentation/api/accounting/contacts (GET list; searchTerm matches name, email, number)
+  - name: list_contacts
+    label: {id: Cari kontak Xero}
+    request:
+      method: GET
+      url: https://api.xero.com/api.xro/2.0/Contacts
+      headers:
+        xero-tenant-id: '{auth.tenant_id}'
+        If-Modified-Since: '{input.modified_since}'
+      query:
+        searchTerm: '{input.search}'
+        page: '{input.page}'
+        summaryOnly: 'true'
+    input:
+      - {name: search, type: data}
+      - {name: page, type: int, default: '1'}
+      - {name: modified_since, type: data, help: {id: 'Waktu ISO 8601; hanya kontak yang berubah sejak itu'}}
+    output:
+      contacts: Contacts
+      page_count: pagination.pageCount
+      item_count: pagination.itemCount
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.xero.com/documentation/api/accounting/items (POST creates or updates by Code)
+  - name: upsert_item
+    label: {id: Simpan barang Xero}
+    request:
+      method: POST
+      url: https://api.xero.com/api.xro/2.0/Items
+      headers:
+        xero-tenant-id: '{auth.tenant_id}'
+        Idempotency-Key: '{input.code}:{input.revision}'
+      query: {summarizeErrors: 'true'}
+      body:
+        Items:
+          - Code: '{input.code}'
+            Name: '{input.name}'
+            Description: '{input.description}'
+            IsSold: '{input.is_sold}'
+            IsPurchased: '{input.is_purchased}'
+            SalesDetails: '{input.sales_details}'
+            PurchaseDetails: '{input.purchase_details}'
+    input:
+      - {name: code, type: data, required: true, help: {id: 'Kode barang (maks 30). Bagian dari Idempotency-Key (code:revision)'}}
+      - {name: revision, type: data, required: true, help: {id: 'Wajib. Naikkan setiap kali barang yang sama diubah lagi; kunci yang sama mengulang jawaban lama Xero'}}
+      - {name: name, type: data}
+      - {name: description, type: text}
+      - {name: is_sold, type: check}
+      - {name: is_purchased, type: check}
+      - {name: sales_details, type: json, help: {id: '{UnitPrice, AccountCode, TaxType}'}}
+      - {name: purchase_details, type: json, help: {id: '{UnitPrice, AccountCode, COGSAccountCode, TaxType}'}}
+    output:
+      item_id: Items[0].ItemID
+      code: Items[0].Code
+      name: Items[0].Name
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.code + ':' + input.revision
+  # https://developer.xero.com/documentation/api/accounting/accounts (the chart of accounts, for mapping)
+  - name: list_accounts
+    label: {id: Daftar akun (chart of accounts) Xero}
+    request:
+      method: GET
+      url: https://api.xero.com/api.xro/2.0/Accounts
+      headers:
+        xero-tenant-id: '{auth.tenant_id}'
+        If-Modified-Since: '{input.modified_since}'
+      query:
+        where: '{input.where}'
+        order: Code
+    input:
+      - {name: where, type: data, help: {id: 'Filter Xero, contoh Status=="ACTIVE" atau Class=="EXPENSE"'}}
+      - {name: modified_since, type: data}
+    output:
+      accounts: Accounts
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.xero.com/documentation/api/accounting/taxrates (tax types usable on lines, for mapping)
+  - name: list_tax_rates
+    label: {id: Daftar tarif pajak Xero}
+    request:
+      method: GET
+      url: https://api.xero.com/api.xro/2.0/TaxRates
+      headers: {xero-tenant-id: '{auth.tenant_id}'}
+      query:
+        where: '{input.where}'
+    input:
+      - {name: where, type: data, help: {id: 'Contoh Status=="ACTIVE"'}}
+    output:
+      tax_rates: TaxRates
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  rate: 60/minute, 5000/day per tenant, 5 concurrent
+  note: {id: 'Angka dari ingatan, belum dicek ke dokumen Xero. Xero menjawab 429 bila batas terlampaui'}
+experimental:
+  consent:
+    authorize_url: https://login.xero.com/identity/connect/authorize
+    token_url: https://identity.xero.com/connect/token
+    scopes: [offline_access, accounting.manualjournals, accounting.invoices, accounting.contacts, accounting.settings]
+    note: the kernel does not run the consent flow; the owner makes the first refresh token once (README)
+  webhook_split: a trigger per category (xero_invoice, xero_contact) would need one URL per category, which Xero does not allow (one URL per app)
