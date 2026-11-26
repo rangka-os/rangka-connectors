@@ -1,0 +1,51 @@
+# onedrive
+
+OneDrive and SharePoint document libraries through Microsoft Graph drives: create a folder, list a folder, read an item,
+create a sharing link, read the change feed. Category `other`. Docs: https://learn.microsoft.com/en-us/graph/api/resources/onedrive
+
+## Setup (owner)
+1. Entra admin center > App registrations: register an app. The kernel refreshes at one fixed URL
+   (`https://login.microsoftonline.com/common/oauth2/v2.0/token`), so the app MUST be multi-tenant: choose "Accounts in any
+   organizational directory and personal Microsoft accounts" (a single-tenant app cannot refresh there). Add a client secret;
+   fill `client_id`, `client_secret`.
+2. The kernel's refresh sends no scope, so mint the refresh token for this connector's own resource (Graph Files/Sites scopes below, plus `offline_access`). Get a token once (authorization code flow, or Graph Explorer for a test) with scopes `Files.ReadWrite offline_access`
+   and paste `access_token` and `refresh_token`. The kernel refreshes the access token itself.
+3. `drive_id`: call `GET https://graph.microsoft.com/v1.0/me/drive` (OneDrive) or `GET /sites/{site-id}/drive` (SharePoint
+   library) and paste the `id`.
+4. Scopes per action: `create_folder`, `create_link`: `Files.ReadWrite`. `list_children`, `get_item`, `list_changes`,
+   `poll_changes`: `Files.Read` is enough (`Files.ReadWrite` covers all). SharePoint libraries may need `Sites.ReadWrite.All`.
+
+## Watching changes
+Enable the poll trigger `item_changed` (every 5 minutes, `/me/drive/root/delta`). The first poll sends `token=latest`, so
+existing files are not emitted; later polls send the token cut from the `@odata.deltaLink`, and `@odata.nextLink` pages are
+followed. Each event has `item_ref` (id + lastModifiedDateTime, or id + `deleted`), `deleted`, `is_folder`, `name` (null for
+deleted items). It covers the signed-in user's own OneDrive only. For a SharePoint library a flow calls `list_changes` with
+its own token. The cut-out of the token assumes the documented link shapes (`delta?token=T`, `delta?(token='T')`); it has not
+been run against a live tenant. CEL has no split or substring, so the trigger's cursor accepts only `/me/drive/delta` and
+`/me/drive/root/delta` links in the shapes above, decodes the common percent escapes (%3D %2B %2F %3B %23 %25) and otherwise
+keeps the old cursor (never a URL). An exotic escape would be double-encoded. `list_children` is truncated past one page
+(`has_more`). The `fixtures/poll_changes_shape_*.json` files document the link shapes the cursor handles; `tests/check_fixtures.py`
+reads only `<action>.json`, so they are samples, not checked.
+
+## Webhook URL
+None. Graph change notifications need a POST validation answered as text/plain and a `clientState` check inside the body;
+the kernel can do neither (see `experimental.change_notifications`). Use the poll.
+
+## Needs from the kernel
+- OAuth consent flow (authorization code), and client credentials for app-only use; only refresh is supported today.
+- 
+- Binary request bodies: `PUT .../content` (files up to 250 MB) and the upload-session chunk PUTs (Content-Range header, no
+  Authorization on the pre-authenticated `uploadUrl`, and a call to a URL taken from an answer). Under `experimental`.
+- Answering the Graph subscription validation POST (`validationToken` in the query, echoed as text/plain) and checking
+  `clientState` inside the JSON body.
+- A poll cursor that can hold a full deltaLink (or a poll action URL that accepts one), to poll any drive.
+- A per-tenant token_url (an Entra tenant placeholder in `auth.token_url`; now fixed to the multi-tenant `common` endpoint).
+- A path placeholder that keeps `/`, so `me/drive` or `sites/{id}/drive` could be one field (now `drive_id`).
+
+## Sources
+- https://learn.microsoft.com/en-us/graph/api/driveitem-post-children
+- https://learn.microsoft.com/en-us/graph/api/driveitem-list-children, `.../driveitem-get`
+- https://learn.microsoft.com/en-us/graph/api/driveitem-createlink
+- https://learn.microsoft.com/en-us/graph/api/driveitem-delta
+- https://learn.microsoft.com/en-us/graph/api/driveitem-put-content
+- https://learn.microsoft.com/en-us/graph/api/driveitem-createuploadsession

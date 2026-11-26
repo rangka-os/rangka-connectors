@@ -1,0 +1,6 @@
+{
+  "get_range": {"address": "Sheet1!A1:B2", "row_count": 2, "column_count": 2},
+  "update_range": {"address": "Sheet1!A1:B2"},
+  "add_table_rows": {"index": 4},
+  "create_session": {"session_id": "contoh-session-0001", "persist_changes": true}
+}

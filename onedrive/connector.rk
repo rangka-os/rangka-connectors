@@ -1,0 +1,212 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# OneDrive and SharePoint document libraries through Microsoft Graph drives
+# (https://learn.microsoft.com/en-us/graph/api/resources/onedrive): create a folder, list a folder, read an item, create a
+# sharing link, read the change feed (delta). Auth: Microsoft Entra ID OAuth 2.0 delegated (work, school or personal account).
+# The kernel stores an owner-pasted access and refresh token and refreshes at auth.token_url with grant_type=refresh_token;
+# it does not run the consent screen, and app-only (client credentials) is not supported (see README "Needs from the kernel").
+# token_url uses the multi-tenant "common" endpoint (personal accounts are documented to work there) because the kernel
+# takes one fixed URL (no tenant placeholder): the Entra app registration must be MULTI-TENANT ("Accounts in any
+# organizational directory" plus personal accounts), a single-tenant app cannot refresh there. The kernel's refresh sends no
+# scope, so the refresh token must be minted for this resource (Graph Files/Sites scopes, plus offline_access).
+# Drive addressing: the actions use /drives/{auth.drive_id}/..., so one connector covers a user's OneDrive (GET /me/drive
+# gives its id) or a SharePoint library (GET /sites/{site-id}/drive). A path-escaped placeholder cannot carry "me/drive".
+# Uploading content: PUT .../content takes a raw binary body and the upload-session chunks are binary PUTs with
+# Content-Range: the kernel sends JSON only, so uploads are under experimental: and not actions.
+# Changes: Graph change notifications (subscriptions) validate with a POST that must be answered with the validationToken as
+# text/plain and carry clientState inside the JSON body; the kernel answers challenges only on GET and cannot check a body
+# value, so they are not a trigger. The supported route is the delta poll below.
+# Poll: poll_changes calls /me/drive/root/delta (the signed-in user's own OneDrive). The first poll uses token=latest, which
+# returns no items and only the current deltaLink, so existing files are not emitted. The cursor is the token cut out of the
+# @odata.deltaLink (the kernel cannot call a full URL held in the cursor), then each poll sends token=<cursor>. CEL has no
+# split/substring, so the cut is a matches() guard on the known link shapes (/me/drive/delta or /me/drive/root/delta, then
+# ?token=T, ?(token='T'), (token='T') or (token=T)) and a chain of replace(); any other shape gives a null cursor (the poll
+# keeps the old one) rather than a URL. Common percent escapes (%3D %2B %2F %3B %23 %25) are decoded because the renderer
+# query-escapes the token again; an exotic escape would be double-encoded. cursor, next and for_each read the action's mapped
+# output keys (delta_link, next_link, items). Pages are followed through @odata.nextLink. A SharePoint library is polled by a flow that keeps its own token and calls list_changes.
+# Idempotency: item_ref = item id + lastModifiedDateTime (or "deleted"); a repeated poll emits the same refs.
+name: onedrive
+label: {id: OneDrive dan SharePoint}
+summary:
+  id: Buat folder, lihat isi folder, bagikan tautan, dan pantau perubahan file di OneDrive dan pustaka dokumen SharePoint.
+  en: Create folders, list a folder, create sharing links and watch file changes in OneDrive and SharePoint document libraries.
+category: other
+icon: cloud-line
+version: 0.1.0
+vendor: Microsoft
+docs: https://learn.microsoft.com/en-us/graph/api/resources/onedrive
+hosts: [graph.microsoft.com, login.microsoftonline.com]
+auth:
+  type: oauth2
+  token_url: https://login.microsoftonline.com/common/oauth2/v2.0/token
+  fields:
+    - name: client_id
+      label: {id: Application (client) ID}
+      help: {id: 'Entra admin center > App registrations'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Didapat setelah pemilik menyetujui scope Files.ReadWrite (dan offline_access)'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      help: {id: 'Minta scope offline_access agar Microsoft memberi refresh token'}
+    - name: drive_id
+      label: {id: ID drive}
+      help: {id: 'Hasil GET /me/drive (OneDrive) atau GET /sites/{site-id}/drive (pustaka SharePoint), kolom id'}
+triggers:
+  # https://learn.microsoft.com/en-us/graph/api/driveitem-delta (deleted items carry the deleted facet and no name)
+  - name: item_changed
+    label: {id: 'File atau folder baru, berubah, atau dihapus'}
+    via: poll
+    every: 5m
+    action: poll_changes
+    input:
+      token: "cursor != null ? cursor : 'latest'"
+    next: next_link
+    cursor: 'delta_link != null && delta_link.matches(''^https://graph[.]microsoft[.]com/v1[.]0/me/drive/(root/)?delta([?][(]?|[(])token='') ? delta_link.replace(''https://graph.microsoft.com/v1.0/me/drive/root/delta'', '''').replace(''https://graph.microsoft.com/v1.0/me/drive/delta'', '''').replace("?(token=''", '''').replace("(token=''", '''').replace(''?(token='', '''').replace(''?token='', '''').replace(''(token='', '''').replace("'')", '''').replace('')'', '''').replace("''", '''').replace(''%3D'', ''='').replace(''%3d'', ''='').replace(''%2B'', ''+'').replace(''%2b'', ''+'').replace(''%2F'', ''/'').replace(''%2f'', ''/'').replace(''%3B'', '';'').replace(''%3b'', '';'').replace(''%23'', ''#'').replace(''%25'', ''%'') : null'
+    for_each: items[]
+    emit:
+      item_ref: "item.id + ':' + ('lastModifiedDateTime' in item ? item.lastModifiedDateTime : 'deleted')"
+      item_id: item.id
+      name: "'name' in item ? item.name : null"
+      deleted: "'deleted' in item"
+      is_folder: "'folder' in item"
+      size: "'size' in item ? item.size : null"
+      modified_time: "'lastModifiedDateTime' in item ? item.lastModifiedDateTime : null"
+      web_url: "'webUrl' in item ? item.webUrl : null"
+actions:
+  # https://learn.microsoft.com/en-us/graph/api/driveitem-post-children (folder: {} makes a folder). Scope: Files.ReadWrite.
+  # conflict: fail (default), rename or replace. A repeat with "rename" makes another folder, so no retry on 5xx.
+  - name: create_folder
+    label: {id: Buat folder}
+    request:
+      method: POST
+      url: https://graph.microsoft.com/v1.0/drives/{auth.drive_id}/items/{input.parent_id}/children
+      body:
+        name: '{input.name}'
+        folder: {}
+        '@microsoft.graph.conflictBehavior': '{input.conflict}'
+    input:
+      - {name: parent_id, type: data, default: "'root'", help: {id: 'ID folder induk, atau root'}}
+      - {name: name, type: data, required: true}
+      - {name: conflict, type: data, default: "'fail'", help: {id: 'fail, rename atau replace'}}
+    output:
+      item_id: id
+      name: name
+      web_url: webUrl
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://learn.microsoft.com/en-us/graph/api/driveitem-list-children . Scope: Files.Read (Files.ReadWrite).
+  # Graph returns at most 200 per page and an @odata.nextLink (full URL) that this action cannot follow: raise top, or use delta.
+  - name: list_children
+    label: {id: Isi folder}
+    request:
+      method: GET
+      url: https://graph.microsoft.com/v1.0/drives/{auth.drive_id}/items/{input.folder_id}/children
+      query:
+        '$top': '{input.top}'
+        '$select': 'id,name,size,webUrl,lastModifiedDateTime,folder,file'
+    input:
+      - {name: folder_id, type: data, default: "'root'", help: {id: 'ID folder, atau root'}}
+      - {name: top, type: int, default: '200'}
+    output:
+      items: "'value' in response ? value : []"
+      has_more: "'@odata.nextLink' in response"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://learn.microsoft.com/en-us/graph/api/driveitem-get . Scope: Files.Read.
+  - name: get_item
+    label: {id: Metadata file atau folder}
+    request:
+      method: GET
+      url: https://graph.microsoft.com/v1.0/drives/{auth.drive_id}/items/{input.item_id}
+      query: {'$select': 'id,name,size,webUrl,eTag,lastModifiedDateTime,parentReference,folder,file'}
+    input:
+      - {name: item_id, type: data, required: true}
+    output:
+      item_id: id
+      name: name
+      size: size
+      web_url: webUrl
+      modified_time: lastModifiedDateTime
+      is_folder: "'folder' in response"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://learn.microsoft.com/en-us/graph/api/driveitem-createlink . Scope: Files.ReadWrite.
+  # type: view or edit (embed: personal OneDrive only); scope: anonymous, organization or users (organization: work/school only).
+  # Graph returns the existing link of that type if there is one (200), so a repeat is safe.
+  - name: create_link
+    label: {id: Buat tautan berbagi}
+    request:
+      method: POST
+      url: https://graph.microsoft.com/v1.0/drives/{auth.drive_id}/items/{input.item_id}/createLink
+      body:
+        type: '{input.type}'
+        scope: '{input.scope}'
+        expirationDateTime: '{input.expiration}'
+    input:
+      - {name: item_id, type: data, required: true}
+      - {name: type, type: data, default: "'view'", help: {id: 'view atau edit'}}
+      - {name: scope, type: data, help: {id: 'anonymous, organization atau users (kosong: bawaan organisasi)'}}
+      - {name: expiration, type: data, help: {id: 'yyyy-MM-ddTHH:mm:ssZ'}}
+    output:
+      permission_id: id
+      link_url: link.webUrl
+      link_type: link.type
+      link_scope: link.scope
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://learn.microsoft.com/en-us/graph/api/driveitem-delta : the change feed of any drive, for a flow that keeps its
+  # own token (a SharePoint library). token: empty = full enumeration, latest = only the current delta token, or the token
+  # of a previous deltaLink. Follow next_link by hand is not possible: a flow repeats the call with the token it holds.
+  # The returned delta_link / next_link are the full URLs; the token is the text after token= (or inside (token='...')).
+  - name: list_changes
+    label: {id: Daftar perubahan drive}
+    request:
+      method: GET
+      url: https://graph.microsoft.com/v1.0/drives/{auth.drive_id}/root/delta
+      query: {token: '{input.token}'}
+    input:
+      - {name: token, type: data, help: {id: 'Kosong: seluruh isi; latest: hanya token terkini; atau token dari deltaLink sebelumnya'}}
+    output:
+      items: "'value' in response ? value : []"
+      next_link: "'@odata.nextLink' in response ? response['@odata.nextLink'] : null"
+      delta_link: "'@odata.deltaLink' in response ? response['@odata.deltaLink'] : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # Same endpoint on /me/drive, used by item_changed. A page URL from @odata.nextLink is fetched by the poll as it is.
+  - name: poll_changes
+    label: {id: Daftar perubahan OneDrive saya}
+    request:
+      method: GET
+      url: https://graph.microsoft.com/v1.0/me/drive/root/delta
+      query: {token: '{input.token}'}
+    input:
+      - {name: token, type: data, help: {id: 'latest untuk poll pertama, selanjutnya token dari deltaLink'}}
+    output:
+      items: "'value' in response ? value : []"
+      next_link: "'@odata.nextLink' in response ? response['@odata.nextLink'] : null"
+      delta_link: "'@odata.deltaLink' in response ? response['@odata.deltaLink'] : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+experimental:
+  # Not read by the kernel. Both need a body the kernel cannot send (a raw binary stream).
+  upload_small:
+    doc: 'https://learn.microsoft.com/en-us/graph/api/driveitem-put-content'
+    request: 'PUT https://graph.microsoft.com/v1.0/drives/{drive-id}/items/{parent-id}:/{filename}:/content (replace an item: .../items/{item-id}/content)'
+    body: 'the raw bytes of the file (Content-Type text/plain in the docs, any type works); up to 250 MB'
+    answer: 'driveItem (id, name, size)'
+    needs: 'a binary request body'
+  upload_session:
+    doc: 'https://learn.microsoft.com/en-us/graph/api/driveitem-createuploadsession'
+    start: 'POST https://graph.microsoft.com/v1.0/drives/{drive-id}/items/{parent-id}:/{filename}:/createUploadSession with JSON {"item": {"@microsoft.graph.conflictBehavior": "rename", "name": "file.dat"}}; answer {uploadUrl, expirationDateTime} (this call is plain JSON)'
+    send: 'PUT the bytes to uploadUrl in sequential chunks (multiple of 320 KiB, under 60 MiB each) with Content-Length and Content-Range bytes a-b/total, WITHOUT an Authorization header (the URL is pre-authenticated); 202 with nextExpectedRanges until the last one, then 201 with the driveItem'
+    needs: 'a binary request body, a Content-Range request header, an action whose URL is an answer value on another host, and no Authorization on that call'
+  change_notifications:
+    doc: 'https://learn.microsoft.com/en-us/graph/change-notifications-delivery-webhooks'
+    create: 'POST https://graph.microsoft.com/v1.0/subscriptions {changeType updated, notificationUrl, resource /drives/{id}/root, expirationDateTime, clientState}; a drive root subscription lives up to 42300 minutes and must be renewed (PATCH)'
+    validation: 'POST <notificationUrl>?validationToken=<token>, to be answered 200 text/plain with the token, within 10 s'
+    verify: 'clientState inside the JSON body equals the value set at creation'
+    emit: 'the notification only says that something changed (resource, changeType); the flow then calls list_changes'
+    needs: 'answering a POST validation with the query token as text/plain, and a check of a value inside the JSON body'
+  poll_other_drive:
+    needs: 'a cursor that is the full deltaLink, or a poll action URL that can take a full URL; until then item_changed covers /me/drive only'
+limits:
+  note: {id: 'Graph membatasi permintaan per aplikasi dan penyewa; 429 dicoba ulang.'}

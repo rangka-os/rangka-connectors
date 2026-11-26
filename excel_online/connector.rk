@@ -1,0 +1,148 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Excel workbooks stored in OneDrive or a SharePoint library, through the Microsoft Graph workbook API
+# (https://learn.microsoft.com/en-us/graph/api/resources/excel): list worksheets, read a range, write a range, add rows to a
+# table, open a workbook session. Auth: Microsoft Entra ID OAuth 2.0 delegated; scope Files.ReadWrite (the workbook API has
+# no app-only support). The kernel stores an owner-pasted access and refresh token and refreshes at auth.token_url with
+# grant_type=refresh_token; no consent screen (see README). token_url is the multi-tenant "organizations" endpoint (work or
+# school accounts; the kernel takes one fixed URL, so the app registration must be MULTI-TENANT, and its refresh sends no scope:
+# mint the refresh token for Graph Files.ReadWrite). Table rows and sessions work on work or school accounts only (not personal Microsoft accounts).
+# Addressing: /drives/{auth.drive_id}/items/{item_id}/workbook/... with the file's driveItem id (get it from the onedrive
+# connector: list_children or get_item). A path-escaped placeholder cannot carry "me/drive", hence drive_id.
+# Sessions: the workbook-session-id header is optional but speeds up a series of calls; create_session answers an id that a
+# flow passes as session_id to later calls (persistChanges true saves edits). Without it every edit is saved at once.
+# Events: Graph has no change notification for workbook content, so there is no trigger. A flow that must react to edits
+# calls get_range on a schedule and compares, or watches the file's lastModifiedDateTime with the onedrive connector.
+# Idempotency: update_range writes the same values again with the same result, so it retries on 5xx; add_table_rows appends
+# and is not idempotent, so it retries only on 429/504 as Graph advises ("repeat the request" on 504 is the documented
+# guidance, accepted risk of a duplicated row if the first attempt had been applied).
+name: excel_online
+label: {id: Excel Online}
+summary:
+  id: Baca dan tulis rentang sel, tambah baris tabel, dan lihat lembar kerja di buku kerja Excel pada OneDrive atau SharePoint.
+  en: Read and write cell ranges, add table rows and list worksheets in Excel workbooks on OneDrive or SharePoint.
+category: operations
+icon: file-excel-2-line
+version: 0.1.0
+vendor: Microsoft
+docs: https://learn.microsoft.com/en-us/graph/api/resources/excel
+hosts: [graph.microsoft.com, login.microsoftonline.com]
+auth:
+  type: oauth2
+  token_url: https://login.microsoftonline.com/organizations/oauth2/v2.0/token
+  fields:
+    - name: client_id
+      label: {id: Application (client) ID}
+      help: {id: 'Entra admin center > App registrations'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Didapat setelah pemilik menyetujui scope Files.ReadWrite (dan offline_access)'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      help: {id: 'Minta scope offline_access agar Microsoft memberi refresh token'}
+    - name: drive_id
+      label: {id: ID drive}
+      help: {id: 'Hasil GET /me/drive atau GET /sites/{site-id}/drive, kolom id (drive tempat file Excel berada)'}
+triggers: []
+actions:
+  # https://learn.microsoft.com/en-us/graph/api/workbook-list-worksheets . Scope: Files.ReadWrite.
+  - name: list_worksheets
+    label: {id: Daftar lembar kerja}
+    request:
+      method: GET
+      url: https://graph.microsoft.com/v1.0/drives/{auth.drive_id}/items/{input.item_id}/workbook/worksheets
+      headers: {workbook-session-id: '{input.session_id}'}
+    input:
+      - {name: item_id, type: data, required: true, help: {id: 'ID driveItem file .xlsx'}}
+      - {name: session_id, type: data, help: {id: 'Dari create_session (opsional)'}}
+    output:
+      worksheets: "'value' in response ? value : []"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://learn.microsoft.com/en-us/graph/api/range-get : GET .../worksheets/{id|name}/range(address='A1:C10').
+  # values holds the raw values, text the displayed text, formulas the A1 formulas (all 2-dimensional arrays).
+  - name: get_range
+    label: {id: Baca rentang sel}
+    request:
+      method: GET
+      url: https://graph.microsoft.com/v1.0/drives/{auth.drive_id}/items/{input.item_id}/workbook/worksheets/{input.worksheet}/range(address='{input.address}')
+      headers: {workbook-session-id: '{input.session_id}'}
+    input:
+      - {name: item_id, type: data, required: true}
+      - {name: worksheet, type: data, required: true, help: {id: 'Nama atau ID lembar, mis. Sheet1'}}
+      - {name: address, type: data, required: true, help: {id: 'Alamat A1, mis. A1:C10'}}
+      - {name: session_id, type: data}
+    output:
+      address: address
+      values: values
+      text: text
+      row_count: rowCount
+      column_count: columnCount
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://learn.microsoft.com/en-us/graph/api/range-update : PATCH with values (or formulas, numberFormat). The array must
+  # have exactly the size of the address; a null cell is left as it is.
+  - name: update_range
+    label: {id: Tulis rentang sel}
+    request:
+      method: PATCH
+      url: https://graph.microsoft.com/v1.0/drives/{auth.drive_id}/items/{input.item_id}/workbook/worksheets/{input.worksheet}/range(address='{input.address}')
+      headers: {workbook-session-id: '{input.session_id}'}
+      body:
+        values: '{input.values}'
+        formulas: '{input.formulas}'
+        numberFormat: '{input.number_format}'
+    input:
+      - {name: item_id, type: data, required: true}
+      - {name: worksheet, type: data, required: true}
+      - {name: address, type: data, required: true, help: {id: 'Mis. A1:B2; ukuran values harus sama'}}
+      - {name: values, type: json, help: {id: 'Larik 2 dimensi, mis. [["Nama","Jumlah"],["contoh",100]]'}}
+      - {name: formulas, type: json, help: {id: 'Larik 2 dimensi, mis. [[null,"=B1*2"]]'}}
+      - {name: number_format, type: json}
+      - {name: session_id, type: data}
+    output:
+      address: address
+      row_count: rowCount
+      column_count: columnCount
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://learn.microsoft.com/en-us/graph/api/table-post-rows : POST .../tables/{id|name}/rows, values a 2-dimensional
+  # array, one inner array per row, index null = at the end. Work or school accounts only. Appends: not idempotent.
+  - name: add_table_rows
+    label: {id: Tambah baris tabel}
+    request:
+      method: POST
+      url: https://graph.microsoft.com/v1.0/drives/{auth.drive_id}/items/{input.item_id}/workbook/tables/{input.table}/rows
+      headers: {workbook-session-id: '{input.session_id}'}
+      body:
+        values: '{input.values}'
+        index: '{input.index}'
+    input:
+      - {name: item_id, type: data, required: true}
+      - {name: table, type: data, required: true, help: {id: 'Nama atau ID tabel, mis. Table1'}}
+      - {name: values, type: json, required: true, help: {id: 'Satu larik per baris, mis. [["contoh",100],["lain",200]]'}}
+      - {name: index, type: int, help: {id: 'Posisi baris (mulai 0); kosong: di akhir tabel'}}
+      - {name: session_id, type: data}
+    output:
+      index: index
+      values: values
+    retry: {max: 3, backoff: exponential, on: [429, 504]}
+  # https://learn.microsoft.com/en-us/graph/api/workbook-createsession : answer {id, persistChanges}; pass id as session_id.
+  # Work or school accounts only. A session ends after a few minutes without activity.
+  - name: create_session
+    label: {id: Buka sesi buku kerja}
+    request:
+      method: POST
+      url: https://graph.microsoft.com/v1.0/drives/{auth.drive_id}/items/{input.item_id}/workbook/createSession
+      body:
+        persistChanges: '{input.persist_changes}'
+    input:
+      - {name: item_id, type: data, required: true}
+      - {name: persist_changes, type: check, default: 'true', help: {id: 'false: perubahan tidak disimpan ke file'}}
+    output:
+      session_id: id
+      persist_changes: persistChanges
+    retry: {max: 3, backoff: exponential, on: [429, 504]}
+limits:
+  note: {id: 'Graph membatasi permintaan per aplikasi dan penyewa; 429 dicoba ulang.'}
