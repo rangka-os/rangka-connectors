@@ -1,0 +1,189 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Box Platform API (https://developer.box.com/reference/): make folders, list a folder, read a file, create a shared
+# link, watch the user's events. Auth: OAuth 2.0 (https://developer.box.com/guides/authentication/oauth2/). The kernel stores
+# an owner-pasted access and refresh token and refreshes at the fixed auth.token_url (https://api.box.com/oauth2/token,
+# form: grant_type=refresh_token, client_id, client_secret); it does not run the consent screen. Box refresh tokens are
+# single use: every refresh answers a new refresh_token, and oauth.go saves a rotated one, so the owner pastes the pair once.
+# Client credentials grant and JWT app auth (enterprise service accounts) are not supported by the kernel.
+# Uploading file bytes (POST https://upload.box.com/api/2.0/files/content) is multipart/form-data with an "attributes" JSON
+# part and the file: the kernel sends JSON only, so it is under experimental: and not an action.
+# Poll: GET /events?stream_type=changes. stream_position=now returns no events and the current next_stream_position, so the
+# first poll starts from now (no backlog) and the cursor is next_stream_position. stream_type=changes covers events that
+# may change the file tree for the authenticated user (new upload, create, move, rename, delete...), the use case "a
+# supplier drops a file in a shared folder". A response holds at most 500 events and may hold fewer than the limit even
+# when more remain; the position still advances, so the next poll continues. Box states events can arrive out of order
+# or twice: event_id is the idempotency key and the kernel dedupes on it.
+# Webhooks v2 (https://developer.box.com/guides/webhooks/v2/): the payload is JSON and its id is stable across retries, but
+# the signature (BOX-SIGNATURE-PRIMARY/SECONDARY, base64 HMAC-SHA256 over the body bytes followed by the
+# BOX-DELIVERY-TIMESTAMP bytes, two keys) cannot be written with verify: signature lines join values with a newline and there
+# is no raw-body part, so the body+timestamp message is not expressible. Under experimental.webhook.
+# Idempotency: event_ref = event_id; folder create has no idempotency key (409 item_name_in_use on repeat), retry on 429 only.
+name: box
+label: {id: Box}
+summary:
+  id: Buat folder, lihat isi folder, buat tautan berbagi, dan pantau file baru di Box.
+  en: Create folders, list a folder, create shared links and watch file events in Box.
+category: other
+icon: folder-cloud-line
+version: 0.1.0
+vendor: Box
+docs: https://developer.box.com/reference/
+hosts: [api.box.com]
+auth:
+  type: oauth2
+  token_url: https://api.box.com/oauth2/token
+  fields:
+    - name: client_id
+      label: {id: Client ID}
+      help: {id: 'Box Developer Console > aplikasi Anda > Configuration (OAuth 2.0 with Client Credentials: pilih User Authentication)'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Didapat setelah pemilik menyetujui aplikasi (berlaku sekitar 1 jam)'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      help: {id: 'Sekali pakai: Box memberi yang baru setiap refresh dan Rangka menyimpannya'}
+triggers:
+  # https://developer.box.com/reference/get-events/
+  - name: event_occurred
+    label: {id: Perubahan file atau folder di Box}
+    via: poll
+    every: 5m
+    action: list_events
+    input:
+      stream_position: "cursor != null ? cursor : 'now'"
+    # next_stream_position: Box documents a string or int64; the fixture uses a string. A JSON number would pass through float64 (precision lost above 2^53).
+    cursor: next_stream_position
+    for_each: entries[]
+    emit:
+      event_ref: item.event_id
+      event_type: item.event_type
+      created_at: item.created_at
+      item_id: "'source' in item ? item.source.id : null"
+      item_type: "'source' in item ? item.source.type : null"
+      name: "'source' in item && 'name' in item.source ? item.source.name : null"
+      created_by_id: "'created_by' in item ? item.created_by.id : null"
+actions:
+  # https://developer.box.com/reference/post-folders/ . Scope: Read and write all files and folders. parent.id 0 is the root.
+  # 409 item_name_in_use when the name exists in that parent (case-insensitive): no vendor idempotency, retry on 429 only.
+  - name: create_folder
+    label: {id: Buat folder}
+    request:
+      method: POST
+      url: https://api.box.com/2.0/folders
+      query: {fields: 'id,name,etag,created_at'}
+      body:
+        name: '{input.name}'
+        parent:
+          id: '{input.parent_id}'
+    input:
+      - {name: name, type: data, required: true, help: {id: '1-255 karakter, tanpa / atau \'}}
+      - {name: parent_id, type: data, default: "'0'", help: {id: 'ID folder induk, 0 untuk root'}}
+    output:
+      folder_id: id
+      name: name
+      etag: etag
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://developer.box.com/reference/get-folders-id-items/ . Scope: Read all files and folders. usemarker=true: marker
+  # paging (limit up to 1000); pass next_marker back as marker. Sorting is not supported with markers on the root folder.
+  - name: list_items
+    label: {id: Isi folder}
+    request:
+      method: GET
+      url: https://api.box.com/2.0/folders/{input.folder_id}/items
+      query:
+        usemarker: 'true'
+        marker: '{input.marker}'
+        limit: '{input.limit}'
+        fields: 'id,type,name,size,modified_at,etag'
+    input:
+      - {name: folder_id, type: data, default: "'0'", help: {id: 'ID folder, 0 untuk root'}}
+      - {name: limit, type: int, default: '100'}
+      - {name: marker, type: data}
+    output:
+      entries: "'entries' in response ? entries : []"
+      next_marker: "'next_marker' in response ? next_marker : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.box.com/reference/get-files-id/ . Scope: Read all files and folders.
+  - name: get_file
+    label: {id: Metadata file}
+    request:
+      method: GET
+      url: https://api.box.com/2.0/files/{input.file_id}
+      query: {fields: 'id,name,size,etag,sha1,modified_at,parent,shared_link'}
+    input:
+      - {name: file_id, type: data, required: true}
+    output:
+      file_id: id
+      name: name
+      size: size
+      etag: etag
+      modified_at: modified_at
+      parent_id: "'parent' in response && parent != null ? parent.id : null"
+      shared_url: "'shared_link' in response && shared_link != null ? shared_link.url : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.box.com/reference/put-files-id--add-shared-link/ . Scope: Read and write all files and folders.
+  # fields=shared_link is required to get the link back. access: open (anyone with the link), company (paid accounts) or
+  # collaborators; unshared_at: ISO 8601 time in the future (paid accounts). Setting the same link again is safe.
+  - name: create_shared_link
+    label: {id: Buat tautan berbagi file}
+    request:
+      method: PUT
+      url: https://api.box.com/2.0/files/{input.file_id}
+      query: {fields: 'shared_link'}
+      body:
+        shared_link:
+          access: '{input.access}'
+          unshared_at: '{input.unshared_at}'
+    input:
+      - {name: file_id, type: data, required: true}
+      - {name: access, type: data, help: {id: 'open, company atau collaborators (kosong: bawaan perusahaan)'}}
+      - {name: unshared_at, type: data, help: {id: 'Waktu ISO 8601 di masa depan, mis. 2026-12-31T00:00:00Z (akun berbayar)'}}
+    output:
+      url: shared_link.url
+      download_url: shared_link.download_url
+      access: shared_link.access
+      effective_access: shared_link.effective_access
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.box.com/reference/get-events/ : used by event_occurred. The cursor key is next_stream_position.
+  - name: list_events
+    label: {id: Daftar kejadian}
+    request:
+      method: GET
+      url: https://api.box.com/2.0/events
+      query:
+        stream_type: changes
+        stream_position: '{input.stream_position}'
+        limit: '500'
+    input:
+      - {name: stream_position, type: data, default: "'now'", help: {id: 'now (mulai dari sekarang) atau next_stream_position terakhir'}}
+    output:
+      entries: "'entries' in response ? entries : []"
+      next_stream_position: next_stream_position
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+experimental:
+  # Not read by the kernel. https://developer.box.com/reference/post-files-content/
+  upload:
+    url: POST https://upload.box.com/api/2.0/files/content
+    body: multipart/form-data with an "attributes" part ({"name":"INV-001.pdf","parent":{"id":"0"}}) before the "file" part
+    scope: Read and write all files and folders
+    note: up to 50 MB; larger files use chunked upload sessions
+    needs: a multipart request body and the upload.box.com host
+  # Not read by the kernel. https://developer.box.com/guides/webhooks/v2/ and .../signatures-v2/
+  webhook:
+    via: webhook
+    create: POST https://api.box.com/2.0/webhooks {target:{id,type:folder},address,triggers:[FILE.UPLOADED]} (the Developer Console needs the Manage webhooks scope)
+    url: /hooks/<org>/box/file_event
+    verify: BOX-SIGNATURE-PRIMARY must equal base64(HMAC-SHA256(primary_key, body + BOX-DELIVERY-TIMESTAMP)); BOX-SIGNATURE-SECONDARY the same with the secondary key; either may match; reject a timestamp over 10 minutes old
+    emit:
+      event_ref: id
+      trigger: trigger
+      source_id: source.id
+      source_name: source.name
+    needs: a signature over raw body followed by a header value (not newline joined), a second accepted key, and a timestamp freshness check
+limits:
+  note: {id: 'Batas laju per pengguna (429 dicoba ulang). Events maksimal 500 per panggilan.'}

@@ -1,0 +1,189 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Google Cloud Storage JSON API (https://docs.cloud.google.com/storage/docs/json_api/v1): list objects, read an object's
+# metadata, store a JSON document, watch a prefix for new objects. Auth: OAuth 2.0 with a refresh token at Google's fixed
+# token URL (as google_drive); the kernel stores an owner-pasted access and refresh token and does not run the consent
+# screen. Scopes: https://www.googleapis.com/auth/devstorage.read_only (list, get) or devstorage.read_write (put), or
+# cloud-platform; the signed-in user needs the IAM roles (storage.objects.list, .get, .create; .delete to overwrite).
+# Service account JWT (the usual server set-up) needs RSA signing: experimental.service_account.
+# One bucket per connector (auth.bucket): the poll cannot read a flow value, and one place keeps Rangka documents together.
+# GCS has no real folders: a "folder" is a name prefix ending in "/". There is no create-folder action.
+# Object names go in the URL path as ONE segment, so the renderer percent-encodes "/" as %2F, which is what the API wants
+# ("The object name must be URL-encoded to be path safe").
+# Upload: uploadType=media takes the raw bytes as the body and the Content-Type of the object. The kernel sends JSON only
+# and forces application/json, so put_json_object stores a JSON document (export, receipt data) as an application/json
+# object; a PDF or image needs a binary body (experimental.upload). A repeat to the same name overwrites it (idempotent);
+# ifGenerationMatch=0 makes it create-only (412 if the object exists).
+# Share links: a public object is readable at https://storage.googleapis.com/<bucket>/<object>. A signed URL (V4) needs an
+# RSA-SHA256 signature of a canonical request with a service account key: kernel gap, experimental.signed_url.
+# Poll: objects.list has no "updated after" filter (results are ordered by name), so the trigger object_listed lists the
+# owner's prefix (auth.watch_prefix) on every poll, following nextPageToken, and relies on the kernel's dedupe: one event per
+# (name, generation), so a new or overwritten object fires once. The first poll emits every object already there. Dedupe keys
+# are forgotten after 30 days: keep the prefix small (move or delete processed objects, or use a prefix such as
+# inbox/2026-11/) and make flows idempotent on object_ref. Pub/Sub notifications (push endpoint, OIDC JWT bearer) are not
+# verifiable by the kernel: experimental.pubsub_push.
+# Idempotency: object_ref = bucket/name#generation.
+name: google_cloud_storage
+label: {id: Google Cloud Storage}
+summary:
+  id: Simpan dokumen JSON, lihat isi bucket dan pantau objek baru di Google Cloud Storage.
+  en: Store JSON documents, list a bucket and watch for new objects in Google Cloud Storage.
+category: other
+icon: cloud-line
+version: 0.1.0
+vendor: Google
+docs: https://docs.cloud.google.com/storage/docs/json_api/v1
+hosts: [storage.googleapis.com, oauth2.googleapis.com]
+auth:
+  type: oauth2
+  token_url: https://oauth2.googleapis.com/token
+  fields:
+    - name: client_id
+      label: {id: Client ID OAuth}
+      help: {id: 'Google Cloud Console > APIs & Services > Credentials'}
+    - name: client_secret
+      label: {id: Client secret OAuth}
+      secret: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Didapat setelah pemilik menyetujui scope devstorage.read_write'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      help: {id: 'Minta dengan access_type=offline dan prompt=consent'}
+    - name: bucket
+      label: {id: Nama bucket}
+      help: {id: 'Nama bucket tanpa gs://, mis. rangka-dokumen-contoh'}
+    - name: watch_prefix
+      label: {id: Awalan yang dipantau}
+      help: {id: 'Mis. masuk/ (kosong: seluruh bucket). Dipakai trigger object_listed'}
+triggers:
+  # https://docs.cloud.google.com/storage/docs/json_api/v1/objects/list ; size is a string, updated is RFC 3339
+  - name: object_listed
+    label: {id: Objek baru atau tertimpa di bucket}
+    via: poll
+    every: 5m
+    action: list_watch_objects
+    input:
+      page_token: page
+    next: next_page_token
+    for_each: items[]
+    emit:
+      object_ref: "item.bucket + '/' + item.name + '#' + item.generation"
+      name: item.name
+      generation: item.generation
+      content_type: "'contentType' in item ? item.contentType : null"
+      size: item.size
+      updated: item.updated
+actions:
+  # https://docs.cloud.google.com/storage/docs/json_api/v1/objects/list . IAM: storage.objects.list.
+  # prefix + delimiter "/" lists one level: prefixes[] are the sub-folders. maxResults up to 1000; always check nextPageToken.
+  - name: list_objects
+    label: {id: Daftar objek}
+    request:
+      method: GET
+      url: https://storage.googleapis.com/storage/v1/b/{auth.bucket}/o
+      query:
+        prefix: '{input.prefix}'
+        delimiter: '{input.delimiter}'
+        maxResults: '{input.max_results}'
+        pageToken: '{input.page_token}'
+        fields: 'items(bucket,name,generation,contentType,size,updated),prefixes,nextPageToken'
+    input:
+      - {name: prefix, type: data, help: {id: 'Awalan nama, mis. faktur/2026/'}}
+      - {name: delimiter, type: data, help: {id: 'Isi / agar hanya satu tingkat dan subfolder muncul di prefixes'}}
+      - {name: max_results, type: int, default: '200'}
+      - {name: page_token, type: data}
+    output:
+      items: "'items' in response ? items : []"
+      prefixes: "'prefixes' in response ? prefixes : []"
+      next_page_token: "'nextPageToken' in response ? nextPageToken : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://docs.cloud.google.com/storage/docs/json_api/v1/objects/get (alt=json is the default: metadata). IAM: storage.objects.get.
+  - name: get_object
+    label: {id: Metadata objek}
+    request:
+      method: GET
+      url: https://storage.googleapis.com/storage/v1/b/{auth.bucket}/o/{input.name}
+      query: {fields: 'bucket,name,generation,contentType,size,updated,timeCreated,md5Hash,mediaLink'}
+    input:
+      - {name: name, type: data, required: true, help: {id: 'Nama objek lengkap, mis. faktur/2026/INV-001.json'}}
+    output:
+      name: name
+      generation: generation
+      content_type: "'contentType' in response ? contentType : null"
+      size: size
+      updated: updated
+      md5_hash: "'md5Hash' in response ? md5Hash : null"
+      media_link: "'mediaLink' in response ? mediaLink : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://docs.cloud.google.com/storage/docs/json_api/v1/objects/insert (uploadType=media, name as a query parameter).
+  # IAM: storage.objects.create (+ storage.objects.delete to overwrite). The body is the JSON document; the object gets the
+  # content type application/json. if_generation_match 0 = create only. Same name and document again: same object.
+  - name: put_json_object
+    label: {id: Simpan dokumen JSON}
+    request:
+      method: POST
+      url: https://storage.googleapis.com/upload/storage/v1/b/{auth.bucket}/o
+      query:
+        uploadType: media
+        name: '{input.name}'
+        ifGenerationMatch: '{input.if_generation_match}'
+        fields: 'bucket,name,generation,contentType,size,updated'
+      body: '{input.document}'
+    input:
+      - {name: name, type: data, required: true, help: {id: 'Nama objek, boleh berisi / sebagai folder, mis. ekspor/2026-11.json'}}
+      - {name: document, type: json, required: true, help: {id: 'Dokumen JSON (objek) yang disimpan'}}
+      - {name: if_generation_match, type: data, help: {id: 'Isi 0 agar objek yang sudah ada tidak ditimpa (412)'}}
+    output:
+      name: name
+      generation: generation
+      size: size
+      updated: updated
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://docs.cloud.google.com/storage/docs/json_api/v1/objects/list : used by object_listed. bucket and prefix come from
+  # auth because a poll input cannot read auth. nextPageToken pages are followed by the poll (next:).
+  - name: list_watch_objects
+    label: {id: Daftar objek pantauan}
+    request:
+      method: GET
+      url: https://storage.googleapis.com/storage/v1/b/{auth.bucket}/o
+      query:
+        prefix: '{auth.watch_prefix}'
+        maxResults: '1000'
+        pageToken: '{input.page_token}'
+        fields: 'items(bucket,name,generation,contentType,size,updated),nextPageToken'
+    input:
+      - {name: page_token, type: data}
+    output:
+      items: "'items' in response ? items : []"
+      next_page_token: "'nextPageToken' in response ? nextPageToken : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+experimental:
+  # Not read by the kernel. https://docs.cloud.google.com/storage/docs/json_api/v1/objects/insert (uploadType=media|multipart|resumable)
+  upload:
+    url: POST https://storage.googleapis.com/upload/storage/v1/b/<bucket>/o?uploadType=media&name=<object>
+    headers: {Content-Type: application/pdf}
+    body: the file bytes
+    note: multipart (metadata + bytes in multipart/related) and resumable (session URI in the Location response header) also exist
+    needs: a binary request body with the file's own Content-Type (and a readable Location header for resumable)
+  # Not read by the kernel. https://docs.cloud.google.com/storage/docs/access-control/signing-urls-manually
+  signed_url:
+    algorithm: GOOG4-RSA-SHA256 over a canonical request, signed with a service account private key
+    needs: RSA signing (or the IAM signBlob call with a service account token, plus the canonical-request builder)
+  service_account:
+    flow: sign a JWT (RS256) with the key, POST it to https://oauth2.googleapis.com/token with grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer
+    needs: RSA signing and a jwt-bearer token request in the kernel
+  # Not read by the kernel. https://docs.cloud.google.com/storage/docs/pubsub-notifications : a Pub/Sub push subscription
+  # POSTs {message:{data (base64), attributes:{eventType, bucketId, objectId, objectGeneration}}, subscription} with an
+  # Authorization: Bearer <OIDC JWT> that the receiver must verify (RS256, Google's public keys).
+  pubsub_push:
+    via: webhook
+    url: /hooks/<org>/google_cloud_storage/pubsub_push
+    emit:
+      event_ref: "message.attributes.bucketId + '/' + message.attributes.objectId + '#' + message.attributes.objectGeneration + ':' + message.attributes.eventType"
+      event_type: message.attributes.eventType
+      object_id: message.attributes.objectId
+    needs: asymmetric (RS256) JWT verification of the push bearer token, which the 0.5 kernel cannot do
+limits:
+  note: {id: 'Satu tulis per detik per objek (429 dicoba ulang). Daftar maksimal 1000 per halaman.'}

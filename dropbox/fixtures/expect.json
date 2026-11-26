@@ -1,0 +1,14 @@
+{
+  "create_folder": {"folder_id": "id:contohFolder0001", "name": "Faktur 2026", "path": "/Rangka/Faktur 2026"},
+  "list_folder": {"cursor": "AAGcontohCursor1", "has_more": false},
+  "list_folder_continue": {"cursor": "AAGcontohCursor1", "has_more": false},
+  "get_latest_cursor": {"cursor": "AAGcontohCursor2"},
+  "get_metadata": {"file_id": "id:contohFile0001", "size": 20480, "rev": "015contohrev0001"},
+  "get_metadata_folder": {"file_id": "id:contohFolder0001", "size": null, "rev": null, "modified_time": null},
+  "create_shared_link": {"url": "https://www.dropbox.com/s/contoh123/INV-001.pdf?dl=0", "file_id": "id:contohFile0001", "expires": null},
+  "list_shared_links": {"has_more": false},
+  "list_watch_folder": {"entries": [{".tag":"file","id":"id:contohFile0001","name":"INV-001.pdf","path_display":"/Rangka/Masuk/INV-001.pdf","server_modified":"2026-11-20T03:00:05Z","rev":"015contohrev0001","size":20480}]},
+  "list_watch_folder_empty": {"entries": []},
+  "file_listed_folder": {"file_ref": "id:contohFolder0002:folder", "is_folder": true, "name": "Arsip", "path": "/Rangka/Masuk/Arsip", "size": null, "rev": null, "modified_time": null},
+  "file_listed": {"file_ref": "id:contohFile0001:015contohrev0001", "is_folder": false, "name": "INV-001.pdf", "path": "/Rangka/Masuk/INV-001.pdf", "size": 20480}
+}

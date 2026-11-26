@@ -1,0 +1,41 @@
+# google_cloud_storage
+
+Google Cloud Storage JSON API: list objects, read an object's metadata, store a JSON document, watch a prefix for new objects.
+Category `other`. Docs: https://docs.cloud.google.com/storage/docs/json_api/v1
+
+## Setup (owner)
+1. Google Cloud Console: enable "Cloud Storage JSON API" (Cloud Storage), create an OAuth client, fill `client_id` and `client_secret`.
+2. Get a refresh token once (OAuth Playground or a script) with `access_type=offline` and `prompt=consent`; paste `access_token` and `refresh_token`. The kernel refreshes before a call only when no
+   access token is stored or a stored `expires_at` is near; it never refreshes on a 401. A pasted access token (1 hour) has no stored expiry, so it is
+   used until Google refuses it; that call fails, and the owner reconnects by pasting a fresh pair.
+3. `bucket`: bucket name without `gs://`. `watch_prefix`: the prefix to watch, e.g. `masuk/` (empty: the whole bucket).
+4. Scopes: `list_objects`, `get_object`, `object_listed`: `https://www.googleapis.com/auth/devstorage.read_only`. `put_json_object`:
+   `https://www.googleapis.com/auth/devstorage.read_write` (or `cloud-platform`). The user also needs IAM `storage.objects.list`, `.get`, `.create`
+   (and `.delete` to overwrite an object).
+
+## What it does
+- GCS has no folders: a folder is a name prefix ending in `/`. `list_objects` with `delimiter: /` lists one level and returns the sub-folders in `prefixes`.
+- `put_json_object` stores a JSON document (an export, receipt data) as an `application/json` object. A PDF or image needs a binary body (see below).
+  `if_generation_match: 0` makes it create-only.
+- `get_object` returns metadata and `media_link` (Google's own URL-encoded download link; it needs an `Authorization` header, so it is not a link to hand out; a link for others needs a signed URL, see below). There is no `public_url` field: the kernel's CEL has no URL-encoding, so a link built from the object name would break on spaces or special characters.
+
+## Watching a prefix
+`objects.list` has no "updated after" filter and orders by name, so the poll trigger `object_listed` (every 5 minutes) lists `watch_prefix` in full
+(pages of 1000, `nextPageToken` followed) and the kernel's dedupe emits one event per `bucket/name#generation`: a new or overwritten object fires once.
+The first poll emits every object already there; the kernel forgets seen events after 30 days. Each poll runs one database insert per object already present (the dedupe check), and the list stops after 50 pages (50,000 objects), so objects past that are never seen. Keep the prefix small (a per-month prefix such as
+`masuk/2026-11/`, or move or delete processed objects) and make flows idempotent on `object_ref`. `size` is a string, as GCS sends it.
+
+## Webhook URL
+None. Cloud Storage notifications go through Pub/Sub; a push subscription authenticates with an OIDC JWT bearer token (RS256) that the kernel cannot verify
+(`experimental.pubsub_push`).
+
+## Needs from the kernel
+- OAuth consent flow so the owner does not paste tokens.
+- Binary request body with the file's own Content-Type for uploads (`uploadType=media`), and a readable `Location` header for resumable uploads.
+- RSA signing for V4 signed URLs and for the service account JWT (jwt-bearer token request): `experimental.signed_url`, `experimental.service_account`.
+- RS256 JWT verification of the Pub/Sub push token.
+
+## Sources
+- https://docs.cloud.google.com/storage/docs/json_api/v1/objects/list, `.../objects/get`, `.../objects/insert`
+- https://docs.cloud.google.com/storage/docs/access-control/signing-urls-manually
+- https://docs.cloud.google.com/storage/docs/pubsub-notifications

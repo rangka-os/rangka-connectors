@@ -1,0 +1,264 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Dropbox API v2 (https://www.dropbox.com/developers/documentation/http/documentation): make folders, list a folder, read
+# metadata, create or find a shared link, watch a drop folder for new files. Auth: OAuth 2.0 with a refresh token
+# (token_access_type=offline, https://developers.dropbox.com/oauth-guide). The kernel stores an owner-pasted access and refresh token and
+# refreshes at the fixed auth.token_url with grant_type=refresh_token, client_id and client_secret in the form (that Dropbox
+# accepts both there is unverified); it does not run the consent screen (README "Needs from the kernel"). Dropbox refresh tokens do not
+# expire and are not rotated.
+# RPC endpoints (api.dropboxapi.com, POST with a JSON body) are plain actions. Uploading file bytes goes to
+# content.dropboxapi.com with the arguments in the Dropbox-API-Arg header and an octet-stream body: the kernel sends JSON
+# only, so upload is under experimental: and not an action.
+# Root folder: Dropbox names the root with the empty string "". The renderer keeps an empty string in a request BODY (only
+# empty query, header and URL values are dropped), so a flow can pass path "" to list_folder and get_latest_cursor to list the
+# root. Root support in get_metadata is not confirmed (its path is "path of a file or folder"). The poll cannot watch the root:
+# watch_path is a required auth field, and a blank value gives needs_auth.
+# Poll: files/list_folder/continue with a stored cursor is Dropbox's change feed, but the first cursor needs
+# files/list_folder (or get_latest_cursor), and a poll runs one action with no way to seed a cursor or switch action. So the
+# trigger file_listed lists ONE owner folder (auth.watch_path, non recursive, up to 2000 entries) on every poll and relies on
+# the kernel's dedupe: an event is emitted once per (id, rev), so a new file or a new revision fires once. The first poll
+# emits every file already in the folder. Dedupe keys are forgotten after 30 days, so a file still in the folder then fires
+# again: flows must be idempotent on file_ref, or move processed files out of the drop folder. The cursor feed is under
+# experimental.cursor_poll.
+# Webhook: GET challenge echo and X-Dropbox-Signature (hex HMAC-SHA256 of the raw body, key = app secret) are both
+# expressible (verify.challenge + verify.signature, as whatsapp_business). The body only lists changed accounts and is
+# identical for each notification of the same accounts, so the kernel's dedupe would drop every notification after the first:
+# the trigger is under experimental.push_received until emit can carry a per-delivery value.
+# Idempotency: file_ref = file id + rev. Folder create has no vendor idempotency (a repeat fails with a conflict unless
+# autorename), so it retries on 429 only.
+name: dropbox
+label: {id: Dropbox}
+summary:
+  id: Buat folder, lihat isi folder, buat tautan berbagi, dan pantau file baru di Dropbox.
+  en: Create folders, list a folder, create share links and watch a drop folder for new files in Dropbox.
+category: other
+icon: dropbox-line
+version: 0.1.0
+vendor: Dropbox
+docs: https://www.dropbox.com/developers/documentation/http/documentation
+hosts: [api.dropboxapi.com]
+auth:
+  type: oauth2
+  token_url: https://api.dropboxapi.com/oauth2/token
+  fields:
+    - name: client_id
+      label: {id: App key}
+      help: {id: 'Dropbox App Console > app Anda > Settings > App key'}
+    - name: client_secret
+      label: {id: App secret}
+      secret: true
+      help: {id: 'App Console > Settings > App secret. Juga dipakai memeriksa tanda tangan webhook'}
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      help: {id: 'Minta dengan token_access_type=offline saat pemilik menyetujui'}
+    - name: watch_path
+      label: {id: Folder yang dipantau}
+      help: {id: 'Path folder, mis. /Rangka/Masuk (wajib diisi, root tidak bisa dipantau). Dipakai trigger file_listed'}
+triggers:
+  # https://www.dropbox.com/developers/documentation/http/documentation#files-list_folder (entries carry ".tag": file,
+  # folder or deleted; deleted entries are not returned unless include_deleted). Folders carry no rev or size: file_ref
+  # is id:rev for a file and id:folder for a folder, and is_folder is true for a folder (flows should skip those).
+  - name: file_listed
+    label: {id: File baru atau revisi baru di folder pantauan}
+    via: poll
+    every: 5m
+    action: list_watch_folder
+    for_each: entries[]
+    emit:
+      file_ref: "item['.tag'] == 'file' ? item.id + ':' + item.rev : item.id + ':folder'"
+      is_folder: "item['.tag'] == 'folder'"
+      file_id: item.id
+      name: item.name
+      path: item.path_display
+      size: "'size' in item ? item.size : null"
+      rev: "'rev' in item ? item.rev : null"
+      modified_time: "'server_modified' in item ? item.server_modified : null"
+actions:
+  # https://www.dropbox.com/developers/documentation/http/documentation#files-create_folder_v2 . Scope: files.content.write.
+  # autorename true makes "name (1)" instead of a conflict error; a plain repeat is refused with a path conflict.
+  - name: create_folder
+    label: {id: Buat folder}
+    request:
+      method: POST
+      url: https://api.dropboxapi.com/2/files/create_folder_v2
+      body:
+        path: '{input.path}'
+        autorename: '{input.autorename}'
+    input:
+      - {name: path, type: data, required: true, help: {id: 'Path lengkap, mis. /Rangka/Faktur 2026'}}
+      - {name: autorename, type: check, default: 'false'}
+    output:
+      folder_id: metadata.id
+      name: metadata.name
+      path: metadata.path_display
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://www.dropbox.com/developers/documentation/http/documentation#files-list_folder . Scope: files.metadata.read.
+  # limit 1-2000 is approximate; has_more true means call list_folder_continue with the cursor.
+  - name: list_folder
+    label: {id: Isi folder}
+    request:
+      method: POST
+      url: https://api.dropboxapi.com/2/files/list_folder
+      body:
+        path: '{input.path}'
+        recursive: '{input.recursive}'
+        limit: '{input.limit}'
+    input:
+      - {name: path, type: data, required: true, help: {id: 'Path folder; teks kosong ("") = root'}}
+      - {name: recursive, type: check, default: 'false'}
+      - {name: limit, type: int, default: '200'}
+    output:
+      entries: entries
+      cursor: cursor
+      has_more: has_more
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://www.dropbox.com/developers/documentation/http/documentation#files-list_folder-continue . Scope: files.metadata.read.
+  # The cursor is opaque. Called with the cursor of the last answer it returns only what changed since (a change feed).
+  - name: list_folder_continue
+    label: {id: Lanjutan isi folder atau perubahan}
+    request:
+      method: POST
+      url: https://api.dropboxapi.com/2/files/list_folder/continue
+      body:
+        cursor: '{input.cursor}'
+    input:
+      - {name: cursor, type: data, required: true}
+    output:
+      entries: entries
+      cursor: cursor
+      has_more: has_more
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://www.dropbox.com/developers/documentation/http/documentation#files-list_folder-get_latest_cursor . Scope:
+  # files.metadata.read. A cursor with no entries: starts a change feed from now.
+  - name: get_latest_cursor
+    label: {id: Kursor terbaru folder}
+    request:
+      method: POST
+      url: https://api.dropboxapi.com/2/files/list_folder/get_latest_cursor
+      body:
+        path: '{input.path}'
+        recursive: '{input.recursive}'
+    input:
+      - {name: path, type: data, required: true}
+      - {name: recursive, type: check, default: 'false'}
+    output:
+      cursor: cursor
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://www.dropbox.com/developers/documentation/http/documentation#files-get_metadata . Scope: files.metadata.read.
+  # The answer has ".tag" file or folder; folders carry no size or rev.
+  - name: get_metadata
+    label: {id: Metadata file atau folder}
+    request:
+      method: POST
+      url: https://api.dropboxapi.com/2/files/get_metadata
+      body:
+        path: '{input.path}'
+    input:
+      - {name: path, type: data, required: true, help: {id: 'Path atau id:xxxx'}}
+    output:
+      file_id: id
+      name: name
+      path: path_display
+      size: "'size' in response ? size : null"
+      rev: "'rev' in response ? rev : null"
+      modified_time: "'server_modified' in response ? server_modified : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://www.dropbox.com/developers/documentation/http/documentation#sharing-create_shared_link_with_settings .
+  # Scope: sharing.write. If a link already exists Dropbox answers 409 shared_link_already_exists: call list_shared_links.
+  # access: viewer, editor, max or default; audience: public, team or no_one; expires: UTC timestamp like 2026-12-31T00:00:00Z.
+  - name: create_shared_link
+    label: {id: Buat tautan berbagi}
+    request:
+      method: POST
+      url: https://api.dropboxapi.com/2/sharing/create_shared_link_with_settings
+      body:
+        path: '{input.path}'
+        settings:
+          audience: '{input.audience}'
+          access: '{input.access}'
+          expires: '{input.expires}'
+          allow_download: '{input.allow_download}'
+    input:
+      - {name: path, type: data, required: true}
+      - {name: audience, type: data, help: {id: 'public, team atau no_one (kosong: bawaan akun)'}}
+      - {name: access, type: data, help: {id: 'viewer, editor, max atau default'}}
+      - {name: expires, type: data, help: {id: 'Waktu UTC, mis. 2026-12-31T00:00:00Z (paket berbayar)'}}
+      - {name: allow_download, type: check}
+    output:
+      url: url
+      file_id: id
+      name: name
+      expires: "'expires' in response ? expires : null"
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://www.dropbox.com/developers/documentation/http/documentation#sharing-list_shared_links . Scope: sharing.read.
+  # With a path and direct_only true it returns the links made for that path itself (not parent folders).
+  - name: list_shared_links
+    label: {id: Tautan berbagi sebuah file}
+    request:
+      method: POST
+      url: https://api.dropboxapi.com/2/sharing/list_shared_links
+      body:
+        path: '{input.path}'
+        direct_only: true
+    input:
+      - {name: path, type: data, required: true}
+    output:
+      links: links
+      has_more: has_more
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://www.dropbox.com/developers/documentation/http/documentation#files-list_folder : used by file_listed. path comes
+  # from auth.watch_path because a poll input cannot read auth. Non recursive, the largest page (2000). Reads ONE page: has_more
+  # is ignored, so files beyond the first 2000 entries (folders count) are never seen. Folder entries are kept (the checker
+  # cannot evaluate .filter, so the trigger marks them with is_folder instead).
+  - name: list_watch_folder
+    label: {id: Isi folder pantauan}
+    request:
+      method: POST
+      url: https://api.dropboxapi.com/2/files/list_folder
+      body:
+        path: '{auth.watch_path}'
+        recursive: false
+        limit: 2000
+    output:
+      entries: "'entries' in response ? entries : []"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+experimental:
+  # NOT enabled: needs a cursor seeded by list_folder/get_latest_cursor on the first poll (a poll cannot chain two actions).
+  # Deleted entries (.tag deleted) and folders appear in this feed.
+  cursor_poll:
+    via: poll
+    every: 5m
+    action: list_folder_continue
+    first_cursor: answer of get_latest_cursor (cursor)
+    input: {cursor: cursor}
+    next: cursor when has_more
+    cursor: cursor
+    for_each: entries[]
+    emit:
+      change_ref: "item['.tag'] + ':' + item.id + ':' + ('rev' in item ? item.rev : 'x')"
+    needs: seeding the first cursor
+  # Not read by the kernel. https://www.dropbox.com/developers/documentation/http/documentation#files-upload
+  upload:
+    url: POST https://content.dropboxapi.com/2/files/upload
+    headers: {Authorization: 'Bearer <token>', Dropbox-API-Arg: '{"path":"/Rangka/Faktur/INV-001.pdf","mode":"add","autorename":true,"mute":false}', Content-Type: application/octet-stream}
+    body: the file bytes
+    scope: files.content.write
+    note: files over 150 MiB use upload sessions (files/upload_session/start, append_v2, finish)
+    needs: a binary request body, a custom per-call header carrying JSON, and the content.dropboxapi.com host
+  # Not read by the kernel. https://www.dropbox.com/developers/reference/webhooks
+  push_received:
+    via: webhook
+    verify:
+      challenge: "challenge != '' && auth.client_secret != ''"
+      signature: {header: X-Dropbox-Signature, alg: hmac-sha256, key: auth.client_secret}
+    url: /hooks/<org>/dropbox/push_received
+    for_each: list_folder.accounts[]
+    emit:
+      account_id: item
+    note: the body is {"list_folder":{"accounts":["dbid:..."]},"delta":{"users":[123]}} and names only the accounts that changed; a flow then calls list_folder_continue with its stored cursor. Dropbox requires the challenge answer to be text/plain with X-Content-Type-Options nosniff (the kernel sets text/plain only).
+    needs: a per-delivery value in emit (otherwise the second notification for the same account is dropped as a duplicate), and the nosniff header on the challenge answer
+limits:
+  note: {id: 'Batas laju per pengguna (429 dicoba ulang). list_folder maksimal 2000 entri.'}
