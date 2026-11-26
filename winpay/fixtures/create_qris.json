@@ -1,0 +1,13 @@
+{
+ "responseCode": "2004700",
+ "responseMessage": "Success",
+ "partnerReferenceNo": "INV-2026-00014",
+ "qrContent": null,
+ "qrUrl": "https://sandbox-payment.winpay.id/scqr/get_image_qr?payid=contoh0014",
+ "terminalId": "TERM CONTOH",
+ "additionalInfo": {
+  "contractId": "qrabf1e3e0-0000-0000-0000-000000000014",
+  "expiredAt": "2026-11-27T10:00:00+07:00",
+  "isStatic": false
+ }
+}

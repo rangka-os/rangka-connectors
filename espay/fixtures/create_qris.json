@@ -1,0 +1,12 @@
+{
+ "responseCode": "2004700",
+ "responseMessage": "Successful",
+ "qrUrl": "https://sandbox-api.espay.id/rest/digitalnotify/qr/?trx_id=ESP0000000000CONTOH",
+ "qrContent": "00020101021226710019ID.CO.CONTOH.WWW0118936000000000000000",
+ "qrImage": "data:image/png;base64,",
+ "additionalInfo": {
+  "referenceNo": "ESP0000000000CONTOH",
+  "partnerReferenceNo": "INV202600014",
+  "amount": "50000"
+ }
+}

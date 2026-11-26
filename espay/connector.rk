@@ -1,0 +1,288 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# ESPay (Espay Debit Indonesia Koe), Payment Gateway non-SNAP API: create a dynamic virtual account for an invoice
+# (send invoice), check a transaction, and receive the payment notification ("Payment URL") when the buyer pays. Espay
+# also has SNAP BI APIs (QRIS, virtual account, payment host to host with an asymmetric signature) and a checkout page;
+# they are not in this first spec.
+# Docs (docs.espay.id was unreachable on 26 Nov 2026 (HTTP 522), so these were read from web.archive.org copies of the
+# same pages: the 2026 captures (11 Aug 2026 for the virtual account, QRIS and host-to-host pages; the payment
+# notification page from the nearest 2026 capture) and, for the legacy kit pages at sandbox-kit.espay.id, the capture
+# of 17 Nov 2025):
+#   virtual account (send invoice)  https://docs.espay.id/pembayaran/direct-api/non-snap/virtual-account/en/
+#   QRIS (SNAP, QR MPM)             https://docs.espay.id/pembayaran/direct-api/snap/qris/en/
+#   payment host to host (SNAP)     https://docs.espay.id/pembayaran/direct-api/snap/payment-host-to-host/en/
+#   payment notification            https://docs.espay.id/api-opsional/non-snap/payment-notification/en
+#   hash-based signature            https://sandbox-kit.espay.id/docs/v2/docespay/en/signaturepg.php
+#   check payment status            https://sandbox-kit.espay.id/docs/v2/docespay/en/checkps.php
+# The QRIS and payment host to host calls are SNAP BI: JSON, X-SIGNATURE asymmetric (page "Asymmetric Signature" of the
+# payment gateway docs, not read: the formula is not in this spec), X-PARTNER-ID = comm_code, CHANNEL-ID = ESPAY.
+# Requests of the non-SNAP calls are application/x-www-form-urlencoded and carry rq_uuid, rq_datetime (yyyy-MM-dd hh:mi:ss) and a body field
+# signature = hex(SHA-256(UPPERCASE("##" + signature key + "##" + parts joined by "##" + "##"))): send invoice parts are
+# rq_uuid, rq_datetime, order_id, amount, ccy, comm_code, SENDINVOICE; notification and status check parts are
+# rq_datetime, order_id and the mode (PAYMENTREPORT, CHECKSTATUS). The upper-casing and the generated rq_uuid and
+# rq_datetime are not expressible in 0.5 (verify.signature.concat has no case change; a request has no computed fields),
+# so experimental.request_signature and experimental.verify below say what the kernel must do.
+# The kernel's webhook reader is JSON only (rangka-os kernel/internal/connectors/webhook.go json.Unmarshal answers 400,
+# bodysig.go decodeSigned is JSON only too), and Espay posts the notification form-urlencoded (its own page also shows a
+# JSON content type, but the samples are form fields). Until the kernel reads form-urlencoded webhook bodies this
+# trigger cannot receive anything: see "Needs from the kernel". The fixtures are JSON of the fields.
+# Rule 11: the notification cannot be verified today and the status check is a POST, so `confirm:` cannot be used:
+# the trigger emits paid and refunded as the constant false == true, the raw payment fields, and flows take money from
+# get_status. experimental.emit_when_verified holds the real flags. Espay also expects an answer carrying its own
+# signature, reconcile_id and reconcile_datetime (a kernel gap, README).
+# gateway_ref is order_id: alphanumeric only at Espay (A-Z, 0-9, at most 20 for the notification), so the invoice
+# number given as external_id must be alphanumeric. Idempotent on invoice + amount + attempt: from attempt 2 the same
+# order_id is sent with update=Y (Espay refuses a duplicate order_id otherwise).
+# Test mode: sandbox-api.espay.id with the sandbox comm_code and signature key.
+name: espay
+label: {id: ESPay}
+summary:
+  id: Buat virtual account dan terima notifikasi pembayaran lewat Espay.
+  en: Create virtual accounts and receive payment notifications through Espay.
+category: payments
+icon: secure-payment-line
+version: 0.1.0
+vendor: Espay
+docs: https://docs.espay.id/pembayaran/direct-api/non-snap/virtual-account/en/
+hosts: [sandbox-api.espay.id, api-merchant.espay.id, api.espay.id]  # status_host is one of sandbox-api.espay.id or api.espay.id
+auth:
+  type: token
+  fields:
+    - name: comm_code
+      label: {id: Merchant code (comm_code)}
+      required: true
+      help: {id: 'Dari tim Espay, mis. SGWYESSISHOP'}
+    - name: signature_key
+      label: {id: Signature key}
+      secret: true
+      required: true
+      help: {id: 'Dari tim Espay. Dipakai menandatangani permintaan dan memeriksa notifikasi'}
+    - name: api_host
+      label: {id: Server Espay}
+      required: true
+      help: {id: 'sandbox-api.espay.id untuk uji, api-merchant.espay.id untuk transaksi nyata'}
+    - name: status_host
+      label: {id: Server cek status Espay}
+      required: true
+      help: {id: 'Uji: sandbox-api.espay.id; produksi: api.espay.id (halaman lama). Pastikan ke tim Espay'}
+experimental:
+  # Not read by the kernel yet. Fields added to every request body before sending.
+  request_signature:
+    rq_uuid: '{request.id}'
+    rq_datetime: {format: 'yyyy-MM-dd HH:mm:ss', zone: Asia/Jakarta}
+    signature:
+      alg: sha256
+      encoding: hex
+      uppercase_input: true
+      concat_with: '##'
+      wrap: '##'
+      # create_va; get_status uses ['{auth.signature_key}', '{request.rq_datetime}', '{body.order_id}', 'CHECKSTATUS']
+      parts: ['{auth.signature_key}', '{request.rq_uuid}', '{request.rq_datetime}', '{body.order_id}', '{body.amount}', '{body.ccy}', '{auth.comm_code}', 'SENDINVOICE']
+    # get_status sends uuid (not rq_uuid) as the request identifier
+  # SNAP BI calls (create_qris, create_payment_page): asymmetric X-SIGNATURE, X-TIMESTAMP, X-EXTERNAL-ID (unique per day)
+  # on every request; the string to sign is on the "Asymmetric Signature" page, not read here.
+  sign_snap:
+    alg: rsa-sha256
+    headers: [X-TIMESTAMP, X-SIGNATURE, X-EXTERNAL-ID]
+    note: 'formula not read; X-PARTNER-ID and CHANNEL-ID are plain headers below'
+  verify:
+    field: signature
+    alg: sha256
+    encoding: hex
+    uppercase_input: true
+    concat_with: '##'
+    wrap: '##'
+    parts: ['{auth.signature_key}', '{body.rq_datetime}', '{body.order_id}', 'PAYMENTREPORT']
+    # Espay waits for JSON with rq_uuid, rs_datetime, error_code 0000, error_message, order_id, reconcile_id,
+    # reconcile_datetime and its own signature (mode PAYMENTREPORT again): a computed answer
+    respond: {error_code: '0000', error_message: Success}
+  emit_when_verified:
+    payment_notified: {paid: 'true', refunded: 'false'}
+  confirm:
+    action: get_status
+    method: POST
+    input: {order_id: order_id}
+triggers:
+  - name: payment_notified
+    label: {id: Notifikasi pembayaran Espay}
+    via: webhook
+    emit:
+      gateway_ref: order_id
+      external_id: order_id
+      # Espay's own transaction id of the payment
+      payment_ref: payment_ref
+      # whole rupiah (Espay writes 150000.00); the raw text stays in paid_amount_raw
+      paid_amount: "amount.replace('.00', '')"
+      paid_amount_raw: amount
+      paid_at: payment_datetime
+      # rule 11: unverifiable today, no money flag
+      paid: "false == true"
+      refunded: "false == true"
+      # product code (KLIKPAY, a virtual account product, ...) and the paying bank, raw
+      channel: product_code
+      bank_code: debit_from_bank
+actions:
+  # https://docs.espay.id/pembayaran/direct-api/non-snap/virtual-account/en/ (send invoice)
+  - name: create_va
+    label: {id: Buat virtual account}
+    request:
+      method: POST
+      url: https://{auth.api_host}/rest/merchantpg/sendinvoice
+      headers: {Content-Type: application/x-www-form-urlencoded}
+      body:
+        order_id: '{input.external_id}'
+        amount: '{input.amount_text}'
+        ccy: IDR
+        comm_code: '{auth.comm_code}'
+        remark1: '{input.customer_phone}'
+        remark2: '{input.customer_name}'
+        remark3: '{input.customer_email}'
+        update: '{input.update}'
+        bank_code: '{input.bank_code}'
+        va_expired: '{input.due_minutes}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur, hanya huruf dan angka (A-Z, 0-9), maks 20. Bayar dicatat ke faktur saja'}}
+      - {name: amount, type: currency, required: true, help: {id: Rupiah utuh}}
+      - {name: bank_code, type: data, required: true, help: {id: 'Kode bank Espay, mis. 014 (BCA). Lihat daftar kode bank Espay'}}
+      - {name: customer_name, type: data, required: true, help: {id: 'Huruf, angka dan spasi, maks 30'}}
+      - {name: customer_phone, type: data, required: true, help: {id: 'Nomor telepon pembeli (remark1 Espay)'}}
+      - {name: customer_email, type: data}
+      - {name: due_minutes, type: int, default: '1440', help: {id: 'Masa berlaku VA dalam menit; bawaan Espay 1440'}}
+      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan (2 atau lebih) untuk memperbarui VA faktur yang sama setelah kedaluwarsa'}}
+      # derived, leave them out
+      - {name: update, type: data, default: "input.attempt > 1 ? 'Y' : 'N'"}
+      - {name: amount_text, type: data, default: "string(input.amount) + '.00'"}
+    output:
+      # Espay answers without the order id: gateway_ref of this payment is the external_id that was sent
+      account_number: "'va_number' in response ? va_number : null"
+      expires_at: "'expired' in response ? expired : null"
+      status_code: error_code
+      message: error_message
+      fee: "'fee' in response ? fee.replace('.00', '') : null"
+      total_amount: "'total_amount' in response ? total_amount.replace('.00', '') : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
+  # https://docs.espay.id/pembayaran/direct-api/snap/qris/en/ (Generate QRIS, QR MPM, service code 47)
+  - name: create_qris
+    label: {id: Buat QRIS dinamis}
+    request:
+      method: POST
+      url: https://{auth.api_host}/api/v1.0/qr/qr-mpm-generate
+      headers:
+        Content-Type: application/json
+        X-PARTNER-ID: '{auth.comm_code}'
+        CHANNEL-ID: ESPAY
+      body:
+        partnerReferenceNo: '{input.external_id}'
+        merchantId: '{auth.comm_code}'
+        amount:
+          value: '{input.amount_text}'
+          currency: IDR
+        additionalInfo:
+          productCode: QRIS
+        validityPeriod: '{input.expires_at}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur, hanya huruf dan angka (A-Z, 0-9), maks 32. Bayar dicatat ke faktur saja'}}
+      - {name: amount, type: currency, required: true, help: {id: 'Rupiah utuh; minimum QRIS Rp 10.000'}}
+      - {name: expires_at, type: datetime, help: {id: 'ISO 8601; kosong: bawaan Espay 10 menit'}}
+      - {name: attempt, type: int, default: '1', help: {id: 'Espay menolak partnerReferenceNo yang sudah dipakai (2024700): pakai nomor faktur baru untuk QRIS baru'}}
+      # derived, leave it out
+      - {name: amount_text, type: data, default: "string(input.amount) + '.00'"}
+    output:
+      status_code: responseCode
+      # the order reference sent, answered back; Espay's own transaction id is payment_ref
+      gateway_ref: additionalInfo.partnerReferenceNo
+      payment_ref: additionalInfo.referenceNo
+      qr_url: qrUrl
+      qr_string: qrContent
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
+  # https://docs.espay.id/pembayaran/direct-api/snap/payment-host-to-host/en/ (service code 54, redirect to the Espay
+  # checkout page; the page says it supports every redirect method except the static virtual account, e-wallet included).
+  # UNVERIFIED shape: the archived table of payOptionDetails is flat, so the nesting below follows the sample names only.
+  - name: create_payment_page
+    label: {id: Buat halaman bayar Espay (e-wallet dan lainnya)}
+    request:
+      method: POST
+      url: https://{auth.api_host}/apimerchant/v1.0/debit/payment-host-to-host
+      headers:
+        Content-Type: application/json
+        X-PARTNER-ID: '{auth.comm_code}'
+        CHANNEL-ID: ESPAY
+      body:
+        partnerReferenceNo: '{input.external_id}'
+        merchantId: '{auth.comm_code}'
+        amount:
+          value: '{input.amount_text}'
+          currency: IDR
+        urlParam:
+          url: '{input.return_url}'
+          type: PAY_RETURN
+          isDeeplink: 'N'
+        validUpTo: '{input.expires_at}'
+        payOptionDetails:
+          payMethod: '{input.pay_method}'
+          payOption: '{input.pay_option}'
+          transAmount:
+            value: '{input.amount_text}'
+            currency: IDR
+          feeAmount:
+            value: '{input.fee_text}'
+            currency: IDR
+        additionalInfo:
+          payType: REDIRECT
+          productCode: '{input.product_code}'
+          userPhone: '{input.customer_phone}'
+          userName: '{input.customer_name}'
+          userEmail: '{input.customer_email}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur, hanya huruf dan angka (A-Z, 0-9), maks 32'}}
+      - {name: amount, type: currency, required: true, help: {id: Rupiah utuh}}
+      - {name: return_url, type: data, required: true, help: {id: Alamat kembali setelah bayar}}
+      - {name: pay_method, type: data, required: true, help: {id: 'Kode bank Espay (lihat daftar kode bank)'}}
+      - {name: pay_option, type: data, required: true, help: {id: 'Kode produk Espay'}}
+      - {name: product_code, type: data, required: true, help: {id: 'GOPAYLINK, OVOLINK atau DANALINK untuk e-wallet'}}
+      - {name: expires_at, type: datetime}
+      - {name: customer_name, type: data}
+      - {name: customer_phone, type: data}
+      - {name: customer_email, type: data}
+      - {name: fee, type: currency, default: '0', help: {id: 'Biaya transaksi, Rupiah utuh'}}
+      - {name: attempt, type: int, default: '1'}
+      # derived, leave them out
+      - {name: amount_text, type: data, default: "string(input.amount) + '.00'"}
+      - {name: fee_text, type: data, default: "string(input.fee) + '.00'"}
+    output:
+      status_code: responseCode
+      gateway_ref: partnerReferenceNo
+      payment_url: webRedirectUrl
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
+  # https://sandbox-kit.espay.id/docs/v2/docespay/en/checkps.php (check payment status)
+  # UNVERIFIED against the current docs: only the legacy kit page was readable (capture of 17 Nov 2025), it names the
+  # host api.espay.id for production (hence status_host), and it sends `uuid` where the other calls send `rq_uuid`.
+  # The current docs list the SNAP "Inquiry Status" page (api-opsional/snap/inquiry-status), which was not readable.
+  # This is the only money source of the connector: flows treat `paid` here as unconfirmed until it is checked in the
+  # Espay sandbox.
+  - name: get_status
+    label: {id: Cek status pembayaran}
+    request:
+      method: POST
+      url: https://{auth.status_host}/rest/merchant/status
+      headers: {Content-Type: application/x-www-form-urlencoded}
+      body:
+        order_id: '{input.order_id}'
+        comm_code: '{auth.comm_code}'
+    input:
+      - {name: order_id, type: data, required: true, help: {id: 'Nomor order Espay (gateway_ref pembayaran)'}}
+    output:
+      gateway_ref: "'order_id' in response ? order_id : null"
+      status_code: error_code
+      # S success, F failed, SP suspect, IP in process, EX expired, WC waiting correction
+      status: "'tx_status' in response ? tx_status : null"
+      paid: "error_code == '0000' && 'tx_status' in response && tx_status == 'S'"
+      paid_amount: "'amount' in response ? amount.replace('.00', '') : null"
+      payment_ref: "'payment_ref' in response ? payment_ref : null"
+      channel: "'product_name' in response ? product_name : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.order_id
+limits:
+  note: {id: 'order_id unik per transaksi; update=Y memperbarui order yang sama. Biaya per transaksi mengikuti kontrak Espay'}

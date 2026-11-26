@@ -1,0 +1,365 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Winpay (Indonesia), SNAP BI API, virtual accounts: create a VA for an invoice, check its status, and receive the
+# payment callback when the buyer pays at the bank (BRI, BNI, Mandiri, Permata, BSI, Muamalat, BCA, CIMB, Sinarmas,
+# BNC, Maybank, Danamon, Jatim). Winpay also has QRIS, e-wallet, modern retail and card APIs of the same SNAP shape;
+# the spec covers the virtual account, dynamic QRIS (MPM) and e-wallet (Speedcash, OVO, DANA, ShopeePay); modern retail
+# and card are not covered yet.
+# Docs (Winpay Technical Documentation):
+#   overview and headers     https://docs.winpay.id/en/payments/snap-api/overview
+#   signature generation     https://docs.winpay.id/en/payments/snap-api/signature-generation
+#   callback validation      https://docs.winpay.id/en/payments/snap-api/signature-callback-validation
+#   virtual account          https://docs.winpay.id/en/payments/snap-api/virtual-account
+#   QRIS                     https://docs.winpay.id/en/payments/snap-api/qris
+#   e-wallet                 https://docs.winpay.id/en/payments/snap-api/ewallet
+# Auth is "Asymmetric Without Get Token" (SNAP BI): no access token; every request carries X-SIGNATURE =
+# base64(SHA256withRSA(merchant private key, "POST:/v1.0/transfer-va/create-va:<lowercase hex SHA-256 of the minified
+# body>:<X-TIMESTAMP>")), plus X-TIMESTAMP (ISO 8601, +07:00), X-PARTNER-ID, X-EXTERNAL-ID (new every day-unique value)
+# and CHANNEL-ID. The callback is signed the other way round: Winpay signs the same string layout with ITS private key
+# and the merchant verifies with Winpay's public key (sent by e-mail). The 0.5 kernel has no RSA signing or
+# verification, so experimental.sign and experimental.verify below say what it must do; the trigger has no `verify`
+# until then, and `paid` is only what the callback claims.
+# Callback: Winpay posts only when a payment succeeded (service code 25), 3 tries until the merchant answers
+# {"responseCode":"2002500","responseMessage":"Successful"}. The status call (POST) is the cross-check; `confirm:` is
+# GET only, so it cannot be wired as a confirmed webhook (see README, "Needs from the kernel").
+# gateway_ref is trxId (our VA transaction number, unique at Winpay: "Duplicate trxId" otherwise), idempotent on invoice
+# + amount + attempt: a second VA for the same invoice is <number>_<attempt> (2 to 9), external_id drops that again.
+# The three callbacks differ: VA {url}/v1.0/transfer-va/payment (service 25, no status field, only successes), QRIS
+# {url}/v1.0/qr/qr-mpm-notify (52) and e-wallet {url}/v1.0/debit/notify (56), both with latestTransactionStatus. The
+# channel sits at a different place in each answer (create_va: virtualAccountData.additionalInfo.channel; get_status:
+# top-level additionalInfo.channel; callbacks: additionalInfo.channel); no answer has a top-level `channel`.
+# Test mode: sandbox-snap.winpay.id with sandbox keys.
+name: winpay
+label: {id: Winpay}
+summary:
+  id: Buat virtual account dan terima notifikasi pembayaran bank lewat Winpay SNAP.
+  en: Create virtual accounts and receive bank payment callbacks through Winpay SNAP.
+category: payments
+icon: secure-payment-line
+version: 0.1.0
+vendor: Winpay
+docs: https://docs.winpay.id/en/payments/snap-api/overview
+hosts: [sandbox-snap.winpay.id, snap.winpay.id]
+auth:
+  type: token
+  fields:
+    - name: partner_id
+      label: {id: Client key (X-PARTNER-ID)}
+      required: true
+      help: {id: 'Dashboard Winpay, kunci klien merchant'}
+    - name: private_key
+      label: {id: RSA private key merchant}
+      secret: true
+      required: true
+      help: {id: 'Kunci privat RSA yang Anda buat; kunci publiknya didaftarkan ke Winpay. Dipakai menandatangani setiap permintaan'}
+    - name: winpay_public_key
+      label: {id: RSA public key Winpay}
+      help: {id: 'Dikirim Winpay lewat e-mail. Dipakai memeriksa tanda tangan callback'}
+    - name: channel_id
+      label: {id: Channel ID}
+      required: true
+      help: {id: 'Bebas diisi, mis. WEB'}
+    - name: api_host
+      label: {id: Server Winpay}
+      required: true
+      help: {id: 'sandbox-snap.winpay.id untuk uji, snap.winpay.id untuk transaksi nyata'}
+experimental:
+  # Not read by the kernel yet. SNAP BI asymmetric signature of a request (no token).
+  sign:
+    alg: rsa-sha256-pkcs1v15
+    key: private_key
+    encoding: base64
+    string_to_sign: '{request.method}:{request.target}:{request.body_sha256_hex_lower_minified}:{request.timestamp_iso}'
+    headers:
+      X-TIMESTAMP: '{request.timestamp_iso}'
+      X-SIGNATURE: '{signature}'
+      X-EXTERNAL-ID: '{request.id}'
+    note: 'X-EXTERNAL-ID must not repeat on the same day; the body is minified JSON before hashing'
+  # Callback verification with Winpay's public key: the same string layout over the callback's own method, path,
+  # body and X-Timestamp header, checked against X-Signature.
+  verify:
+    alg: rsa-sha256-pkcs1v15
+    key: winpay_public_key
+    encoding: base64
+    header: X-Signature
+    string_to_sign: '{request.method}:{request.target}:{request.body_sha256_hex_lower_minified}:{header.X-Timestamp}'
+    respond: '{"responseCode":"2002500","responseMessage":"Successful"}'
+  # Flags to emit once the callback is verified (RSA above) or confirmed (POST status below)
+  emit_when_verified:
+    payment_notified: {paid: 'true', refunded: 'false'}
+    # latestTransactionStatus: 00 success, 04 refunded (QRIS and e-wallet callbacks carry it)
+    qris_notified: {paid: "latestTransactionStatus == '00'", refunded: "latestTransactionStatus == '04'"}
+    ewallet_notified: {paid: "latestTransactionStatus == '00'", refunded: "latestTransactionStatus == '04'"}
+  # POST status check as a confirm step (confirm is GET only today)
+  confirm:
+    action: get_status
+    method: POST
+    input: {virtual_account_no: virtualAccountNo, tx_id: trxId, contract_id: additionalInfo.contractId, channel: additionalInfo.channel}
+    # qris_notified would use get_qris_status and ewallet_notified get_ewallet_status the same way
+triggers:
+  - name: payment_notified
+    label: {id: Notifikasi pembayaran VA Winpay}
+    via: webhook
+    emit:
+      gateway_ref: trxId
+      external_id: "trxId.endsWith('_2') ? trxId.replace('_2', '') : trxId.endsWith('_3') ? trxId.replace('_3', '') : trxId.endsWith('_4') ? trxId.replace('_4', '') : trxId.endsWith('_5') ? trxId.replace('_5', '') : trxId.endsWith('_6') ? trxId.replace('_6', '') : trxId.endsWith('_7') ? trxId.replace('_7', '') : trxId.endsWith('_8') ? trxId.replace('_8', '') : trxId.endsWith('_9') ? trxId.replace('_9', '') : trxId"
+      # paymentRequestId: Winpay's number of this payment; contractId: Winpay's reference of the VA
+      payment_ref: paymentRequestId
+      contract_id: additionalInfo.contractId
+      # whole rupiah (Winpay writes 750000 or 750000.00); the raw text stays in paid_amount_raw
+      paid_amount: "paidAmount.value.replace('.00', '')"
+      paid_amount_raw: paidAmount.value
+      paid_at: trxDateTime
+      # Rule 11 of the catalogue: the callback cannot be verified by the 0.5 kernel (RSA, see experimental.verify) and
+      # confirm is GET only, so no money flag is carried. Flows take money from get_status. Winpay posts this endpoint
+      # only for a successful payment (service code 25): experimental.emit_when_verified holds the real flags.
+      paid: "false == true"
+      refunded: "false == true"
+      channel: additionalInfo.channel
+      method: "'va'"
+      account_number: virtualAccountNo
+  - name: qris_notified
+    label: {id: Notifikasi pembayaran QRIS Winpay}
+    via: webhook
+    emit:
+      gateway_ref: originalPartnerReferenceNo
+      external_id: "originalPartnerReferenceNo.endsWith('_2') ? originalPartnerReferenceNo.replace('_2', '') : originalPartnerReferenceNo.endsWith('_3') ? originalPartnerReferenceNo.replace('_3', '') : originalPartnerReferenceNo.endsWith('_4') ? originalPartnerReferenceNo.replace('_4', '') : originalPartnerReferenceNo.endsWith('_5') ? originalPartnerReferenceNo.replace('_5', '') : originalPartnerReferenceNo.endsWith('_6') ? originalPartnerReferenceNo.replace('_6', '') : originalPartnerReferenceNo.endsWith('_7') ? originalPartnerReferenceNo.replace('_7', '') : originalPartnerReferenceNo.endsWith('_8') ? originalPartnerReferenceNo.replace('_8', '') : originalPartnerReferenceNo.endsWith('_9') ? originalPartnerReferenceNo.replace('_9', '') : originalPartnerReferenceNo"
+      payment_ref: originalReferenceNo
+      contract_id: additionalInfo.contractId
+      paid_amount: "amount.value.replace('.00', '')"
+      paid_amount_raw: amount.value
+      # raw: 00 success, 01 initiated, 02 paying, 03 pending, 04 refunded, 05 canceled, 06 failed, 07 not found
+      status: latestTransactionStatus
+      paid: "false == true"
+      refunded: "false == true"
+      channel: additionalInfo.channel
+      method: "'qris'"
+  - name: ewallet_notified
+    label: {id: Notifikasi pembayaran e-wallet Winpay}
+    via: webhook
+    emit:
+      gateway_ref: originalPartnerReferenceNo
+      external_id: "originalPartnerReferenceNo.endsWith('_2') ? originalPartnerReferenceNo.replace('_2', '') : originalPartnerReferenceNo.endsWith('_3') ? originalPartnerReferenceNo.replace('_3', '') : originalPartnerReferenceNo.endsWith('_4') ? originalPartnerReferenceNo.replace('_4', '') : originalPartnerReferenceNo.endsWith('_5') ? originalPartnerReferenceNo.replace('_5', '') : originalPartnerReferenceNo.endsWith('_6') ? originalPartnerReferenceNo.replace('_6', '') : originalPartnerReferenceNo.endsWith('_7') ? originalPartnerReferenceNo.replace('_7', '') : originalPartnerReferenceNo.endsWith('_8') ? originalPartnerReferenceNo.replace('_8', '') : originalPartnerReferenceNo.endsWith('_9') ? originalPartnerReferenceNo.replace('_9', '') : originalPartnerReferenceNo"
+      payment_ref: originalReferenceNo
+      contract_id: additionalInfo.contractId
+      paid_amount: "amount.value.replace('.00', '')"
+      paid_amount_raw: amount.value
+      status: latestTransactionStatus
+      paid: "false == true"
+      refunded: "false == true"
+      # SC, OVO, DANA or SPAY
+      channel: additionalInfo.channel
+      method: "'ewallet'"
+actions:
+  # https://docs.winpay.id/en/payments/snap-api/virtual-account (1. Create VA, service code 27)
+  - name: create_va
+    label: {id: Buat virtual account}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v1.0/transfer-va/create-va
+      headers:
+        Content-Type: application/json
+        X-PARTNER-ID: '{auth.partner_id}'
+        CHANNEL-ID: '{auth.channel_id}'
+      body:
+        customerNo: '{input.customer_no}'
+        virtualAccountName: '{input.customer_name}'
+        trxId: '{input.trx_id}'
+        totalAmount:
+          value: '{input.amount_text}'
+          currency: IDR
+        virtualAccountTrxType: '{input.va_type}'
+        expiredDate: '{input.expires_at}'
+        additionalInfo:
+          channel: '{input.channel}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur (huruf, angka, - _ ; 5 sampai 48). Bayar dicatat ke faktur saja'}}
+      - {name: amount, type: currency, required: true, help: {id: Rupiah utuh}}
+      - {name: channel, type: data, required: true, help: {id: 'BRI, BNI, MANDIRI, PERMATA, BSI, MUAMALAT, BCA, CIMB, SINARMAS atau BNC'}}
+      - {name: customer_name, type: data, required: true, help: {id: '5 sampai 24 karakter: huruf, angka, _ - dan spasi'}}
+      - {name: expires_at, type: datetime, required: true, help: {id: 'YYYY-MM-DDTHH:mm:ss+07:00; lebih dari 1 menit dan paling lama 3 bulan'}}
+      - {name: customer_no, type: data, help: {id: '3 sampai 14 angka. Kosong: Winpay membuat nomornya (VA sekali pakai)'}}
+      - {name: va_type, type: data, default: "'c'", help: {id: 'c sekali pakai, o terbuka, r nominal terkunci'}}
+      # attempt 2 to 9: a new VA for the same invoice after the first expired is <number>_<attempt>
+      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan (2 sampai 9) untuk VA baru setelah yang lama kedaluwarsa'}}
+      # derived, leave them out
+      - {name: trx_id, type: data, default: "input.attempt > 1 ? input.external_id + '_' + string(input.attempt) : input.external_id"}
+      - {name: amount_text, type: data, default: "string(input.amount) + '.00'"}
+    output:
+      gateway_ref: virtualAccountData.trxId
+      account_number: virtualAccountData.virtualAccountNo
+      bank_code: virtualAccountData.additionalInfo.channel
+      contract_id: virtualAccountData.additionalInfo.contractId
+      expires_at: virtualAccountData.expiredDate
+      status_code: responseCode
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
+  # https://docs.winpay.id/en/payments/snap-api/virtual-account (3. Inquiry Status, service code 26)
+  - name: get_status
+    label: {id: Cek status virtual account}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v1.0/transfer-va/status
+      headers:
+        Content-Type: application/json
+        X-PARTNER-ID: '{auth.partner_id}'
+        CHANNEL-ID: '{auth.channel_id}'
+      body:
+        virtualAccountNo: '{input.virtual_account_no}'
+        additionalInfo:
+          contractId: '{input.contract_id}'
+          channel: '{input.channel}'
+          trxId: '{input.trx_id}'
+    input:
+      - {name: virtual_account_no, type: data, required: true}
+      - {name: contract_id, type: data, required: true, help: {id: 'contract_id dari create_va'}}
+      - {name: channel, type: data, required: true}
+      - {name: trx_id, type: data, required: true, help: {id: 'gateway_ref pembayaran'}}
+    output:
+      # 2002600 success, 4042601 transaction not found
+      status_code: responseCode
+      # 00 paid, 01 unpaid, 02 check
+      status: "'virtualAccountData' in response ? virtualAccountData.paymentFlagStatus : null"
+      paid: "responseCode == '2002600' && virtualAccountData.paymentFlagStatus == '00'"
+      paid_amount: "'virtualAccountData' in response ? virtualAccountData.totalAmount.value.replace('.00', '') : null"
+      gateway_ref: "'additionalInfo' in response ? additionalInfo.trxId : null"
+      payment_ref: "'virtualAccountData' in response ? virtualAccountData.referenceNo : null"
+      paid_at: "'virtualAccountData' in response ? virtualAccountData.transactionDate : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.trx_id
+  # https://docs.winpay.id/en/payments/snap-api/qris (1. Generate QRIS MPM, service code 47)
+  - name: create_qris
+    label: {id: Buat QRIS dinamis}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v1.0/qr/qr-mpm-generate
+      headers:
+        Content-Type: application/json
+        X-PARTNER-ID: '{auth.partner_id}'
+        CHANNEL-ID: '{auth.channel_id}'
+      body:
+        partnerReferenceNo: '{input.reference_no}'
+        amount:
+          value: '{input.amount_text}'
+          currency: IDR
+        validityPeriod: '{input.expires_at}'
+        additionalInfo:
+          isStatic: false
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur (huruf, angka, - _ ; 5 sampai 48). Bayar dicatat ke faktur saja'}}
+      - {name: amount, type: currency, required: true, help: {id: Rupiah utuh}}
+      - {name: expires_at, type: datetime, required: true, help: {id: 'ISO 8601, lebih dari 1 menit dan paling lama 3 bulan'}}
+      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan (2 sampai 9) untuk QRIS baru setelah yang lama kedaluwarsa'}}
+      # derived, leave them out
+      - {name: reference_no, type: data, default: "input.attempt > 1 ? input.external_id + '_' + string(input.attempt) : input.external_id"}
+      - {name: amount_text, type: data, default: "string(input.amount) + '.00'"}
+    output:
+      gateway_ref: partnerReferenceNo
+      qr_url: qrUrl
+      qr_string: "'qrContent' in response ? qrContent : null"
+      contract_id: additionalInfo.contractId
+      expires_at: additionalInfo.expiredAt
+      status_code: responseCode
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
+  # https://docs.winpay.id/en/payments/snap-api/qris (2. Query Payment, service code 51)
+  - name: get_qris_status
+    label: {id: Cek status QRIS}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v1.0/qr/qr-mpm-query
+      headers:
+        Content-Type: application/json
+        X-PARTNER-ID: '{auth.partner_id}'
+        CHANNEL-ID: '{auth.channel_id}'
+      body:
+        originalPartnerReferenceNo: '{input.reference_no}'
+        serviceCode: '47'
+        additionalInfo:
+          contractId: '{input.contract_id}'
+    input:
+      - {name: reference_no, type: data, required: true, help: {id: 'gateway_ref pembayaran (partnerReferenceNo)'}}
+      - {name: contract_id, type: data, required: true, help: {id: 'contract_id dari create_qris'}}
+    output:
+      status_code: responseCode
+      # 00 success, 01 initiated, 02 paying, 03 pending, 04 refunded, 05 canceled, 06 failed, 07 not found
+      status: "'latestTransactionStatus' in response ? latestTransactionStatus : null"
+      paid: "responseCode == '2005100' && 'latestTransactionStatus' in response && latestTransactionStatus == '00'"
+      refunded: "'latestTransactionStatus' in response && latestTransactionStatus == '04'"
+      paid_amount: "'amount' in response ? amount.value.replace('.00', '') : null"
+      gateway_ref: "'originalPartnerReferenceNo' in response ? originalPartnerReferenceNo : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.reference_no
+  # https://docs.winpay.id/en/payments/snap-api/ewallet (1. Create eWallet Payment, service code 54)
+  - name: create_ewallet
+    label: {id: Buat pembayaran e-wallet}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v1.0/debit/payment-host-to-host
+      headers:
+        Content-Type: application/json
+        X-PARTNER-ID: '{auth.partner_id}'
+        CHANNEL-ID: '{auth.channel_id}'
+      body:
+        partnerReferenceNo: '{input.reference_no}'
+        amount:
+          value: '{input.amount_text}'
+          currency: IDR
+        urlParam:
+          - {url: '{input.notify_url}', type: PAY_NOTIFY, isDeeplink: 'N'}
+          - {url: '{input.return_url}', type: PAY_RETURN, isDeeplink: 'N'}
+        validUpTo: '{input.expires_at}'
+        additionalInfo:
+          channel: '{input.channel}'
+          customerPhone: '{input.customer_phone}'
+          customerName: '{input.customer_name}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur (huruf, angka, - _ ; 5 sampai 48). Bayar dicatat ke faktur saja'}}
+      - {name: amount, type: currency, required: true, help: {id: Rupiah utuh}}
+      - {name: channel, type: data, required: true, help: {id: 'SC (Speedcash), OVO, DANA atau SPAY (ShopeePay)'}}
+      - {name: customer_phone, type: data, required: true}
+      - {name: customer_name, type: data, required: true, help: {id: '5 sampai 25 karakter: huruf, angka, - dan spasi'}}
+      - {name: notify_url, type: data, required: true, help: {id: 'Callback Winpay ke merchant (PAY_NOTIFY); Winpay memanggil {url}/v1.0/debit/notify'}}
+      - {name: return_url, type: data, required: true, help: {id: Alamat kembali setelah bayar}}
+      - {name: expires_at, type: datetime, required: true, help: {id: 'ISO 8601, lebih dari 1 menit dan paling lama 3 bulan'}}
+      - {name: attempt, type: int, default: '1'}
+      # derived, leave them out
+      - {name: reference_no, type: data, default: "input.attempt > 1 ? input.external_id + '_' + string(input.attempt) : input.external_id"}
+      - {name: amount_text, type: data, default: "string(input.amount) + '.00'"}
+    output:
+      gateway_ref: partnerReferenceNo
+      payment_url: webRedirectUrl
+      app_url: appRedirectUrl
+      contract_id: additionalInfo.contractId
+      expires_at: additionalInfo.expiredTime
+      status_code: responseCode
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
+  # https://docs.winpay.id/en/payments/snap-api/ewallet (2. Payment Status, service code 55)
+  - name: get_ewallet_status
+    label: {id: Cek status e-wallet}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v1.0/debit/status
+      headers:
+        Content-Type: application/json
+        X-PARTNER-ID: '{auth.partner_id}'
+        CHANNEL-ID: '{auth.channel_id}'
+      body:
+        originalPartnerReferenceNo: '{input.reference_no}'
+        additionalInfo:
+          contractId: '{input.contract_id}'
+          channel: '{input.channel}'
+    input:
+      - {name: reference_no, type: data, required: true, help: {id: 'gateway_ref pembayaran (partnerReferenceNo)'}}
+      - {name: contract_id, type: data, required: true}
+      - {name: channel, type: data, required: true}
+    output:
+      status_code: responseCode
+      # 00 payment received, 07 unpaid (the documented values)
+      status: "'latestTransactionStatus' in response ? latestTransactionStatus : null"
+      paid: "responseCode == '2005500' && 'latestTransactionStatus' in response && latestTransactionStatus == '00'"
+      gateway_ref: "'originalPartnerReferenceNo' in response ? originalPartnerReferenceNo : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.reference_no
+limits:
+  note: {id: 'trxId dan X-EXTERNAL-ID tidak boleh dipakai ulang; biaya admin dipotong Winpay (callback memuat feeAmount dan nettAmount bila ada)'}

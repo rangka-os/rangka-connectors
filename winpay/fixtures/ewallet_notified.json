@@ -1,0 +1,16 @@
+{
+ "originalPartnerReferenceNo": "INV-2026-00015",
+ "originalReferenceNo": "53586",
+ "merchantId": "170041",
+ "amount": {
+  "value": "10000.00",
+  "currency": "IDR"
+ },
+ "latestTransactionStatus": "00",
+ "additionalInfo": {
+  "channel": "OVO",
+  "contractId": "ov384a48e3-0000-0000-0000-000000000015",
+  "feeAmount": "148.50",
+  "nettAmount": "9851.50"
+ }
+}

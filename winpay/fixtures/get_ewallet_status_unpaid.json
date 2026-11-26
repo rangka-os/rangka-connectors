@@ -1,0 +1,10 @@
+{
+ "responseCode": "2005500",
+ "responseMessage": "Successful",
+ "originalPartnerReferenceNo": "INV-2026-00015",
+ "serviceCode": "54",
+ "latestTransactionStatus": "07",
+ "additionalInfo": {
+  "contractId": "ov384a48e3-0000-0000-0000-000000000015"
+ }
+}

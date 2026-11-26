@@ -1,0 +1,42 @@
+{
+ "payment_notified.json": {
+  "gateway_ref": "IONPAYTEST02202611260000000001",
+  "external_id": "INV-2026-00007",
+  "paid_amount": "750000",
+  "status": "0",
+  "paid": false,
+  "refunded": false,
+  "channel": "02",
+  "paid_at": "20261126101305"
+ },
+ "payment_notified_va_attempt.json": {
+  "gateway_ref": "IONPAYTEST02202611260000000002",
+  "external_id": "INV-2026-00008",
+  "paid_amount": "400000",
+  "paid": false
+ },
+ "payment_notified_reversal.json": {
+  "status": "1",
+  "paid": false,
+  "refunded": false
+ },
+ "payment_notified_ewallet.json": {
+  "external_id": "INV-2026-00009",
+  "channel": "05",
+  "paid": false,
+  "paid_at": "20261126101305"
+ },
+ "create_checkout.json": {
+  "gateway_ref": "IONPAYTEST00202611261012400001",
+  "payment_url": "https://dev-services.nicepay.co.id/nicepay/redirect/v2/payment?tXid=IONPAYTEST00202611261012400001",
+  "status_code": "0000"
+ },
+ "get_status.json": {
+  "gateway_ref": "IONPAYTEST02202611260000000001",
+  "status": "0",
+  "paid": true,
+  "paid_amount": "750000",
+  "channel": "02",
+  "cancel_amount": null
+ }
+}

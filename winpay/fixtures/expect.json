@@ -1,0 +1,123 @@
+{
+ "payment_notified.json": {
+  "gateway_ref": "INV-2026-00007",
+  "external_id": "INV-2026-00007",
+  "paid_amount": "750000",
+  "paid": false,
+  "refunded": false,
+  "channel": "CIMB",
+  "method": "va",
+  "contract_id": "ci71a51730-0000-0000-0000-000000000007",
+  "payment_ref": "88889123",
+  "paid_amount_raw": "750000.00"
+ },
+ "payment_notified_attempt.json": {
+  "gateway_ref": "INV-2026-00008_2",
+  "external_id": "INV-2026-00008",
+  "paid_amount": "400000"
+ },
+ "create_va.json": {
+  "gateway_ref": "INV-2026-00007",
+  "bank_code": "CIMB",
+  "status_code": "2002700",
+  "expires_at": "2026-11-27T19:30:14+07:00"
+ },
+ "get_status.json": {
+  "status": "00",
+  "paid": true,
+  "paid_amount": "750000",
+  "gateway_ref": "INV-2026-00007",
+  "payment_ref": "50966"
+ },
+ "get_status_unpaid.json": {
+  "status": "01",
+  "paid": false
+ },
+ "get_status_notfound.json": {
+  "status_code": "4042601",
+  "paid": false,
+  "status": null,
+  "gateway_ref": null
+ },
+ "qris_notified.json": {
+  "gateway_ref": "INV-2026-00014",
+  "external_id": "INV-2026-00014",
+  "paid_amount": "50000",
+  "paid_amount_raw": "50000.00",
+  "status": "00",
+  "paid": false,
+  "refunded": false,
+  "channel": "QRIS",
+  "method": "qris",
+  "contract_id": "qrabf1e3e0-0000-0000-0000-000000000014",
+  "payment_ref": "54083"
+ },
+ "qris_notified_refund.json": {
+  "gateway_ref": "INV-2026-00014_2",
+  "external_id": "INV-2026-00014",
+  "status": "04",
+  "paid": false,
+  "refunded": false
+ },
+ "ewallet_notified.json": {
+  "gateway_ref": "INV-2026-00015",
+  "external_id": "INV-2026-00015",
+  "paid_amount": "10000",
+  "status": "00",
+  "paid": false,
+  "refunded": false,
+  "channel": "OVO",
+  "method": "ewallet"
+ },
+ "ewallet_notified_failed.json": {
+  "status": "06",
+  "paid": false,
+  "channel": "DANA"
+ },
+ "create_qris.json": {
+  "gateway_ref": "INV-2026-00014",
+  "qr_url": "https://sandbox-payment.winpay.id/scqr/get_image_qr?payid=contoh0014",
+  "qr_string": null,
+  "contract_id": "qrabf1e3e0-0000-0000-0000-000000000014",
+  "status_code": "2004700"
+ },
+ "get_qris_status.json": {
+  "status": "00",
+  "paid": true,
+  "refunded": false,
+  "paid_amount": "50000",
+  "gateway_ref": "INV-2026-00014"
+ },
+ "get_qris_status_pending.json": {
+  "status": "03",
+  "paid": false,
+  "refunded": false
+ },
+ "get_qris_status_refunded.json": {
+  "status": "04",
+  "paid": false,
+  "refunded": true
+ },
+ "get_qris_status_notfound.json": {
+  "status": null,
+  "paid": false,
+  "refunded": false,
+  "gateway_ref": null,
+  "status_code": "4005101"
+ },
+ "create_ewallet.json": {
+  "gateway_ref": "INV-2026-00015",
+  "payment_url": "https://pay.uat.airpay.co.id/h5pay/pay?contoh=0015",
+  "contract_id": "ov384a48e3-0000-0000-0000-000000000015",
+  "status_code": "2005400"
+ },
+ "get_ewallet_status.json": {
+  "status": "00",
+  "paid": true,
+  "gateway_ref": "INV-2026-00015"
+ },
+ "get_ewallet_status_unpaid.json": {
+  "status": "07",
+  "paid": false
+ }
+}

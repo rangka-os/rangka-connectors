@@ -1,0 +1,18 @@
+{
+ "partnerServiceId": " 22691",
+ "customerNo": "41693903614",
+ "virtualAccountNo": " 2269141693903614",
+ "virtualAccountName": "Bayar contoh",
+ "trxId": "INV-2026-00007",
+ "paymentRequestId": "88889123",
+ "paidAmount": {
+  "value": "750000.00",
+  "currency": "IDR"
+ },
+ "trxDateTime": "2026-11-26T22:47:00+07:00",
+ "referenceNo": "36238",
+ "additionalInfo": {
+  "channel": "CIMB",
+  "contractId": "ci71a51730-0000-0000-0000-000000000007"
+ }
+}

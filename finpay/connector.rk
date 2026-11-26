@@ -1,0 +1,152 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Finpay (Finnet, Indonesia), Payment Gateway "Hosted Payment": register an order, send the buyer to the Finpay page to
+# pick a channel (virtual account, QRIS, e-money, cards ...), and receive a callback when the status changes. The
+# vendor's other products (Billing, Disbursement, Finpay Link, Money, Cashout) are not in this spec.
+# Docs (Finpay Documentation):
+#   authorization    https://docs.finpay.id/finpay-pg/authorization-and-headers
+#   hosted payment   https://docs.finpay.id/finpay-pg/hosted-payment
+#   callback         https://docs.finpay.id/finpay-pg/after-payment/notification-callback
+#   status check     https://docs.finpay.id/finpay-pg/after-payment/status-check-payment-gateway
+#   status values    https://docs.finpay.id/appendix/enumeration/status-list
+# Auth: HTTP Basic with the merchant id as user name and the merchant key as password. The kernel's `basic` type sends
+# the first secret with an empty password, so the owner stores the finished header value instead (basic_token =
+# base64("MerchantId:MerchantKey")) and every action sends Authorization: Basic {auth.basic_token}.
+# Callback: the body carries `signature` = hex(HMAC-SHA512(merchant key, JSON of the other body fields)). That is an
+# HMAC over the body minus one field, which 0.5 cannot check (verify.signature covers the raw body or canonical lines,
+# or a plain hash of fields), see experimental.verify. Finpay's own first advice is the safer one and is available: ask
+# Finpay for the status (GET check/{orderId}). So the trigger confirms every callback (confirm: get_status, contract
+# 0002): paid, status and refunds come from Finpay's answer (`confirmed`), and paid also needs that answer to name the
+# same order id and amount as the callback. A callback Finpay cannot confirm starts no flow.
+# Order ids are Alpha Dash, 30 at most: the invoice number (28 at most), or <number>_<attempt> (2 to 9) for a second
+# page after the first expired (Finpay's docs do not say an order id is single-use; the suffix keeps the idempotency
+# key per attempt). external_id drops that ending again; invoice numbers never hold a _.
+# Test mode: devo.finnet.co.id with the sandbox merchant id and key (dashboard.finpay.id sandbox access keys).
+name: finpay
+label: {id: Finpay}
+summary:
+  id: Terima pembayaran virtual account, QRIS, e-money dan kartu lewat halaman bayar Finpay.
+  en: Take virtual account, QRIS, e-money and card payments through the Finpay hosted payment page.
+category: payments
+icon: secure-payment-line
+version: 0.1.0
+vendor: Finpay (Finnet)
+docs: https://docs.finpay.id/finpay-pg/hosted-payment
+hosts: [devo.finnet.co.id, live.finnet.co.id]
+auth:
+  type: token
+  fields:
+    - name: basic_token
+      label: {id: Header Basic Finpay}
+      secret: true
+      required: true
+      help: {id: 'base64 dari "MerchantId:MerchantKey" (Dashboard Finpay > Access Keys; kunci sandbox untuk uji). Contoh: echo -n ID:KEY | base64'}
+    - name: merchant_key
+      label: {id: Merchant key}
+      secret: true
+      help: {id: 'Kunci yang sama; dipakai nanti untuk memeriksa tanda tangan callback'}
+    - name: api_host
+      label: {id: Server Finpay}
+      required: true
+      help: {id: 'devo.finnet.co.id untuk uji, live.finnet.co.id untuk transaksi nyata'}
+experimental:
+  # Not read by the kernel yet: callback signature, an HMAC over the body without its signature field.
+  verify:
+    field: signature
+    alg: hmac-sha512
+    key: merchant_key
+    encoding: hex
+    input: 'JSON of the body without `signature` (key order and escaping as Finpay sends: PHP json_encode)'
+triggers:
+  - name: payment_notified
+    label: {id: Notifikasi pembayaran Finpay}
+    via: webhook
+    confirm:
+      action: get_status
+      input: {order_id: order.id}
+    emit:
+      # the order id as sent: stable per payment, the idempotency key and payment.gateway_ref
+      gateway_ref: order.id
+      # our invoice number: the order id without the _<attempt> ending
+      external_id: "order.id.endsWith('_2') ? order.id.replace('_2', '') : order.id.endsWith('_3') ? order.id.replace('_3', '') : order.id.endsWith('_4') ? order.id.replace('_4', '') : order.id.endsWith('_5') ? order.id.replace('_5', '') : order.id.endsWith('_6') ? order.id.replace('_6', '') : order.id.endsWith('_7') ? order.id.replace('_7', '') : order.id.endsWith('_8') ? order.id.replace('_8', '') : order.id.endsWith('_9') ? order.id.replace('_9', '') : order.id"
+      paid_amount: order.amount
+      # the status as Finpay reports it now, not as the callback says
+      status: confirmed.status
+      # paid only when Finpay confirms PAID or CAPTURED for this order id and this amount
+      paid: "confirmed.paid == true && confirmed.gateway_ref == order.id && confirmed.paid_amount == order.amount"
+      # money back to the buyer, never money in
+      refunded: "confirmed.status == 'REFUNDED' || confirmed.status == 'PARTIALLY_REFUNDED'"
+      # display only, taken from the callback body: neither signed nor confirmed, no flow may book from them
+      channel: result.payment.channel
+      payment_ref: result.payment.reference
+      paid_at: result.payment.datetime
+actions:
+  # https://docs.finpay.id/finpay-pg/hosted-payment
+  - name: create_payment_page
+    label: {id: Buat halaman bayar Finpay}
+    request:
+      method: POST
+      url: https://{auth.api_host}/pg/payment/card/initiate
+      headers:
+        Authorization: 'Basic {auth.basic_token}'
+        Content-Type: application/json
+        Accept: application/json
+      body:
+        customer:
+          email: '{input.customer_email}'
+          firstName: '{input.customer_first_name}'
+          lastName: '{input.customer_last_name}'
+          mobilePhone: '{input.customer_phone}'
+        order:
+          id: '{input.order_id}'
+          amount: '{input.amount}'
+          description: '{input.description}'
+          timeout: '{input.due_minutes}'
+        url:
+          callbackUrl: '{input.notify_url}'
+          successUrl: '{input.return_url}'
+          failUrl: '{input.return_url}'
+          backUrl: '{input.return_url}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur (huruf, angka, - _ ; maks 28). Bayar dicatat ke faktur saja'}}
+      - {name: amount, type: currency, required: true, help: {id: Rupiah utuh}}
+      - {name: description, type: data, required: true}
+      - {name: notify_url, type: data, required: true, help: {id: 'Alamat webhook Rangka (/hooks/<org>/finpay/payment_notified)'}}
+      - {name: return_url, type: data, required: true, help: {id: Alamat kembali setelah bayar atau gagal}}
+      - {name: customer_email, type: data, required: true}
+      - {name: customer_first_name, type: data, required: true}
+      - {name: customer_last_name, type: data}
+      - {name: customer_phone, type: data, help: {id: 'Format +62...'}}
+      - {name: due_minutes, type: int, default: '1440', help: {id: 'Masa berlaku order dalam menit; bawaan Finpay 1440'}}
+      # attempt 2 to 9: a second page for the same invoice (the first expired) is <number>_<attempt>
+      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan (2 sampai 9) untuk membuat halaman bayar baru setelah yang lama kedaluwarsa'}}
+      # derived, leave it out
+      - {name: order_id, type: data, default: "input.attempt > 1 ? input.external_id + '_' + string(input.attempt) : input.external_id"}
+    output:
+      payment_url: redirecturl
+      expires_at: expiryLink
+      status_code: responseCode
+      message: responseMessage
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
+  # https://docs.finpay.id/finpay-pg/after-payment/status-check-payment-gateway
+  - name: get_status
+    label: {id: Cek status pembayaran}
+    request:
+      method: GET
+      url: https://{auth.api_host}/pg/payment/card/check/{input.order_id}
+      headers:
+        Authorization: 'Basic {auth.basic_token}'
+        Accept: application/json
+    input:
+      - {name: order_id, type: data, required: true, help: {id: 'Order id Finpay (gateway_ref pembayaran)'}}
+    output:
+      status_code: responseCode
+      gateway_ref: "'data' in response ? data.order.id : null"
+      # PAID, CAPTURED, AUTHORIZED, PENDING, EXPIRED, FAILURE, CANCELLED, REFUNDED, PARTIALLY_REFUNDED, ...
+      status: "'data' in response ? data.result.payment.status : null"
+      paid: "'data' in response && data.result.payment.status in ['PAID', 'CAPTURED']"
+      paid_amount: "'data' in response ? data.order.amount : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.order_id
+limits:
+  note: {id: 'Biaya per transaksi mengikuti kontrak Finpay. Callback dicoba ulang oleh Finpay bila tidak dijawab'}

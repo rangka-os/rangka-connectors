@@ -1,0 +1,14 @@
+{
+ "originalPartnerReferenceNo": "INV-2026-00016",
+ "originalReferenceNo": "53587",
+ "merchantId": "170041",
+ "amount": {
+  "value": "10000.00",
+  "currency": "IDR"
+ },
+ "latestTransactionStatus": "06",
+ "additionalInfo": {
+  "channel": "DANA",
+  "contractId": "ov384a48e3-0000-0000-0000-000000000016"
+ }
+}

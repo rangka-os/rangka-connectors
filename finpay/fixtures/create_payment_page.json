@@ -1,0 +1,7 @@
+{
+ "responseCode": "2000000",
+ "responseMessage": "Success",
+ "redirecturl": "https://devo.finpay.id/pg/payment/card/v2/access/ebb8367ac6a3efcb2498766234a528536df37e01db10831523dc03c67234ef82",
+ "expiryLink": "2026-11-27 14:55:24",
+ "processingTime": 0.57
+}

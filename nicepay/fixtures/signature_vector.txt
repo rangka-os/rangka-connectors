@@ -1,0 +1,2 @@
+b6e24aba944c0f8317552f4e12664e4d12d7b0072899ed53282d1361659ad3f7
+# hex(SHA-256('IONPAYTEST' + 'IONPAYTEST02202611260000000001' + '750000' + 'NICEPAY-dummy-merchant-key-0001')): iMid + tXid + amt + merchantKey, the merchantToken of a notification

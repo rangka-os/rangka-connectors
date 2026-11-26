@@ -1,0 +1,21 @@
+{
+ "responseCode": "2002700",
+ "responseMessage": "Success",
+ "virtualAccountData": {
+  "partnerServiceId": " 22691",
+  "customerNo": "41693898987",
+  "virtualAccountNo": " 2269141693898987",
+  "virtualAccountName": "Contoh Pembeli",
+  "trxId": "INV-2026-00007",
+  "totalAmount": {
+   "value": "750000.00",
+   "currency": "IDR"
+  },
+  "virtualAccountTrxType": "c",
+  "expiredDate": "2026-11-27T19:30:14+07:00",
+  "additionalInfo": {
+   "channel": "CIMB",
+   "contractId": "ci71a51730-0000-0000-0000-000000000007"
+  }
+ }
+}

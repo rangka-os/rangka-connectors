@@ -1,0 +1,23 @@
+{
+ "responseCode": "2005100",
+ "responseMessage": "Success",
+ "originalPartnerReferenceNo": "INV-2026-00014",
+ "serviceCode": "47",
+ "latestTransactionStatus": "00",
+ "amount": {
+  "value": "50000.00",
+  "currency": "IDR"
+ },
+ "feeAmount": {
+  "value": "350.00",
+  "currency": "IDR"
+ },
+ "terminalId": "",
+ "additionalInfo": {
+  "issuer": "Dana",
+  "rrn": "000000000014",
+  "buyerReff": "Contoh"
+ },
+ "transactionStatusDesc": "Success",
+ "paidTime": "2026-11-26T17:03:33+07:00"
+}

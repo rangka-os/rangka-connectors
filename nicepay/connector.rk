@@ -1,0 +1,203 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# NICEPAY (Indonesia), Checkout API (the non-SNAP "redirect" flow): register an order, send the buyer to the NICEPAY
+# payment page, where the buyer picks a channel (virtual account, e-wallet, QRIS, convenience store, ...). NICEPAY
+# pushes a notification to dbProcessUrl when the money arrives. The vendor also has a SNAP BI virtual account API
+# (symmetric X-SIGNATURE with an access token); this spec uses the Checkout API because one registration call covers
+# every channel the account has enabled, like Midtrans Snap.
+# Docs (NICEPAY Docs, "API Checkout" space):
+#   authentication / merchantToken  https://docs.nicepay.co.id/en/nicepay-api-authentication-api-checkout
+#   registration                    https://docs.nicepay.co.id/en/nicepay-api-registration-api-checkout
+#   payment page (paymentURL?tXid=) https://docs.nicepay.co.id/en/nicepay-api-payment-api-checkout
+#   status inquiry                  https://docs.nicepay.co.id/en/nicepay-api-status-inquiry-api-checkout
+#   notification                    https://docs.nicepay.co.id/en/nicepay-api-notification-api-checkout
+#   codes                           https://docs.nicepay.co.id/en/nicepay-code-api-checkout-payment-status-code
+# Auth: no header. The credentials are the merchant id (iMid) and the merchant key; every request carries a body field
+# merchantToken = hex(SHA-256(timeStamp + iMid + referenceNo + amt + merchantKey)) next to timeStamp (YYYYMMDDHH24MISS).
+# The kernel cannot add computed body fields yet: experimental.request_token below says what it must do (and the
+# actions leave timeStamp, iMid and merchantToken out of `request.body` for that reason).
+# The kernel's webhook reader is JSON only (rangka-os kernel/internal/connectors/webhook.go json.Unmarshal answers 400,
+# bodysig.go decodeSigned is JSON only too) and NICEPAY posts the notification as key=value form fields, so this trigger
+# cannot receive anything until the kernel reads form-urlencoded webhook bodies (README, "Needs from the kernel").
+# The fixtures are JSON of the fields.
+# Notification (form-style key=value POST, read here as its body fields): merchantToken = hex(SHA-256(iMid + tXid + amt +
+# merchantKey)), a plain hash in the body, checked by the kernel (verify.signature.field/concat, rangka-os contract 0002).
+# Only tXid and amt are signed: referenceNo (our invoice) and status (0 deposit, 1 reversal) are not. NICEPAY itself
+# advises confirming every notification with the status inquiry, but that inquiry is a POST and `confirm:` is GET only
+# (a webhook never makes the kernel write to the vendor), so the trigger carries no money flag (`false == true`, rule 11) until the
+# kernel can confirm with a POST. Until then a flow that books money must call get_status first and compare (see README,
+# "Needs from the kernel"). gateway_ref is tXid (signed, one per registered order: the idempotency key).
+# An order reference (referenceNo) is ours: the invoice number, or <number>_<attempt> (attempt 2 to 9) for a second
+# registration after the first expired; invoice numbers never hold a _, so external_id drops that ending again.
+# Test mode: dev-services.nicepay.co.id with iMid IONPAYTEST and the sandbox merchant key (payments are paid
+# automatically). The authentication page lists both base URL pairs and asks merchants to move to the new ones
+# (dev-services / services.nicepay.co.id) before 25 Dec 2026; the old ones stay in `hosts` until then.
+name: nicepay
+label: {id: NICEPAY}
+summary:
+  id: Terima pembayaran virtual account, e-wallet dan QRIS lewat halaman bayar NICEPAY.
+  en: Take virtual account, e-wallet and QRIS payments through the NICEPAY payment page.
+category: payments
+icon: secure-payment-line
+version: 0.1.0
+vendor: NICEPAY
+docs: https://docs.nicepay.co.id/en/nicepay-api-checkout
+hosts: [dev-services.nicepay.co.id, services.nicepay.co.id, dev.nicepay.co.id, www.nicepay.co.id]
+auth:
+  type: token
+  fields:
+    - name: imid
+      label: {id: iMid}
+      required: true
+      help: {id: 'ID merchant NICEPAY. IONPAYTEST untuk uji'}
+    - name: merchant_key
+      label: {id: Merchant key}
+      secret: true
+      required: true
+      help: {id: 'Merchant Back Office > Profile > Merchant Data > tab Other'}
+    - name: api_host
+      label: {id: Server NICEPAY}
+      required: true
+      help: {id: 'dev-services.nicepay.co.id untuk uji, services.nicepay.co.id untuk transaksi nyata'}
+experimental:
+  # Not read by the kernel yet. Every action below is POST JSON; add two fields to the body before sending.
+  request_token:
+    # YYYYMMDDHH24MISS, Jakarta time, the same value in the token and in the body
+    timestamp: {field: timeStamp, format: YYYYMMDDHH24MISS, zone: Asia/Jakarta}
+    imid: {field: iMid, from: auth.imid}
+    token:
+      field: merchantToken
+      alg: sha256
+      encoding: hex
+      # create_checkout and get_status both use the order reference and the amount of the request body
+      concat: ['{request.timestamp}', '{auth.imid}', '{body.referenceNo}', '{body.amt}', '{auth.merchant_key}']
+  # `confirm:` is GET only today. NICEPAY's own advice is to confirm a notification with the inquiry (a POST with the
+  # same request_token above, input tXid, referenceNo and amt taken from the notification).
+  confirm:
+    action: get_status
+    method: POST
+    input: {tx_id: tXid, reference_no: referenceNo, amount: amt}
+    note: 'paid, refunded and status would then come from the answer, as midtrans does'
+  emit_when_confirmed:
+    payment_notified:
+      paid: "confirmed.paid == true && confirmed.gateway_ref == tXid && confirmed.paid_amount == amt"
+      # 1 is a reversal: money went back out of the transaction, never money in
+      refunded: "confirmed.status == '1'"
+triggers:
+  - name: payment_notified
+    label: {id: Notifikasi pembayaran NICEPAY}
+    via: webhook
+    verify:
+      signature:
+        field: merchantToken
+        alg: sha256
+        key: merchant_key
+        concat: ['{auth.imid}', '{body.tXid}', '{body.amt}', '{auth.merchant_key}']
+    emit:
+      # the transaction id (signed): stable per registered order, the idempotency key and payment.gateway_ref
+      gateway_ref: tXid
+      # our invoice number: the order reference without the _<attempt> ending (not signed)
+      external_id: "referenceNo.endsWith('_2') ? referenceNo.replace('_2', '') : referenceNo.endsWith('_3') ? referenceNo.replace('_3', '') : referenceNo.endsWith('_4') ? referenceNo.replace('_4', '') : referenceNo.endsWith('_5') ? referenceNo.replace('_5', '') : referenceNo.endsWith('_6') ? referenceNo.replace('_6', '') : referenceNo.endsWith('_7') ? referenceNo.replace('_7', '') : referenceNo.endsWith('_8') ? referenceNo.replace('_8', '') : referenceNo.endsWith('_9') ? referenceNo.replace('_9', '') : referenceNo"
+      # signed
+      paid_amount: amt
+      # NOT signed (see the header): 0 deposit, 1 reversal. Raw, for people to read
+      status: status
+      # Rule 11 of the catalogue: status is not signed and the POST inquiry cannot be a `confirm:`, so no money flag is
+      # carried; flows take money from get_status. experimental.emit_when_confirmed holds the real expressions.
+      paid: "false == true"
+      refunded: "false == true"
+      # 00 all, 01 card, 02 virtual account, 03 convenience store, 04 direct debit, 05 e-wallet, 06 paylater, 08 QRIS
+      channel: payMethod
+      paid_at: "'depositDt' in body ? depositDt + depositTm : transDt + transTm"
+actions:
+  # https://docs.nicepay.co.id/en/nicepay-api-registration-api-checkout
+  - name: create_checkout
+    label: {id: Buat halaman bayar NICEPAY}
+    request:
+      method: POST
+      url: https://{auth.api_host}/nicepay/redirect/v2/registration
+      headers: {Content-Type: application/json}
+      body:
+        payMethod: '{input.pay_method}'
+        bankCd: '{input.bank_code}'
+        mitraCd: '{input.mitra_code}'
+        currency: IDR
+        amt: '{input.amount}'
+        referenceNo: '{input.reference_no}'
+        callBackUrl: '{input.return_url}'
+        dbProcessUrl: '{input.notify_url}'
+        goodsNm: '{input.goods_name}'
+        description: '{input.description}'
+        billingNm: '{input.customer_name}'
+        billingPhone: '{input.customer_phone}'
+        billingEmail: '{input.customer_email}'
+        billingCity: '{input.billing_city}'
+        billingState: '{input.billing_state}'
+        billingPostCd: '{input.billing_postcode}'
+        billingCountry: '{input.billing_country}'
+        cartData: '{input.cart_data}'
+        vacctValidDt: '{input.va_valid_date}'
+        vacctValidTm: '{input.va_valid_time}'
+        paymentExpDt: '{input.payment_exp_date}'
+        paymentExpTm: '{input.payment_exp_time}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur (huruf, angka, - maks 38). Bayar dicatat ke faktur saja'}}
+      - {name: amount, type: currency, required: true, help: {id: Rupiah utuh}}
+      - {name: pay_method, type: data, default: "'00'", help: {id: '00 semua saluran, 02 virtual account, 05 e-wallet, 08 QRIS (kode metode NICEPAY)'}}
+      - {name: bank_code, type: data, help: {id: 'Hanya untuk pay_method 02: CENA (BCA), BMRI (Mandiri), BNIN (BNI), BRIN (BRI), BBBA (Permata), BNIA (CIMB), BDIN (Danamon)'}}
+      - {name: mitra_code, type: data, help: {id: 'Hanya untuk pay_method 03 sampai 06, misalnya DANA'}}
+      - {name: notify_url, type: data, required: true, help: {id: 'Alamat webhook Rangka (/hooks/<org>/nicepay/payment_notified)'}}
+      - {name: return_url, type: data, required: true, help: {id: Alamat kembali setelah bayar}}
+      - {name: goods_name, type: data, required: true}
+      - {name: description, type: data, required: true}
+      - {name: customer_name, type: data, required: true}
+      - {name: customer_phone, type: data, required: true}
+      - {name: customer_email, type: data, required: true}
+      - {name: billing_city, type: data, required: true, help: {id: Wajib di NICEPAY}}
+      - {name: billing_state, type: data, required: true, help: {id: Wajib di NICEPAY}}
+      - {name: billing_postcode, type: data, required: true, help: {id: Wajib di NICEPAY}}
+      - {name: billing_country, type: data, default: "'Indonesia'"}
+      - {name: payment_exp_date, type: data, required: true, help: {id: 'Batas halaman bayar, YYYYMMDD'}}
+      - {name: payment_exp_time, type: data, required: true, help: {id: 'HH24MISS'}}
+      - {name: va_valid_date, type: data, help: {id: 'Wajib untuk virtual account: batas VA, YYYYMMDD'}}
+      - {name: va_valid_time, type: data, help: {id: 'Wajib untuk virtual account: HH24MISS'}}
+      # attempt 2 to 9: a second registration for the same invoice (the first expired) is <number>_<attempt>
+      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan (2 sampai 9) untuk membuat halaman bayar baru setelah yang lama kedaluwarsa'}}
+      # derived, leave them out
+      - {name: reference_no, type: data, default: "input.attempt > 1 ? input.external_id + '_' + string(input.attempt) : input.external_id"}
+      - {name: cart_data, type: data, default: "'{\"count\":\"1\",\"item\":[{\"goods_name\":\"' + input.goods_name + '\",\"goods_amt\":\"' + string(input.amount) + '\",\"goods_quantity\":\"1\"}]}'"}
+    output:
+      gateway_ref: tXid
+      # the buyer goes to paymentURL?tXid=<tXid>
+      payment_url: paymentURL + '?tXid=' + tXid
+      status_code: resultCd
+      message: resultMsg
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
+  # https://docs.nicepay.co.id/en/nicepay-api-status-inquiry-api-checkout
+  - name: get_status
+    label: {id: Cek status pembayaran}
+    request:
+      method: POST
+      url: https://{auth.api_host}/nicepay/direct/v2/inquiry
+      headers: {Content-Type: application/json}
+      body:
+        tXid: '{input.tx_id}'
+        referenceNo: '{input.reference_no}'
+        amt: '{input.amount}'
+    input:
+      - {name: tx_id, type: data, required: true, help: {id: 'tXid NICEPAY (gateway_ref pembayaran)'}}
+      - {name: reference_no, type: data, required: true, help: {id: 'Referensi order yang dikirim saat mendaftar'}}
+      - {name: amount, type: currency, required: true}
+    output:
+      gateway_ref: "'tXid' in response ? tXid : null"
+      # virtual account: 0 paid, 1 reversal, 3 unpaid, 4 expired; card: 0 success, 1 void, 2 refund, 8 failed, 9 initialized
+      status: "'status' in response ? status : null"
+      result_code: resultCd
+      paid: "resultCd == '0000' && 'status' in response && status == '0'"
+      paid_amount: "'amt' in response ? amt : null"
+      channel: "'payMethod' in response ? payMethod : null"
+      cancel_amount: "'cancelAmt' in response ? cancelAmt : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.tx_id
+limits:
+  note: {id: 'Biaya per transaksi mengikuti kontrak NICEPAY. IP NICEPAY untuk notifikasi: 103.20.51.33, 103.20.51.34, 18.98.96.50 (produksi)'}

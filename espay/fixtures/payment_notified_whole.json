@@ -1,0 +1,21 @@
+{
+ "rq_uuid": "ebf8e9df-0000-0000-0000-000000000007",
+ "rq_datetime": "2026-11-26 10:12:40",
+ "password": "",
+ "signature": "(hex SHA-256, uppercase ## string, see README)",
+ "member_id": "",
+ "comm_code": "SGWCONTOH",
+ "order_id": "INV202600008",
+ "ccy": "IDR",
+ "amount": "400000",
+ "debit_from_bank": "014",
+ "debit_from": "",
+ "debit_from_name": "",
+ "credit_to_bank": "014",
+ "credit_to": "",
+ "credit_to_name": "",
+ "product_code": "KLIKPAY",
+ "message": "",
+ "payment_datetime": "2026-11-26 10:13:05",
+ "payment_ref": "338746162U313G"
+}

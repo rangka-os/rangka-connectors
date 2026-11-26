@@ -1,0 +1,19 @@
+{
+ "originalReferenceNo": "54083",
+ "originalPartnerReferenceNo": "INV-2026-00014",
+ "latestTransactionStatus": "00",
+ "amount": {
+  "value": "50000.00",
+  "currency": "IDR"
+ },
+ "additionalInfo": {
+  "channel": "QRIS",
+  "contractId": "qrabf1e3e0-0000-0000-0000-000000000014",
+  "brandName": "DANA",
+  "rrn": "000000000014",
+  "buyerRef": "CONTOH",
+  "terminalId": "A01",
+  "feeAmount": "350.00",
+  "nettAmount": "49650.00"
+ }
+}

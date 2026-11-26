@@ -1,0 +1,33 @@
+{
+ "customer": {
+  "id": "contoh@example.com"
+ },
+ "order": {
+  "id": "INV-2026-00010",
+  "reference": "INV-2026-000101000000000",
+  "amount": 125000,
+  "currency": "IDR"
+ },
+ "meta": {
+  "data": null
+ },
+ "result": {
+  "payment": {
+   "amount": 125000,
+   "status": "EXPIRED",
+   "channel": "014",
+   "datetime": "2026-11-26 13:33:09",
+   "userDesc": "contoh",
+   "reference": "59d5d4a7-0000-0000-0000-000000000007",
+   "statusDesc": "EXPIRED"
+  }
+ },
+ "signature": "(hex HMAC-SHA512, see README)",
+ "confirmed": {
+  "gateway_ref": "INV-2026-00010",
+  "status": "EXPIRED",
+  "paid": false,
+  "paid_amount": 125000,
+  "status_code": "2000000"
+ }
+}

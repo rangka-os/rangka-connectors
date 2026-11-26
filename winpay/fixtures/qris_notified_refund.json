@@ -1,0 +1,13 @@
+{
+ "originalReferenceNo": "54083",
+ "originalPartnerReferenceNo": "INV-2026-00014_2",
+ "latestTransactionStatus": "04",
+ "amount": {
+  "value": "50000.00",
+  "currency": "IDR"
+ },
+ "additionalInfo": {
+  "channel": "QRIS",
+  "contractId": "qrabf1e3e0-0000-0000-0000-000000000014"
+ }
+}

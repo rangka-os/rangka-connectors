@@ -1,0 +1,13 @@
+{
+ "responseCode": "2005400",
+ "responseMessage": "Success",
+ "partnerReferenceNo": "INV-2026-00015",
+ "appRedirectUrl": "",
+ "webRedirectUrl": "https://pay.uat.airpay.co.id/h5pay/pay?contoh=0015",
+ "additionalInfo": {
+  "contractId": "ov384a48e3-0000-0000-0000-000000000015",
+  "expiredTime": "2026-11-27T10:00:00+07:00",
+  "channel": "SPAY",
+  "instructions": []
+ }
+}

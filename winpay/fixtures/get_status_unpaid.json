@@ -1,0 +1,20 @@
+{
+ "responseCode": "2002600",
+ "responseMessage": "Successful",
+ "virtualAccountData": {
+  "virtualAccountNo": "2269141708949044",
+  "virtualAccountName": "Contoh Pembeli",
+  "paymentFlagStatus": "01",
+  "transactionDate": "",
+  "referenceNo": "",
+  "totalAmount": {
+   "value": "750000.00",
+   "currency": "IDR"
+  }
+ },
+ "additionalInfo": {
+  "contractId": "ci71a51730-0000-0000-0000-000000000007",
+  "channel": "CIMB",
+  "trxId": "INV-2026-00007"
+ }
+}

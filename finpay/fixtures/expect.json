@@ -1,0 +1,67 @@
+{
+ "payment_notified.json": {
+  "gateway_ref": "INV-2026-00007",
+  "external_id": "INV-2026-00007",
+  "paid_amount": 750000,
+  "status": "PAID",
+  "paid": true,
+  "refunded": false,
+  "channel": "014",
+  "payment_ref": "59d5d4a7-0000-0000-0000-000000000007"
+ },
+ "payment_notified_attempt.json": {
+  "gateway_ref": "INV-2026-00008_2",
+  "external_id": "INV-2026-00008",
+  "paid": true
+ },
+ "payment_notified_pending.json": {
+  "status": "PENDING",
+  "paid": false,
+  "refunded": false
+ },
+ "payment_notified_expired.json": {
+  "status": "EXPIRED",
+  "paid": false,
+  "refunded": false
+ },
+ "payment_notified_refund.json": {
+  "paid": false,
+  "refunded": true
+ },
+ "payment_notified_partial_refund.json": {
+  "paid": false,
+  "refunded": true
+ },
+ "payment_notified_relabelled.json": {
+  "status": "PENDING",
+  "paid": false,
+  "refunded": false
+ },
+ "payment_notified_other_amount.json": {
+  "paid": false
+ },
+ "create_payment_page.json": {
+  "status_code": "2000000",
+  "expires_at": "2026-11-27 14:55:24"
+ },
+ "get_status.json": {
+  "gateway_ref": "INV-2026-00007",
+  "status": "PAID",
+  "paid": true,
+  "paid_amount": 750000
+ },
+ "get_status_captured.json": {
+  "status": "CAPTURED",
+  "paid": true
+ },
+ "get_status_pending.json": {
+  "status": "PENDING",
+  "paid": false
+ },
+ "get_status_notfound.json": {
+  "status_code": "4040000",
+  "gateway_ref": null,
+  "status": null,
+  "paid": false
+ }
+}

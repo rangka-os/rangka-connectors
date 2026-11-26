@@ -1,0 +1,21 @@
+{
+ "rq_uuid": "baefa025-0000-0000-0000-000000000008",
+ "rs_datetime": "2026-11-26 10:14:00",
+ "error_code": "0000",
+ "error_message": "",
+ "comm_code": "SGWCONTOH",
+ "tx_id": "SG31516158283436J",
+ "order_id": "INV202600009",
+ "ccy_id": "IDR",
+ "amount": "125000",
+ "tx_status": "EX",
+ "tx_reason": "",
+ "tx_date": "2026-11-25",
+ "created": "2026-11-25 09:00:00",
+ "expired": "2026-11-25 10:00:00",
+ "bank_name": "BANK CONTOH",
+ "product_name": "BCA ATM",
+ "product_value": "",
+ "payment_ref": "",
+ "merchant_code": "01"
+}

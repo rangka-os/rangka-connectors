@@ -1,0 +1,18 @@
+{
+ "tXid": "IONPAYTEST05202611260000000003",
+ "referenceNo": "INV-2026-00009",
+ "merchantToken": "(hex SHA-256, see signature_vector.txt)",
+ "payMethod": "05",
+ "amt": "125000",
+ "transDt": "20261126",
+ "transTm": "101240",
+ "currency": "IDR",
+ "goodsNm": "Contoh barang",
+ "billingNm": "Contoh Pembeli",
+ "matchCl": "0",
+ "status": "0",
+ "depositDt": "20261126",
+ "depositTm": "101305",
+ "mitraCd": "DANA",
+ "payNo": null
+}

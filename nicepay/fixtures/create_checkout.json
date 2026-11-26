@@ -1,0 +1,19 @@
+{
+ "resultCd": "0000",
+ "resultMsg": "SUCCESS",
+ "tXid": "IONPAYTEST00202611261012400001",
+ "referenceNo": "INV-2026-00007",
+ "payMethod": "00",
+ "amt": "750000",
+ "transDt": "20261126",
+ "transTm": "101240",
+ "description": "Contoh pembayaran",
+ "currency": "IDR",
+ "goodsNm": "Contoh barang",
+ "billingNm": "Contoh Pembeli",
+ "payValidDt": null,
+ "payValidTm": null,
+ "bankCd": null,
+ "mitraCd": null,
+ "paymentURL": "https://dev-services.nicepay.co.id/nicepay/redirect/v2/payment"
+}

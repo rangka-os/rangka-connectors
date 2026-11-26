@@ -1,0 +1,26 @@
+{
+ "responseCode": "2000000",
+ "responseMessage": "Success",
+ "data": {
+  "customer": {
+   "id": "contoh@example.com"
+  },
+  "order": {
+   "id": "INV-2026-00007",
+   "reference": "INV-2026-000071000000000",
+   "amount": 750000,
+   "currency": "IDR"
+  },
+  "meta": {
+   "data": null
+  },
+  "result": {
+   "payment": {
+    "amount": 750000,
+    "status": "PAID",
+    "statusDesc": null
+   }
+  }
+ },
+ "processingTime": 0.02
+}
