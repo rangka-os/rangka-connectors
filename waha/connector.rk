@@ -1,0 +1,201 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# WAHA (WhatsApp HTTP API, devlikeapro): a server the owner runs themselves that drives WhatsApp Web. Send text, image and
+# file messages, receive incoming messages, message acks (sent, delivered, read) and session status changes.
+#
+# UNOFFICIAL: WAHA speaks the WhatsApp Web protocol. It is not approved by Meta and WhatsApp can ban the number.
+# Do not use it for business-critical messages; use whatsapp_business (Meta Cloud API) or a BSP connector for those.
+#
+# Docs (read 26 Nov 2026; OpenAPI https://waha.devlike.pro/swagger/openapi.json, schemas WAMessage and SessionInfo):
+#   security / X-Api-Key   https://waha.devlike.pro/docs/how-to/security/
+#   send messages          https://waha.devlike.pro/docs/how-to/send-messages/
+#   receive messages       https://waha.devlike.pro/docs/how-to/receive-messages/
+#   events, webhook HMAC   https://waha.devlike.pro/docs/how-to/events/
+#   sessions               https://waha.devlike.pro/docs/how-to/sessions/
+#
+# Auth: header `X-Api-Key: <WAHA_API_KEY>` on every request (the plain key; the server may store only its sha512).
+#
+# BLOCKED UNTIL THE KERNEL ALLOWS OWNER-DECLARED HOSTS: the server is the owner's own (http(s)://their-host:3000), so no
+# host can be written here. The kernel matches the request host exactly against hosts: (render.go allowedHosts) and drops
+# templated hosts, so it refuses to send the API key to {base_host}. This connector therefore declares NO hosts:, takes
+# the host as the setting base_host, and the send and status actions are refused until the kernel accepts an
+# owner-declared host (experimental.hosts_needed). The kernel also sends secrets only over https, so the owner's WAHA
+# must sit behind TLS (a reverse proxy, as the WAHA docs recommend).
+#
+# Webhook verification: WAHA signs the raw body with HMAC-SHA512 when the webhook has hmac.key and sends it in
+# X-Webhook-Hmac (algorithm in X-Webhook-Hmac-Algorithm: sha512). The docs do not state hex or base64; their example is a
+# 128-character hex-looking string, so verify declares hex. If it is base64 the kernel answers 401 (fails closed), never
+# accepts. Confirm on a live server. Because the signature covers the body, the ack flags are real (rule 11).
+#
+# ONE URL FOR EVERY EVENT (rule 12): a WAHA webhook entry has one url and a list of events, so the owner registers one
+# URL and ONE trigger, waha_event, emits every shape with `kind` (message, message.any, message.ack, session.status).
+# Fields that do not belong to a kind are null. A per-kind split is under experimental.split.
+#
+# Idempotency: WAHA sends no idempotency key on send actions, so the send actions have no retry and no idempotency; a
+# flow must not repeat a send. Every webhook has the envelope id (a ULID, evt_...), emitted as event_ref, stable across
+# WAHA's own retries. message_ref is payload.id (the WhatsApp message id, e.g. false_<number>@c.us_<id>), the same on the
+# message, the send answer and every ack of that message.
+name: waha
+label: {id: WAHA (WhatsApp tidak resmi)}
+summary:
+  id: 'WhatsApp lewat server WAHA milik Anda sendiri (tidak resmi): kirim teks, gambar, berkas, terima pesan, ack, status sesi.'
+  en: 'WhatsApp through your own WAHA server (unofficial): send text, images, files, receive messages, acks and session status.'
+category: messaging
+icon: whatsapp-line
+version: 0.1.0
+vendor: WAHA (devlikeapro)
+docs: https://waha.devlike.pro/
+experimental:
+  risk:
+    level: unofficial
+    reason: {id: 'API WhatsApp tidak resmi (protokol WhatsApp Web); nomor bisa diblokir WhatsApp', en: 'Unofficial WhatsApp API (WhatsApp Web protocol), not approved by Meta; the number can be banned by WhatsApp'}
+  hosts_needed: "the owner's own server host (a setting) in the allowlist for this connector, https only"
+  split:
+    note: 'Not read by the kernel. Per-kind triggers once one hook URL may feed several triggers, or the kernel can filter on kind.'
+    triggers: [waha_message_received, waha_message_ack, waha_session_status]
+auth:
+  type: token
+  fields:
+    - name: api_key
+      label: {id: API key WAHA}
+      secret: true
+      required: true
+      help: {id: 'Nilai WAHA_API_KEY di server Anda (kunci biasa, bukan hash sha512). Dikirim sebagai header X-Api-Key'}
+    - name: webhook_hmac_key
+      label: {id: Kunci HMAC webhook}
+      secret: true
+      required: true
+      help: {id: 'Karakter acak panjang. Isi sama di sini dan di hmac.key pada webhook sesi WAHA. Dipakai memeriksa header X-Webhook-Hmac (sha512)'}
+triggers:
+  # Events message, message.any, message.ack and session.status of one webhook entry, all to this URL. Register the events
+  # you need in config.webhooks[].events of the session; flows filter on kind.
+  - name: waha_event
+    label: {id: 'Kejadian WAHA (pesan, ack, status sesi)', en: 'WAHA event (message, ack, session status)'}
+    via: webhook
+    verify:
+      signature:
+        header: X-Webhook-Hmac
+        alg: hmac-sha512
+        key: webhook_hmac_key
+        encoding: hex
+    emit:
+      event_ref: id
+      kind: event
+      session: session
+      occurred_at: timestamp
+      message_ref: "(event == 'message' || event == 'message.any' || event == 'message.ack') ? payload.id : null"
+      from: "(event == 'message' || event == 'message.any' || event == 'message.ack') ? payload.from : null"
+      to: "(event == 'message' || event == 'message.any') ? payload.to : null"
+      from_me: "(event == 'message' || event == 'message.any' || event == 'message.ack') ? payload.fromMe : null"
+      text: "(event == 'message' || event == 'message.any') ? payload.body : null"
+      has_media: "(event == 'message' || event == 'message.any') ? payload.hasMedia : null"
+      media_url: "(event == 'message' || event == 'message.any') && payload.hasMedia == true ? payload.media.url : null"
+      media_mimetype: "(event == 'message' || event == 'message.any') && payload.hasMedia == true ? payload.media.mimetype : null"
+      ack: "event == 'message.ack' ? payload.ack : null"
+      ack_name: "event == 'message.ack' ? payload.ackName : null"
+      delivered: "event == 'message.ack' && payload.ack >= 2"
+      read: "event == 'message.ack' && payload.ack >= 3"
+      failed: "event == 'message.ack' && payload.ack < 0"
+      inbound: "event == 'message' && payload.fromMe == false"
+      session_status: "event == 'session.status' ? payload.status : null"
+actions:
+  # https://waha.devlike.pro/docs/how-to/send-messages/ : POST /api/sendText {session, chatId, text}.
+  # chatId is the international number without + followed by @c.us (6281200000001@c.us). Answer: WAMessage (OpenAPI).
+  - name: send_text
+    label: {id: Kirim teks WhatsApp, en: Send a WhatsApp text}
+    request:
+      method: POST
+      url: https://{base_host}/api/sendText
+      headers:
+        X-Api-Key: '{auth.api_key}'
+        Content-Type: application/json
+        Accept: application/json
+      body:
+        session: '{settings.session}'
+        chatId: '{input.chat_id}'
+        text: '{input.text}'
+    input:
+      - {name: chat_id, type: data, required: true, help: {id: 'Nomor internasional tanpa + diikuti @c.us, misalnya 6281200000001@c.us'}}
+      - {name: text, type: text, required: true}
+    output:
+      message_ref: id
+      sent_at: timestamp
+  # POST /api/sendImage {session, chatId, file{mimetype, url|data, filename}, caption}; JPEG recommended by the docs.
+  - name: send_image
+    label: {id: Kirim gambar WhatsApp, en: Send a WhatsApp image}
+    request:
+      method: POST
+      url: https://{base_host}/api/sendImage
+      headers:
+        X-Api-Key: '{auth.api_key}'
+        Content-Type: application/json
+        Accept: application/json
+      body:
+        session: '{settings.session}'
+        chatId: '{input.chat_id}'
+        file:
+          mimetype: '{input.mimetype}'
+          filename: '{input.filename}'
+          url: '{input.url}'
+        caption: '{input.caption}'
+    input:
+      - {name: chat_id, type: data, required: true}
+      - {name: url, type: data, required: true, help: {id: 'URL gambar yang bisa diunduh server WAHA'}}
+      - {name: mimetype, type: data, required: true, help: {id: 'Misalnya image/jpeg'}}
+      - {name: filename, type: data}
+      - {name: caption, type: text}
+    output:
+      message_ref: id
+      sent_at: timestamp
+  # POST /api/sendFile {session, chatId, file{mimetype, filename, url|data}, caption}: documents, PDFs, any file.
+  - name: send_file
+    label: {id: Kirim berkas WhatsApp, en: Send a WhatsApp file}
+    request:
+      method: POST
+      url: https://{base_host}/api/sendFile
+      headers:
+        X-Api-Key: '{auth.api_key}'
+        Content-Type: application/json
+        Accept: application/json
+      body:
+        session: '{settings.session}'
+        chatId: '{input.chat_id}'
+        file:
+          mimetype: '{input.mimetype}'
+          filename: '{input.filename}'
+          url: '{input.url}'
+        caption: '{input.caption}'
+    input:
+      - {name: chat_id, type: data, required: true}
+      - {name: url, type: data, required: true, help: {id: 'URL berkas yang bisa diunduh server WAHA'}}
+      - {name: mimetype, type: data, required: true, help: {id: 'Misalnya application/pdf'}}
+      - {name: filename, type: data, required: true}
+      - {name: caption, type: text}
+    output:
+      message_ref: id
+      sent_at: timestamp
+  # https://waha.devlike.pro/docs/how-to/sessions/ : GET /api/sessions/{session} (SessionInfo: name, status, me, config).
+  # status: STOPPED, STARTING, SCAN_QR_CODE, PASSKEY_REQUIRED, PASSKEY_CONFIRMATION_REQUIRED, WORKING, FAILED.
+  - name: get_session
+    label: {id: Status sesi WhatsApp, en: WhatsApp session status}
+    request:
+      method: GET
+      url: https://{base_host}/api/sessions/{settings.session}
+      headers:
+        X-Api-Key: '{auth.api_key}'
+        Accept: application/json
+    output:
+      session: name
+      status: status
+      connected: status == 'WORKING'
+      account_id: me.id
+      push_name: me.pushName
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 500, 502, 503]
+limits:
+  rate: 1 requests/s, and no bursts (a conservative cap for an unofficial stack; the vendor publishes no limit)
+  note: {id: 'Tidak resmi: nomor bisa diblokir. Jangan kirim massal atau ke yang belum setuju; pesan penting pakai whatsapp_business.'}
+settings:
+  - {name: base_host, type: data, required: true, help: {id: 'Alamat server WAHA Anda tanpa https://, misalnya waha.perusahaan.id (wajib https lewat reverse proxy)'}}
+  - {name: session, type: data, required: true, help: {id: 'Nama sesi WAHA, misalnya default'}}

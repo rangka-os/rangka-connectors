@@ -1,0 +1,15 @@
+{
+ "evolution_event_messages_upsert.json": {"kind":"messages.upsert","instance":"toko-contoh","event_ref":"CONTOHKEY0000000001","message_ref":"CONTOHKEY0000000001","remote_jid":"6281200000001@s.whatsapp.net","from_me":false,"push_name":"Pelanggan Contoh","message_type":"conversation","text":"Halo, ada stok?","delivered":false,"read":false,"failed":false,"inbound":true,"connection_state":null},
+ "evolution_event_messages_upsert_extended.json": {"text":"Cek https://contoh.test/produk","inbound":true},
+ "evolution_event_messages_upsert_image.json": {"message_type":"imageMessage","text":null,"inbound":true},
+ "evolution_event_send_message.json": {"kind":"send.message","message_ref":"CONTOHKEY0000000004","from_me":true,"inbound":false,"status":"PENDING","text":"Pesanan dikirim"},
+ "evolution_event_messages_update_read.json": {"kind":"messages.update","event_ref":"CONTOHKEY0000000004:READ","message_ref":"CONTOHKEY0000000004","status":"READ","delivered":true,"read":true,"failed":false,"inbound":false,"text":null},
+ "evolution_event_messages_update_delivered.json": {"event_ref":"CONTOHKEY0000000004:DELIVERY_ACK","delivered":true,"read":false,"failed":false},
+ "evolution_event_messages_update_server_ack.json": {"status":"SERVER_ACK","delivered":false,"read":false,"failed":false},
+ "evolution_event_messages_update_error.json": {"status":"ERROR","delivered":false,"read":false,"failed":true},
+ "evolution_event_connection_update.json": {"kind":"connection.update","event_ref":"toko-contoh:close:2026-11-26T10:05:00.000+07:00","connection_state":"close","status_reason":401,"message_ref":null,"delivered":false,"inbound":false},
+ "send_text.json": {"message_ref":"CONTOHKEY0000000010","remote_jid":"6281200000001@s.whatsapp.net","status":"PENDING"},
+ "send_media.json": {"message_ref":"CONTOHKEY0000000011","status":"PENDING"},
+ "get_connection_state.json": {"instance":"toko-contoh","state":"open","connected":true},
+ "get_connection_state_close.json": {"state":"close","connected":false}
+}

@@ -1,0 +1,1 @@
+{"name":"default","status":"WORKING","config":{"webhooks":[{"url":"https://contoh.rangka.test/hooks/contoh/waha/waha_event","events":["message","message.ack","session.status"],"hmac":null,"retries":null,"customHeaders":null}],"debug":false},"me":{"id":"6281200000000@c.us","pushName":"Toko Contoh"},"engine":{"engine":"NOWEB"}}

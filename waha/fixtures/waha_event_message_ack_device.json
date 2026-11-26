@@ -1,0 +1,1 @@
+{"id":"evt_01contoh0000000000000000005","timestamp":1741249952485,"event":"message.ack","session":"default","engine":"NOWEB","payload":{"id":"true_6281200000001@c.us_CONTOH0000000000003","from":"6281200000001@c.us","participant":null,"fromMe":true,"ack":2,"ackName":"DEVICE"}}

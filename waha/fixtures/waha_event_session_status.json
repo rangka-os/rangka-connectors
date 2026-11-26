@@ -1,0 +1,1 @@
+{"id":"evt_01contoh0000000000000000007","timestamp":1741250102485,"event":"session.status","session":"default","me":{"id":"6281200000000@c.us","pushName":"Toko Contoh"},"engine":"NOWEB","payload":{"status":"FAILED","statuses":[{"status":"STARTING","timestamp":1741250090000},{"status":"WORKING","timestamp":1741250095000},{"status":"FAILED","timestamp":1741250100000}],"data":null}}

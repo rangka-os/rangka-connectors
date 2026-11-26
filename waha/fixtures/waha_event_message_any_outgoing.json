@@ -1,0 +1,1 @@
+{"id":"evt_01contoh0000000000000000003","timestamp":1741249902485,"event":"message.any","session":"default","engine":"NOWEB","payload":{"id":"true_6281200000001@c.us_CONTOH0000000000003","timestamp":1741249902,"from":"6281200000000@c.us","fromMe":true,"source":"api","to":"6281200000001@c.us","body":"Pesanan dikirim","hasMedia":false,"ack":1}}

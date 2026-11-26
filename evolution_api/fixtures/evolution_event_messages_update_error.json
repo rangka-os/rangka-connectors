@@ -1,0 +1,1 @@
+{"event":"messages.update","instance":"toko-contoh","data":{"keyId":"CONTOHKEY0000000009","remoteJid":"6281200000009@s.whatsapp.net","fromMe":true,"participant":null,"status":"ERROR","instanceId":"contoh-instance-id"},"date_time":"2026-11-26T10:02:00.000+07:00","sender":"6281200000000@s.whatsapp.net","server_url":"https://evo.contoh.test","apikey":"contoh-instance-token"}

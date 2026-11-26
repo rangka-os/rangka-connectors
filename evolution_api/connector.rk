@@ -1,0 +1,179 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Evolution API (Evolution Foundation, open source, Baileys engine): a server the owner runs themselves that drives
+# WhatsApp Web. Send text and media, receive incoming messages, message status (sent, delivered, read) and the
+# connection state of the instance.
+#
+# UNOFFICIAL: Evolution API speaks the WhatsApp Web protocol. It is not approved by Meta and WhatsApp can ban the number.
+# Do not use it for business-critical messages; use whatsapp_business (Meta Cloud API) or a BSP connector for those.
+#
+# Sources (read 26 Nov 2026). The vendor's doc site moved (doc.evolution-api.com answers 404 now) to
+# https://docs.evolutionfoundation.com.br (llms.txt index, OpenAPI of version 2.3.7). Where that site is thinner than the
+# code, the request and webhook shapes come from the official repository https://github.com/EvolutionAPI/evolution-api
+# (branch main, read 26 Nov 2026):
+#   send text      https://docs.evolutionfoundation.com.br/evolution-api/send-text-message.md ; body {number, text} from
+#                  src/api/dto/sendMessage.dto.ts (SendTextDto). The doc site's OpenAPI shows {number, textMessage:{text}},
+#                  the older shape; the repo DTO is flat. CONFIRM ON A LIVE SERVER which one yours accepts.
+#   send media     https://docs.evolutionfoundation.com.br/evolution-api/send-media-message.md ; the doc site's OpenAPI lists
+#                  multipart/form-data with a binary media; the repo DTO (SendMediaDto) takes JSON {number, mediatype,
+#                  mimetype, caption, fileName, media} with media a URL or base64. This spec uses the JSON form. CONFIRM.
+#   connection     https://docs.evolutionfoundation.com.br/evolution-api/get-connection-state.md ; GET
+#                  /instance/connectionState/{instance} -> {instance:{instanceName, state: open|close|connecting}}
+#   webhooks       https://docs.evolutionfoundation.com.br/evolution-api/configuration/webhooks.md and set-webhook.md
+#                  (POST /webhook/set/{instance}: enabled, url, events, headers, base64, webhook_by_events)
+#   payload shapes src/api/integrations/event/webhook/webhook.controller.ts (envelope event, instance, data, destination,
+#                  date_time, sender, server_url, apikey), whatsapp.baileys.service.ts (messages.upsert data is the message
+#                  with key, pushName, message, messageType, messageTimestamp, status, source; messages.update data is
+#                  {keyId, remoteJid, fromMe, participant, status, instanceId}; connection.update data is {instance, state,
+#                  statusReason}), src/utils/renderStatus.ts (ERROR, PENDING, SERVER_ACK, DELIVERY_ACK, READ, PLAYED)
+#
+# Auth: header `apikey: <key>` on every request, the global AUTHENTICATION_API_KEY or the instance's own token.
+#
+# BLOCKED UNTIL THE KERNEL ALLOWS OWNER-DECLARED HOSTS: the server is the owner's own, so no host can be written here.
+# The kernel matches the request host exactly against hosts: (render.go allowedHosts) and drops templated hosts, so it
+# refuses to send the apikey to {base_host}. This connector declares NO hosts:, takes the host as the setting base_host,
+# and the actions are refused until the kernel accepts an owner-declared host (experimental.hosts_needed). Secrets go
+# only over https, so the owner's server must sit behind TLS (the docs cover an Nginx and SSL setup).
+#
+# Webhook verification: Evolution API has no signature. Its webhook setting takes `headers` (custom headers sent with
+# every call), so the owner sets one static secret header and verify compares it (header + equals, rule 11 clarification).
+# The default header name used here is X-Webhook-Token. The body also carries the instance apikey in `apikey`; do not
+# rely on it and keep the URL private.
+#
+# ONE URL FOR EVERY EVENT (rule 12): with webhook_by_events false Evolution API posts every subscribed event to the one
+# url. The owner registers one URL and ONE trigger, evolution_event, emits every shape with `kind`. With
+# webhook_by_events true it appends /messages-upsert and so on to the URL, which the kernel cannot route; keep it false.
+#
+# Idempotency: Evolution API takes no idempotency key on send, so the send actions have no retry and no idempotency.
+# event_ref is stable per event: the message key id for messages, keyId:status for a status change, instance:state:date
+# for connection.update. message_ref is the WhatsApp key id, the same on the send answer and on the status updates.
+name: evolution_api
+label: {id: Evolution API (WhatsApp tidak resmi)}
+summary:
+  id: 'WhatsApp lewat server Evolution API milik Anda sendiri (tidak resmi): kirim teks dan media, terima pesan, status pesan, status koneksi.'
+  en: 'WhatsApp through your own Evolution API server (unofficial): send text and media, receive messages, message status, connection state.'
+category: messaging
+icon: whatsapp-line
+version: 0.1.0
+vendor: Evolution Foundation
+docs: https://docs.evolutionfoundation.com.br/evolution-api/index.md
+experimental:
+  risk:
+    level: unofficial
+    reason: {id: 'API WhatsApp tidak resmi (protokol WhatsApp Web); nomor bisa diblokir WhatsApp', en: 'Unofficial WhatsApp API (WhatsApp Web protocol), not approved by Meta; the number can be banned by WhatsApp'}
+  hosts_needed: "the owner's own server host (a setting) in the allowlist for this connector, https only"
+  split:
+    note: 'Not read by the kernel. Per-kind triggers once one hook URL may feed several triggers, or the kernel can filter on kind.'
+    triggers: [evolution_message_received, evolution_message_status, evolution_connection_update]
+auth:
+  type: token
+  fields:
+    - name: api_key
+      label: {id: API key Evolution API}
+      secret: true
+      required: true
+      help: {id: 'AUTHENTICATION_API_KEY server Anda atau token instance. Dikirim sebagai header apikey'}
+    - name: webhook_token
+      label: {id: Token webhook}
+      secret: true
+      required: true
+      help: {id: 'Karakter acak panjang. Isi sama di sini dan di headers webhook instance (X-Webhook-Token)'}
+triggers:
+  # Events messages.upsert, messages.update, send.message and connection.update of one webhook, all to this URL.
+  - name: evolution_event
+    label: {id: 'Kejadian Evolution API (pesan, status, koneksi)', en: 'Evolution API event (message, status, connection)'}
+    via: webhook
+    verify:
+      header: X-Webhook-Token
+      equals: auth.webhook_token
+    emit:
+      kind: event
+      instance: instance
+      occurred_at: date_time
+      event_ref: "(event == 'messages.upsert' || event == 'send.message') ? data.key.id : event == 'messages.update' ? data.keyId + ':' + data.status : instance + ':' + data.state + ':' + date_time"
+      message_ref: "(event == 'messages.upsert' || event == 'send.message') ? data.key.id : event == 'messages.update' ? data.keyId : null"
+      remote_jid: "(event == 'messages.upsert' || event == 'send.message') ? data.key.remoteJid : event == 'messages.update' ? data.remoteJid : null"
+      from_me: "(event == 'messages.upsert' || event == 'send.message') ? data.key.fromMe : event == 'messages.update' ? data.fromMe : null"
+      push_name: "event == 'messages.upsert' ? data.pushName : null"
+      message_type: "(event == 'messages.upsert' || event == 'send.message') ? data.messageType : null"
+      text: "(event == 'messages.upsert' || event == 'send.message') ? ('conversation' in data.message ? data.message.conversation : ('extendedTextMessage' in data.message ? data.message.extendedTextMessage.text : null)) : null"
+      status: "(event == 'messages.upsert' || event == 'send.message' || event == 'messages.update') ? data.status : null"
+      delivered: "event == 'messages.update' && (data.status == 'DELIVERY_ACK' || data.status == 'READ' || data.status == 'PLAYED')"
+      read: "event == 'messages.update' && (data.status == 'READ' || data.status == 'PLAYED')"
+      failed: "event == 'messages.update' && data.status == 'ERROR'"
+      inbound: "event == 'messages.upsert' && data.key.fromMe == false"
+      connection_state: "event == 'connection.update' ? data.state : null"
+      status_reason: "event == 'connection.update' ? data.statusReason : null"
+actions:
+  # https://docs.evolutionfoundation.com.br/evolution-api/send-text-message.md : POST /message/sendText/{instance}.
+  # number is the international number without + (6281200000001). Answer: the sent message (key, message, status).
+  - name: send_text
+    label: {id: Kirim teks WhatsApp, en: Send a WhatsApp text}
+    request:
+      method: POST
+      url: https://{base_host}/message/sendText/{instance}
+      headers:
+        apikey: '{auth.api_key}'
+        Content-Type: application/json
+        Accept: application/json
+      body:
+        number: '{input.number}'
+        text: '{input.text}'
+    input:
+      - {name: number, type: data, required: true, help: {id: 'Nomor internasional tanpa +, misalnya 6281200000001'}}
+      - {name: text, type: text, required: true}
+    output:
+      message_ref: key.id
+      remote_jid: key.remoteJid
+      status: status
+  # https://docs.evolutionfoundation.com.br/evolution-api/send-media-message.md : POST /message/sendMedia/{instance}.
+  # mediatype is image, video, audio or document; media is a URL or base64 (see the header note on the doc discrepancy).
+  - name: send_media
+    label: {id: Kirim media WhatsApp, en: Send WhatsApp media}
+    request:
+      method: POST
+      url: https://{base_host}/message/sendMedia/{instance}
+      headers:
+        apikey: '{auth.api_key}'
+        Content-Type: application/json
+        Accept: application/json
+      body:
+        number: '{input.number}'
+        mediatype: '{input.mediatype}'
+        mimetype: '{input.mimetype}'
+        caption: '{input.caption}'
+        fileName: '{input.file_name}'
+        media: '{input.media}'
+    input:
+      - {name: number, type: data, required: true}
+      - {name: mediatype, type: data, required: true, help: {id: 'image, video, audio atau document'}}
+      - {name: media, type: data, required: true, help: {id: 'URL media yang bisa diunduh server, atau base64'}}
+      - {name: mimetype, type: data, help: {id: 'Misalnya image/png atau application/pdf'}}
+      - {name: file_name, type: data, help: {id: 'Untuk document, misalnya faktur.pdf'}}
+      - {name: caption, type: text}
+    output:
+      message_ref: key.id
+      remote_jid: key.remoteJid
+      status: status
+  # https://docs.evolutionfoundation.com.br/evolution-api/get-connection-state.md : GET /instance/connectionState/{instance}
+  - name: get_connection_state
+    label: {id: Status koneksi WhatsApp, en: WhatsApp connection state}
+    request:
+      method: GET
+      url: https://{base_host}/instance/connectionState/{instance}
+      headers:
+        apikey: '{auth.api_key}'
+        Accept: application/json
+    output:
+      instance: instance.instanceName
+      state: instance.state
+      connected: instance.state == 'open'
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 500, 502, 503]
+limits:
+  rate: 1 requests/s, and no bursts (a conservative cap for an unofficial stack; the vendor publishes no limit)
+  note: {id: 'Tidak resmi: nomor bisa diblokir. Jangan kirim massal atau ke yang belum setuju; pesan penting pakai whatsapp_business.'}
+settings:
+  - {name: base_host, type: data, required: true, help: {id: 'Alamat server Evolution API Anda tanpa https://, misalnya evo.perusahaan.id (wajib https)'}}
+  - {name: instance, type: data, required: true, help: {id: 'Nama instance WhatsApp di Evolution API'}}
