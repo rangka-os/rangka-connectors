@@ -1,0 +1,15 @@
+{
+ "id": "pi_contoh0001",
+ "object": "payment_intent",
+ "amount": 2500,
+ "amount_received": 2500,
+ "currency": "usd",
+ "status": "succeeded",
+ "latest_charge": "ch_contoh0001",
+ "livemode": false,
+ "metadata": {
+  "external_id": "INV-2026-00007"
+ },
+ "client_secret": "pi_contoh_secret_contoh",
+ "last_payment_error": null
+}

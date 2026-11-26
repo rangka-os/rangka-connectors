@@ -1,0 +1,43 @@
+{
+ "id": "evt_contoh0007",
+ "object": "event",
+ "api_version": "2026-11-18.endive",
+ "created": 1795600000,
+ "livemode": false,
+ "pending_webhooks": 1,
+ "request": {
+  "id": null,
+  "idempotency_key": null
+ },
+ "type": "charge.refunded",
+ "data": {
+  "object": {
+   "id": "ch_contoh0001",
+   "object": "charge",
+   "amount": 2500,
+   "amount_captured": 2500,
+   "amount_refunded": 2500,
+   "currency": "usd",
+   "paid": true,
+   "refunded": true,
+   "status": "succeeded",
+   "payment_intent": "pi_contoh0001",
+   "metadata": {
+    "external_id": "INV-2026-00007"
+   }
+  }
+ },
+ "confirmed": {
+  "event_type": "charge.refunded",
+  "object_type": "charge",
+  "status": "succeeded",
+  "amount": 2500,
+  "currency": "usd",
+  "amount_received": null,
+  "amount_refunded": 2500,
+  "fully_refunded": true,
+  "payment_intent": "pi_contoh0001",
+  "charge_id": "ch_contoh0001",
+  "external_id": "INV-2026-00007"
+ }
+}

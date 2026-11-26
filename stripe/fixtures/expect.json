@@ -1,0 +1,91 @@
+{
+  "payment_event.json": {
+    "event_ref": "evt_contoh0001",
+    "event_type": "payment_intent.succeeded",
+    "gateway_ref": "pi_contoh0001",
+    "external_id": "INV-2026-00007",
+    "currency": "usd",
+    "amount": 2500,
+    "paid": true,
+    "paid_amount": 2500,
+    "failed": false,
+    "refunded": false,
+    "refund_amount": null,
+    "charge_id": "ch_contoh0001"
+  },
+  "payment_event_idr.json": {
+    "gateway_ref": "pi_contoh0002",
+    "currency": "idr",
+    "amount": 15000000,
+    "paid": true,
+    "paid_amount": 15000000
+  },
+  "payment_event_jpy.json": {
+    "currency": "jpy",
+    "amount": 5000,
+    "paid": true,
+    "paid_amount": 5000
+  },
+  "payment_event_failed.json": {
+    "event_type": "payment_intent.payment_failed",
+    "paid": false,
+    "paid_amount": null,
+    "failed": true,
+    "refunded": false
+  },
+  "payment_event_canceled.json": {
+    "canceled": true,
+    "paid": false,
+    "charge_id": null
+  },
+  "payment_event_refund_partial.json": {
+    "event_type": "charge.refunded",
+    "gateway_ref": "pi_contoh0001",
+    "paid": false,
+    "refunded": true,
+    "refund_amount": 1000,
+    "fully_refunded": false,
+    "amount": 2500
+  },
+  "payment_event_refund_full.json": {
+    "refunded": true,
+    "refund_amount": 2500,
+    "fully_refunded": true
+  },
+  "payment_event_no_metadata.json": {
+    "gateway_ref": "pi_contoh0008",
+    "external_id": null,
+    "paid": true
+  },
+  "payment_event_processing.json": {
+    "status": "processing",
+    "paid": false,
+    "paid_amount": 0
+  },
+  "create_payment_intent.json": {
+    "gateway_ref": "pi_contoh0001",
+    "status": "requires_payment_method",
+    "amount": 2500,
+    "currency": "usd",
+    "client_secret": "pi_contoh_secret_contoh"
+  },
+  "get_payment_intent.json": {
+    "gateway_ref": "pi_contoh0001",
+    "status": "succeeded",
+    "paid": true,
+    "paid_amount": 2500
+  },
+  "create_refund.json": {
+    "refund_ref": "re_contoh0001",
+    "status": "succeeded",
+    "amount": 1000,
+    "gateway_ref": "pi_contoh0001",
+    "charge_id": "ch_contoh0001"
+  },
+  "get_event.json": {
+    "event_type": "payment_intent.succeeded",
+    "payment_intent": "pi_contoh0001",
+    "external_id": "INV-2026-00007",
+    "amount_received": 2500
+  }
+}

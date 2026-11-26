@@ -1,0 +1,11 @@
+{
+ "merchantAccount": "ContohMerchantID",
+ "paymentPspReference": "8535296650153317",
+ "reference": "RET-2026-00001",
+ "pspReference": "8825296650153400",
+ "status": "received",
+ "amount": {
+  "currency": "USD",
+  "value": 1000
+ }
+}

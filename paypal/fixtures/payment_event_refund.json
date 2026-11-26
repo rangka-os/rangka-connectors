@@ -1,0 +1,33 @@
+{
+ "id": "WH-contoh-0007",
+ "event_version": "1.0",
+ "create_time": "2026-11-26T03:12:40.000Z",
+ "resource_type": "refund",
+ "resource_version": "2.0",
+ "event_type": "PAYMENT.CAPTURE.REFUNDED",
+ "summary": "PAYMENT.CAPTURE.REFUNDED",
+ "resource": {
+  "id": "1JU08902781691411",
+  "status": "COMPLETED",
+  "amount": {
+   "currency_code": "USD",
+   "value": "40.00"
+  },
+  "invoice_id": "RET-2026-00001",
+  "supplementary_data": {
+   "related_ids": {
+    "order_id": "5O190127TN364715T",
+    "capture_id": "3C679366HH908993F"
+   }
+  }
+ },
+ "confirmed": {
+  "event_type": "PAYMENT.CAPTURE.REFUNDED",
+  "status": "COMPLETED",
+  "amount": "40.00",
+  "currency": "USD",
+  "custom_id": null,
+  "order_id": "5O190127TN364715T",
+  "capture_id": "3C679366HH908993F"
+ }
+}

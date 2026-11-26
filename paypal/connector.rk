@@ -1,0 +1,275 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# PayPal (international wallet and card payments, REST): Orders v2 makes an order the payer approves at PayPal, the
+# order is captured, and the capture can be refunded through Payments v2. PayPal sends a webhook for every change.
+# Docs: Orders https://developer.paypal.com/docs/api/orders/v2/, Payments (refunds)
+# https://developer.paypal.com/docs/api/payments/v2/, webhooks https://developer.paypal.com/api/rest/webhooks/rest/,
+# event names https://developer.paypal.com/api/rest/webhooks/event-names/, webhook management
+# https://developer.paypal.com/docs/api/webhooks/v1/, auth https://developer.paypal.com/api/rest/authentication/,
+# currencies https://developer.paypal.com/docs/api/reference/currency-codes/.
+#
+# Hosts: api-m.paypal.com (live) and api-m.sandbox.paypal.com (sandbox), chosen in the auth field api_host.
+# Auth: OAuth 2.0 client credentials. POST /v1/oauth2/token with Basic auth client_id:client_secret and the form body
+# grant_type=client_credentials answers a short-lived Bearer access_token (expires_in seconds). The 0.5 oauth2 type
+# refreshes with a refresh token, not with this grant, so the token fetch is described under experimental.token (see
+# README, "Needs from the kernel"); actions send `Authorization: Bearer {auth.access_token}`.
+#
+# Amounts: PayPal takes a currency code (currency_code, upper case ISO 4217) and the value as a DECIMAL TEXT in the major
+# unit ("150.00", two decimals; HUF, JPY and TWD have none). This is not a minor-unit API. This connector emits `amount`
+# (the text as PayPal gives it) and `currency` and never converts. PayPal's supported-currency list does not hold IDR, so
+# a rupiah invoice cannot be charged in rupiah here: the flow converts to a currency PayPal lists (USD, SGD, ...) and
+# keeps the rupiah invoice amount itself; paid money comes back in that currency.
+#
+# Webhooks: PayPal signs every delivery with PAYPAL-TRANSMISSION-ID, -TIME, -SIG, PAYPAL-CERT-URL and PAYPAL-AUTH-ALGO
+# headers (the algorithm is named in auth_algo; verifiable by PayPal itself through
+# POST /v1/notifications/verify-webhook-signature (its answer's verification_status is NOT shown on the pages read: UNVERIFIED), which takes those headers, the webhook id and the unmodified event).
+# Asymmetric signatures and a postback that needs the request's headers are outside the 0.5 verify block, so the check is
+# described under experimental.webhook_verify. Until then the trigger authenticates by asking PayPal: confirm: get_event
+# fetches the event by id (GET /v1/notifications/webhooks-events/{event_id}) with our own token, and everything flows act on
+# comes from that answer, so a forged body starts nothing. event_ref (the event id, WH-...) is the idempotency key:
+# PayPal retries a delivery up to 25 times over 3 days.
+# Subscribe the webhook to CHECKOUT.ORDER.APPROVED, PAYMENT.CAPTURE.COMPLETED, PAYMENT.CAPTURE.PENDING,
+# PAYMENT.CAPTURE.DENIED, PAYMENT.CAPTURE.DECLINED, PAYMENT.CAPTURE.REFUNDED and PAYMENT.CAPTURE.REVERSED. A flow that
+# records money starts with `if: event.paid` (money in) or event.refunded / event.reversed (money out). The payer approving
+# the order (event.approved) is not money yet: that flow calls capture_order with order_id.
+# external_id is our invoice number, written to purchase_units[0].custom_id by create_order.
+# UNVERIFIED (not stated on the pages read): the resource of PAYMENT.CAPTURE.REFUNDED (the docs say only that the event is tied
+# to the captured payment), so whether it carries custom_id or supplementary_data.related_ids is a guess; get_event reads them
+# only when present and a refund event may emit external_id, order_id and capture_id as null. Match a refund by resource id
+# (the refund_ref of create_refund) or through get_order. The fixtures for it are synthetic.
+name: paypal
+label: {id: PayPal}
+summary:
+  id: Terima pembayaran PayPal internasional (order, capture) dan lakukan refund.
+  en: Take international PayPal payments (order, capture) and refund them.
+category: payments
+icon: bank-card-line
+version: 0.1.0
+vendor: PayPal
+docs: https://developer.paypal.com/api/rest/
+money: true
+hosts: [api-m.paypal.com, api-m.sandbox.paypal.com]
+auth:
+  type: oauth2
+  fields:
+    - name: client_id
+      label: {id: Client ID}
+      required: true
+      help: {id: 'developer.paypal.com > Apps & Credentials > aplikasi REST. Pisahkan kunci Sandbox dan Live'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+      required: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Diisi kernel dari grant client_credentials (lihat README, belum didukung kernel 0.5)'}
+    - name: api_host
+      label: {id: Server API}
+      required: true
+      help: {id: 'api-m.sandbox.paypal.com untuk uji, api-m.paypal.com untuk transaksi nyata'}
+    - name: webhook_id
+      label: {id: ID webhook}
+      help: {id: 'Dashboard developer PayPal > aplikasi > Webhooks > ID webhook. Dipakai verify-webhook-signature (belum dibaca kernel)'}
+triggers:
+  - name: payment_event
+    label: {id: Kejadian pembayaran PayPal}
+    via: webhook
+    confirm:
+      action: get_event
+      input: {event_id: id}
+    emit:
+      # the webhook event id (WH-...): stable per event, the idempotency key
+      event_ref: id
+      event_type: confirmed.event_type
+      # the capture id once there is one (the money), else the order id
+      gateway_ref: "confirmed.capture_id != null ? confirmed.capture_id : confirmed.order_id"
+      order_id: confirmed.order_id
+      capture_id: confirmed.capture_id
+      # our invoice number, from purchase_units[0].custom_id set at create_order
+      external_id: confirmed.custom_id
+      status: confirmed.status
+      # as PayPal gives them: a decimal text in the major unit ("150.00") and the upper case ISO code
+      amount: confirmed.amount
+      currency: confirmed.currency
+      approved: "confirmed.event_type == 'CHECKOUT.ORDER.APPROVED'"
+      paid: "confirmed.event_type == 'PAYMENT.CAPTURE.COMPLETED' && confirmed.status == 'COMPLETED'"
+      paid_amount: "confirmed.event_type == 'PAYMENT.CAPTURE.COMPLETED' ? confirmed.amount : null"
+      pending: "confirmed.event_type == 'PAYMENT.CAPTURE.PENDING'"
+      failed: "confirmed.event_type == 'PAYMENT.CAPTURE.DENIED' || confirmed.event_type == 'PAYMENT.CAPTURE.DECLINED'"
+      # money out of the PayPal balance: a merchant refund, or a reversal PayPal made
+      refunded: "confirmed.event_type == 'PAYMENT.CAPTURE.REFUNDED'"
+      refund_amount: "confirmed.event_type == 'PAYMENT.CAPTURE.REFUNDED' ? confirmed.amount : null"
+      reversed: "confirmed.event_type == 'PAYMENT.CAPTURE.REVERSED'"
+actions:
+  # https://developer.paypal.com/docs/api/orders/v2/ (Create order). Idempotent through the PayPal-Request-Id header.
+  - name: create_order
+    label: {id: Buat order PayPal}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v2/checkout/orders
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Content-Type: application/json
+        PayPal-Request-Id: '{input.idem_key}'
+      body:
+        intent: CAPTURE
+        purchase_units:
+          - reference_id: '{input.external_id}'
+            custom_id: '{input.external_id}'
+            description: '{input.description}'
+            amount:
+              currency_code: '{input.currency}'
+              value: '{input.amount}'
+        payment_source:
+          paypal:
+            experience_context:
+              user_action: PAY_NOW
+              return_url: '{input.return_url}'
+              cancel_url: '{input.cancel_url}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur penjualan (maks 255), disimpan di custom_id dan kembali sebagai external_id'}}
+      - {name: amount, type: data, required: true, help: {id: 'Teks desimal satuan utama: "150.00" untuk 150 dolar; JPY, HUF, TWD tanpa desimal ("5000"). Bukan satuan terkecil'}}
+      - {name: currency, type: data, required: true, help: {id: 'Kode ISO 4217 huruf besar: USD, SGD, EUR. PayPal tidak mendukung IDR'}}
+      - {name: return_url, type: data, required: true, help: {id: 'Alamat kembali setelah pembeli menyetujui'}}
+      - {name: cancel_url, type: data, required: true}
+      - {name: description, type: data}
+      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan untuk order baru bagi faktur yang sama setelah yang lama kedaluwarsa'}}
+      # derived, leave it out: the PayPal-Request-Id
+      - {name: idem_key, type: data, default: "input.external_id + ':' + input.amount + ':' + input.currency + ':' + string(input.attempt)"}
+    output:
+      order_id: id
+      # CREATED, then APPROVED after the payer agrees, COMPLETED after the capture
+      status: status
+      # the raw links list ({href, rel, method}); the flow (or the kernel, see experimental.payment_url) picks the one with
+      # rel payer-action (else approve). No positional index is shipped: the order of links is not documented.
+      links: links
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.idem_key
+  # https://developer.paypal.com/docs/api/orders/v2/ (Capture payment for order)
+  - name: capture_order
+    label: {id: Capture order PayPal}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v2/checkout/orders/{input.order_id}/capture
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Content-Type: application/json
+        PayPal-Request-Id: '{input.idem_key}'
+    input:
+      - {name: order_id, type: data, required: true, help: {id: 'Order yang sudah disetujui pembeli (event.approved)'}}
+      - {name: idem_key, type: data, default: "input.order_id + ':capture'"}
+    output:
+      order_id: id
+      status: status
+      capture_id: "size(purchase_units) > 0 && size(purchase_units[0].payments.captures) > 0 ? purchase_units[0].payments.captures[0].id : null"
+      capture_status: "size(purchase_units) > 0 && size(purchase_units[0].payments.captures) > 0 ? purchase_units[0].payments.captures[0].status : null"
+      amount: "size(purchase_units) > 0 && size(purchase_units[0].payments.captures) > 0 ? purchase_units[0].payments.captures[0].amount.value : null"
+      currency: "size(purchase_units) > 0 && size(purchase_units[0].payments.captures) > 0 ? purchase_units[0].payments.captures[0].amount.currency_code : null"
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.idem_key
+  # https://developer.paypal.com/docs/api/orders/v2/ (Show order details)
+  - name: get_order
+    label: {id: Cek order PayPal}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v2/checkout/orders/{input.order_id}
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+    input:
+      - {name: order_id, type: data, required: true}
+    output:
+      order_id: id
+      status: status
+      paid: "status == 'COMPLETED'"
+      amount: purchase_units[0].amount.value
+      currency: purchase_units[0].amount.currency_code
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.order_id
+  # https://developer.paypal.com/docs/api/payments/v2/ (Refund captured payment). An empty amount refunds the rest.
+  - name: create_refund
+    label: {id: Buat refund PayPal}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v2/payments/captures/{input.capture_id}/refund
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Content-Type: application/json
+        PayPal-Request-Id: '{input.idem_key}'
+      body:
+        amount:
+          value: '{input.amount}'
+          currency_code: '{input.currency}'
+        invoice_id: '{input.external_id}'
+        note_to_payer: '{input.note}'
+    input:
+      - {name: capture_id, type: data, required: true, help: {id: 'ID capture (capture_id dari event atau capture_order)'}}
+      - {name: amount, type: data, help: {id: 'Teks desimal satuan utama. Kosongkan (dan currency) untuk refund penuh; lihat README'}}
+      - {name: currency, type: data, help: {id: 'Wajib bila amount diisi; sama dengan mata uang capture'}}
+      - {name: external_id, type: data, help: {id: 'Nomor retur (invoice_id refund, unik)'}}
+      - {name: note, type: data}
+      - {name: attempt, type: int, default: '1', help: {id: 'Refund sebagian ke-n untuk capture yang sama'}}
+      - {name: idem_key, type: data, default: "input.capture_id + ':refund:' + string(input.attempt)"}
+    output:
+      refund_ref: id
+      # COMPLETED, PENDING, FAILED or CANCELLED
+      status: status
+      amount: amount.value
+      currency: amount.currency_code
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.idem_key
+  # https://developer.paypal.com/docs/api/webhooks/v1/ (Show event notification details). The confirm action of payment_event:
+  # the resource is an order for CHECKOUT.ORDER.* and a capture (or the refund of one) for PAYMENT.CAPTURE.*.
+  - name: get_event
+    label: {id: Ambil kejadian PayPal}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v1/notifications/webhooks-events/{input.event_id}
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+    input:
+      - {name: event_id, type: data, required: true, help: {id: 'ID event webhook (WH-...)'}}
+    output:
+      event_type: event_type
+      status: resource.status
+      amount: "event_type.startsWith('CHECKOUT.ORDER') ? resource.purchase_units[0].amount.value : resource.amount.value"
+      currency: "event_type.startsWith('CHECKOUT.ORDER') ? resource.purchase_units[0].amount.currency_code : resource.amount.currency_code"
+      custom_id: "event_type.startsWith('CHECKOUT.ORDER') ? ('custom_id' in resource.purchase_units[0] ? resource.purchase_units[0].custom_id : null) : ('custom_id' in resource ? resource.custom_id : null)"
+      order_id: "event_type.startsWith('CHECKOUT.ORDER') ? resource.id : ('supplementary_data' in resource ? resource.supplementary_data.related_ids.order_id : null)"
+      capture_id: "event_type == 'PAYMENT.CAPTURE.REFUNDED' ? ('supplementary_data' in resource && 'capture_id' in resource.supplementary_data.related_ids ? resource.supplementary_data.related_ids.capture_id : null) : (event_type.startsWith('PAYMENT.CAPTURE') ? resource.id : null)"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.event_id
+limits:
+  rate: per PayPal app, not published as a fixed number
+  note: {id: 'Token akses berlaku beberapa jam (expires_in). Webhook dicoba ulang sampai 25 kali selama 3 hari: pakai event_ref'}
+experimental:
+  # Not read by the kernel.
+  # Select the payment link by rel. The kernel's CEL has filter, but tests/check_fixtures.py does not evaluate macros, so
+  # the expression cannot be an output here yet (README, Needs from the kernel).
+  payment_url: "links.filter(l, l.rel == 'payer-action').size() > 0 ? links.filter(l, l.rel == 'payer-action')[0].href : (links.filter(l, l.rel == 'approve').size() > 0 ? links.filter(l, l.rel == 'approve')[0].href : null)"
+  token:
+    # https://developer.paypal.com/api/rest/authentication/
+    grant: client_credentials
+    method: POST
+    url: https://{auth.api_host}/v1/oauth2/token
+    auth: {type: basic, user: client_id, password: client_secret}
+    headers: {Content-Type: application/x-www-form-urlencoded}
+    body: grant_type=client_credentials
+    store: {access_token: access_token, expires_in: expires_in}
+    refresh_before_seconds: 300
+  # https://developer.paypal.com/api/rest/webhooks/rest/ (postback verification): needs the request's headers, which a
+  # confirm action over the body cannot read. The kernel would call it before get_event, and refuse the delivery unless
+  # verification_status is SUCCESS.
+  webhook_verify:
+    method: POST
+    url: https://{auth.api_host}/v1/notifications/verify-webhook-signature
+    headers: {Authorization: 'Bearer {auth.access_token}'}
+    body:
+      auth_algo: '{header.PAYPAL-AUTH-ALGO}'
+      cert_url: '{header.PAYPAL-CERT-URL}'
+      transmission_id: '{header.PAYPAL-TRANSMISSION-ID}'
+      transmission_sig: '{header.PAYPAL-TRANSMISSION-SIG}'
+      transmission_time: '{header.PAYPAL-TRANSMISSION-TIME}'
+      webhook_id: '{auth.webhook_id}'
+      webhook_event: '{raw body, unmodified}'
+    # UNVERIFIED: the field name and value of the answer are not on the pages read; check the API reference before use
+    accept: "verification_status == 'SUCCESS'"

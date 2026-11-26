@@ -1,0 +1,212 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Stripe (international card and wallet payments): a PaymentIntent is created on the server, the customer pays in the
+# owner's own front end with the client_secret (Stripe.js or a mobile SDK), and Stripe sends an event for every change.
+# Refunds are made through the API. Docs: https://docs.stripe.com/api/payment_intents/create,
+# https://docs.stripe.com/api/refunds/create, https://docs.stripe.com/webhooks, https://docs.stripe.com/currencies.
+#
+# Auth: the secret (or a restricted) API key as the Basic auth user name with an empty password, as in the docs' curl
+# examples (-u "sk_...:"). Test mode uses sk_test_ keys, same host. Requests are form-encoded (application/x-www-form-urlencoded)
+# with bracket keys for nested values (metadata[external_id]); responses are JSON.
+#
+# Amounts: Stripe takes and returns integers in the currency's smallest unit (https://docs.stripe.com/currencies#zero-decimal).
+# IDR is NOT zero-decimal at Stripe: it is a two-decimal currency (the same page gives its minimum as 0.50 IDR and its
+# maximum as 9,999,999,999.99 IDR = amount 999999999999). So Rp 150.000 is amount 15000000, and a flow that books Rangka
+# money (rupiah integers) divides amount by 100 for idr, and multiplies by 100 on the way out. JPY and the other
+# zero-decimal currencies need no scaling. This connector emits `amount` and `currency` exactly as Stripe gives them
+# (currency is lowercase ISO 4217) and never converts; the conversion is the flow's job, with the currency in hand.
+#
+# Webhooks: the Stripe-Signature header is "t=<unix>,v1=<hex>[,v1=...][,v0=...]" with v1 = HMAC-SHA256(webhook secret,
+# "<t>.<raw body>"), checked against a tolerance (5 minutes in Stripe's libraries). The 0.5 verify block cannot read
+# a timestamp and several v1 entries out of one header, so the real check is described under experimental.webhook_verify
+# (see README, "Needs from the kernel"). Until then the trigger authenticates by asking Stripe: confirm: get_event
+# fetches the event by id (GET /v1/events/{id}, kept 30 days) with the secret key, and everything flows act on is
+# taken from that answer, so a forged or altered body starts nothing. A replayed genuine event is the same event
+# again: event_ref (the event id) is the idempotency key, as Stripe itself advises (it may send an event twice).
+# The trigger fires for every event type the endpoint is subscribed to; subscribe it to payment_intent.succeeded,
+# payment_intent.payment_failed, payment_intent.canceled and charge.refunded only. A flow that records money starts
+# with `if: event.paid` (or event.refunded for money out) and holds gateway_ref (the PaymentIntent id) in its claim.
+# external_id is our invoice number, written to metadata[external_id] when the PaymentIntent is created; a refund is
+# found again through the PaymentIntent id.
+name: stripe
+label: {id: Stripe}
+summary:
+  id: Terima pembayaran kartu dan dompet digital internasional lewat Stripe, lengkap dengan refund.
+  en: Take international card and wallet payments through Stripe, with refunds.
+category: payments
+icon: bank-card-line
+version: 0.1.0
+vendor: Stripe
+docs: https://docs.stripe.com/api
+money: true
+hosts: [api.stripe.com]
+auth:
+  type: basic
+  fields:
+    - name: secret_key
+      label: {id: Secret key}
+      secret: true
+      required: true
+      help: {id: 'Dashboard Stripe > Developers > API keys. Kunci uji diawali sk_test_, kunci nyata sk_live_ (atau restricted key rk_)'}
+    - name: webhook_secret
+      label: {id: Signing secret webhook}
+      secret: true
+      help: {id: 'Developers > Webhooks > endpoint > Signing secret (whsec_). Belum dibaca kernel, lihat README'}
+triggers:
+  - name: payment_event
+    label: {id: Kejadian pembayaran Stripe}
+    via: webhook
+    confirm:
+      action: get_event
+      input: {event_id: id}
+    emit:
+      # the event id: stable per event, the idempotency key
+      event_ref: id
+      livemode: livemode
+      event_type: confirmed.event_type
+      # the PaymentIntent id (pi_...): the payment's reference across payment_intent.* and charge.refunded
+      gateway_ref: confirmed.payment_intent
+      # our invoice number, from metadata[external_id] set at create_payment_intent
+      external_id: confirmed.external_id
+      status: confirmed.status
+      # as Stripe gives them: the smallest unit and lowercase ISO code (idr is two-decimal, see the header)
+      currency: confirmed.currency
+      amount: confirmed.amount
+      paid: "confirmed.event_type == 'payment_intent.succeeded' && confirmed.status == 'succeeded'"
+      paid_amount: "confirmed.event_type == 'payment_intent.succeeded' ? confirmed.amount_received : null"
+      failed: "confirmed.event_type == 'payment_intent.payment_failed'"
+      canceled: "confirmed.event_type == 'payment_intent.canceled'"
+      # money out of the Stripe balance (charge.refunded fires for a full or a partial refund)
+      refunded: "confirmed.event_type == 'charge.refunded'"
+      refund_amount: "confirmed.event_type == 'charge.refunded' ? confirmed.amount_refunded : null"
+      fully_refunded: "confirmed.event_type == 'charge.refunded' && confirmed.fully_refunded == true"
+      charge_id: confirmed.charge_id
+actions:
+  # https://docs.stripe.com/api/payment_intents/create
+  - name: create_payment_intent
+    label: {id: Buat PaymentIntent Stripe}
+    request:
+      method: POST
+      url: https://api.stripe.com/v1/payment_intents
+      headers:
+        Content-Type: application/x-www-form-urlencoded
+        Idempotency-Key: '{input.idem_key}'
+      body:
+        amount: '{input.amount}'
+        currency: '{input.currency}'
+        'automatic_payment_methods[enabled]': 'true'
+        'metadata[external_id]': '{input.external_id}'
+        description: '{input.description}'
+        receipt_email: '{input.receipt_email}'
+        customer: '{input.customer}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur penjualan, disimpan di metadata[external_id] dan kembali sebagai external_id'}}
+      - {name: amount, type: int, required: true, help: {id: 'Satuan terkecil mata uang: USD 1000 = 10,00 dolar; IDR di Stripe dua desimal, Rp 150.000 = 15000000; JPY 500 = 500 yen'}}
+      - {name: currency, type: data, required: true, help: {id: 'Kode ISO 4217 huruf kecil: usd, eur, idr, sgd ...'}}
+      - {name: description, type: data}
+      - {name: receipt_email, type: data}
+      - {name: customer, type: data, help: {id: 'ID Customer Stripe (cus_...), kalau sudah ada'}}
+      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan untuk PaymentIntent baru bagi faktur yang sama setelah yang lama dibatalkan'}}
+      # derived, leave it out: Stripe keeps an idempotency key 24 hours and errors when the same key comes with other parameters
+      - {name: idem_key, type: data, default: "input.external_id + ':' + string(input.amount) + ':' + input.currency + ':' + string(input.attempt)"}
+    output:
+      gateway_ref: id
+      status: status
+      amount: amount
+      currency: currency
+      # hand it to the customer's browser or app only (Stripe.js confirmPayment); never log or store it
+      client_secret: client_secret
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.idem_key
+  # https://docs.stripe.com/api/payment_intents/retrieve
+  - name: get_payment_intent
+    label: {id: Cek status PaymentIntent}
+    request:
+      method: GET
+      url: https://api.stripe.com/v1/payment_intents/{input.gateway_ref}
+    input:
+      - {name: gateway_ref, type: data, required: true, help: {id: 'ID PaymentIntent (pi_...)'}}
+    output:
+      gateway_ref: id
+      # requires_payment_method, requires_confirmation, requires_action, processing, requires_capture, canceled, succeeded
+      status: status
+      paid: "status == 'succeeded'"
+      amount: amount
+      currency: currency
+      paid_amount: amount_received
+      latest_charge: latest_charge
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.gateway_ref
+  # https://docs.stripe.com/api/refunds/create
+  - name: create_refund
+    label: {id: Buat refund Stripe}
+    request:
+      method: POST
+      url: https://api.stripe.com/v1/refunds
+      headers:
+        Content-Type: application/x-www-form-urlencoded
+        Idempotency-Key: '{input.idem_key}'
+      body:
+        payment_intent: '{input.gateway_ref}'
+        amount: '{input.amount}'
+        reason: '{input.reason}'
+        'metadata[external_id]': '{input.external_id}'
+    input:
+      - {name: gateway_ref, type: data, required: true, help: {id: 'ID PaymentIntent yang sudah dibayar (pi_...)'}}
+      - {name: amount, type: int, help: {id: 'Satuan terkecil, sama seperti saat bayar. Kosong = sisa penuh. Tidak boleh melebihi sisa'}}
+      - {name: reason, type: data, help: {id: 'duplicate, fraudulent atau requested_by_customer'}}
+      - {name: external_id, type: data, help: {id: 'Nomor retur atau faktur, disimpan di metadata[external_id]'}}
+      - {name: attempt, type: int, default: '1', help: {id: 'Nomor refund ke-n untuk PaymentIntent yang sama (refund sebagian berulang)'}}
+      - {name: idem_key, type: data, default: "input.gateway_ref + ':refund:' + string(input.attempt)"}
+    output:
+      refund_ref: id
+      # pending, requires_action, succeeded, failed or canceled
+      status: status
+      amount: amount
+      currency: currency
+      gateway_ref: payment_intent
+      charge_id: charge
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.idem_key
+  # https://docs.stripe.com/api/events/retrieve (an event is kept 30 days). The confirm action of payment_event: the
+  # object inside the event is what Stripe holds, so charge.refunded and payment_intent.* both map to one shape.
+  - name: get_event
+    label: {id: Ambil kejadian Stripe}
+    request:
+      method: GET
+      url: https://api.stripe.com/v1/events/{input.event_id}
+    input:
+      - {name: event_id, type: data, required: true, help: {id: 'ID event (evt_...)'}}
+    output:
+      event_type: type
+      object_type: data.object.object
+      status: data.object.status
+      amount: data.object.amount
+      currency: data.object.currency
+      amount_received: "data.object.object == 'payment_intent' ? data.object.amount_received : null"
+      amount_refunded: "data.object.object == 'charge' ? data.object.amount_refunded : null"
+      fully_refunded: "data.object.object == 'charge' ? data.object.refunded : null"
+      payment_intent: "data.object.object == 'payment_intent' ? data.object.id : data.object.payment_intent"
+      charge_id: "data.object.object == 'charge' ? data.object.id : data.object.latest_charge"
+      external_id: "'external_id' in data.object.metadata ? data.object.metadata.external_id : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.event_id
+limits:
+  rate: 100 requests per second live, 25 in a sandbox (global), 25 per second per endpoint
+  note: {id: 'Kunci idempotensi disimpan 24 jam. Event dikirim ulang sampai 3 hari (live) dan boleh datang dua kali atau tidak berurutan: pakai event_ref'}
+experimental:
+  # Not read by the kernel: the verify block of 0.5 cannot express Stripe's header (see README, Needs from the kernel).
+  webhook_verify:
+    header: Stripe-Signature
+    # entries are separated by "," and split at the first "="; keep t and every v1, ignore v0 and the debug entries
+    # (secret, destination, payload), which are not covered by the HMAC
+    parse: {t: timestamp seconds, v1: signatures hex}
+    signed_payload: '{t}.{raw body}'
+    alg: hmac-sha256
+    key: webhook_secret
+    encoding: hex
+    match: any v1 entry equals the expected value, constant-time, against every accepted version of the key
+    tolerance_seconds: 300
+    source: https://docs.stripe.com/webhooks (Verify manually)
+  # Stripe's v1 API reads application/x-www-form-urlencoded only; the request body above is written with Stripe's
+  # own bracket keys and must be sent encoded as a form, not as JSON.
+  request_body_encoding: form

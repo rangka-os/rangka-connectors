@@ -1,0 +1,26 @@
+{
+ "id": "WH-contoh-0008",
+ "event_version": "1.0",
+ "create_time": "2026-11-26T03:12:40.000Z",
+ "resource_type": "refund",
+ "resource_version": "2.0",
+ "event_type": "PAYMENT.CAPTURE.REFUNDED",
+ "summary": "PAYMENT.CAPTURE.REFUNDED",
+ "resource": {
+  "id": "1JU08902781691412",
+  "status": "COMPLETED",
+  "amount": {
+   "currency_code": "USD",
+   "value": "40.00"
+  }
+ },
+ "confirmed": {
+  "event_type": "PAYMENT.CAPTURE.REFUNDED",
+  "status": "COMPLETED",
+  "amount": "40.00",
+  "currency": "USD",
+  "custom_id": null,
+  "order_id": null,
+  "capture_id": null
+ }
+}

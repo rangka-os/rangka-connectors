@@ -1,0 +1,103 @@
+{
+  "payment_notified.json": {
+    "event_ref": "8535296650153317:AUTHORISATION",
+    "livemode": false,
+    "event_code": "AUTHORISATION",
+    "gateway_ref": "8535296650153317",
+    "psp_reference": "8535296650153317",
+    "external_id": "INV-2026-00007",
+    "merchant_account": "ContohMerchantID",
+    "amount": 2500,
+    "currency": "USD",
+    "success": true,
+    "payment_method": "visa",
+    "paid": true,
+    "paid_amount": 2500,
+    "failed": false,
+    "refunded": false,
+    "refund_amount": null,
+    "refund_failed": false,
+    "chargeback": false,
+    "canceled": false,
+    "expired": false,
+    "event_at": "2026-11-26T10:12:40+07:00"
+  },
+  "payment_notified_idr.json": {
+    "gateway_ref": "8535296650153318",
+    "external_id": "INV-2026-00008",
+    "amount": 150000,
+    "currency": "IDR",
+    "payment_method": "qris",
+    "paid": true,
+    "paid_amount": 150000
+  },
+  "payment_notified_eur.json": {
+    "amount": 1130,
+    "currency": "EUR",
+    "paid": true
+  },
+  "payment_notified_failed.json": {
+    "success": false,
+    "paid": false,
+    "paid_amount": null,
+    "failed": true,
+    "reason": "Refused"
+  },
+  "payment_notified_refund.json": {
+    "event_ref": "8825296650153400:REFUND",
+    "event_code": "REFUND",
+    "gateway_ref": "8535296650153317",
+    "psp_reference": "8825296650153400",
+    "paid": false,
+    "refunded": true,
+    "refund_amount": 1000,
+    "refund_failed": false,
+    "payment_method": null
+  },
+  "payment_notified_refund_failed.json": {
+    "refunded": false,
+    "refund_amount": null,
+    "refund_failed": true,
+    "paid": false
+  },
+  "payment_notified_cancellation.json": {
+    "gateway_ref": "8535296650153321",
+    "canceled": true,
+    "paid": false
+  },
+  "payment_notified_chargeback.json": {
+    "chargeback": true,
+    "paid": false,
+    "refunded": false,
+    "gateway_ref": "8535296650153317"
+  },
+  "payment_notified_offer_closed.json": {
+    "expired": true,
+    "paid": false,
+    "external_id": "INV-2026-00010"
+  },
+  "payment_notified_live.json": {
+    "livemode": true,
+    "payment_method": null,
+    "reason": null
+  },
+  "create_payment_link.json": {
+    "link_id": "PL0B4A1C2D3E4F5A6B",
+    "payment_url": "https://test.adyen.link/PL0B4A1C2D3E4F5A6B",
+    "amount": 150000,
+    "currency": "IDR",
+    "status": "active"
+  },
+  "get_payment_link.json": {
+    "status": "completed",
+    "paid": true,
+    "external_id": "INV-2026-00008"
+  },
+  "create_refund.json": {
+    "refund_ref": "8825296650153400",
+    "status": "received",
+    "gateway_ref": "8535296650153317",
+    "amount": 1000,
+    "currency": "USD"
+  }
+}

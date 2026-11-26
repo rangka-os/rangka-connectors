@@ -1,0 +1,117 @@
+{
+  "payment_event.json": {
+    "event_ref": "WH-contoh-0001",
+    "event_type": "PAYMENT.CAPTURE.COMPLETED",
+    "gateway_ref": "3C679366HH908993F",
+    "order_id": "5O190127TN364715T",
+    "capture_id": "3C679366HH908993F",
+    "external_id": "INV-2026-00007",
+    "amount": "150.00",
+    "currency": "USD",
+    "approved": false,
+    "paid": true,
+    "paid_amount": "150.00",
+    "pending": false,
+    "failed": false,
+    "refunded": false,
+    "refund_amount": null,
+    "reversed": false
+  },
+  "payment_event_sgd.json": {
+    "amount": "200.50",
+    "currency": "SGD",
+    "paid": true,
+    "paid_amount": "200.50"
+  },
+  "payment_event_jpy.json": {
+    "amount": "5000",
+    "currency": "JPY",
+    "paid": true
+  },
+  "payment_event_approved.json": {
+    "event_type": "CHECKOUT.ORDER.APPROVED",
+    "gateway_ref": "5O190127TN364715T",
+    "order_id": "5O190127TN364715T",
+    "capture_id": null,
+    "external_id": "INV-2026-00007",
+    "amount": "150.00",
+    "approved": true,
+    "paid": false,
+    "paid_amount": null
+  },
+  "payment_event_pending.json": {
+    "pending": true,
+    "paid": false,
+    "gateway_ref": "3C679366HH908993J"
+  },
+  "payment_event_denied.json": {
+    "failed": true,
+    "paid": false,
+    "status": "DECLINED"
+  },
+  "payment_event_refund.json": {
+    "event_type": "PAYMENT.CAPTURE.REFUNDED",
+    "gateway_ref": "3C679366HH908993F",
+    "capture_id": "3C679366HH908993F",
+    "external_id": null,
+    "paid": false,
+    "refunded": true,
+    "refund_amount": "40.00",
+    "currency": "USD"
+  },
+  "payment_event_refund_bare.json": {
+    "gateway_ref": null,
+    "capture_id": null,
+    "order_id": null,
+    "refunded": true,
+    "refund_amount": "40.00"
+  },
+  "payment_event_reversed.json": {
+    "reversed": true,
+    "refunded": false,
+    "paid": false
+  },
+  "create_order.json": {
+    "order_id": "5O190127TN364715T",
+    "status": "PAYER_ACTION_REQUIRED",
+    "links": [
+      {
+        "href": "https://api-m.sandbox.paypal.com/v2/checkout/orders/5O190127TN364715T",
+        "rel": "self",
+        "method": "GET"
+      },
+      {
+        "href": "https://www.sandbox.paypal.com/checkoutnow?token=5O190127TN364715T",
+        "rel": "payer-action",
+        "method": "GET"
+      }
+    ]
+  },
+  "capture_order.json": {
+    "order_id": "5O190127TN364715T",
+    "status": "COMPLETED",
+    "capture_id": "3C679366HH908993F",
+    "capture_status": "COMPLETED",
+    "amount": "150.00",
+    "currency": "USD"
+  },
+  "get_order.json": {
+    "order_id": "5O190127TN364715T",
+    "status": "COMPLETED",
+    "paid": true,
+    "amount": "150.00",
+    "currency": "USD"
+  },
+  "create_refund.json": {
+    "refund_ref": "1JU08902781691411",
+    "status": "COMPLETED",
+    "amount": "40.00",
+    "currency": "USD"
+  },
+  "get_event.json": {
+    "event_type": "PAYMENT.CAPTURE.COMPLETED",
+    "capture_id": "3C679366HH908993F",
+    "custom_id": "INV-2026-00007",
+    "order_id": "5O190127TN364715T"
+  }
+}

@@ -1,0 +1,46 @@
+{
+ "id": "evt_contoh0004",
+ "object": "event",
+ "api_version": "2026-11-18.endive",
+ "created": 1795600000,
+ "livemode": false,
+ "pending_webhooks": 1,
+ "request": {
+  "id": null,
+  "idempotency_key": null
+ },
+ "type": "payment_intent.payment_failed",
+ "data": {
+  "object": {
+   "id": "pi_contoh0004",
+   "object": "payment_intent",
+   "amount": 2500,
+   "amount_received": 0,
+   "currency": "usd",
+   "status": "requires_payment_method",
+   "latest_charge": "ch_contoh0004",
+   "livemode": false,
+   "metadata": {
+    "external_id": "INV-2026-00007"
+   },
+   "client_secret": "pi_contoh_secret_contoh",
+   "last_payment_error": {
+    "code": "card_declined",
+    "message": "Your card was declined."
+   }
+  }
+ },
+ "confirmed": {
+  "event_type": "payment_intent.payment_failed",
+  "object_type": "payment_intent",
+  "status": "requires_payment_method",
+  "amount": 2500,
+  "currency": "usd",
+  "amount_received": 0,
+  "amount_refunded": null,
+  "fully_refunded": null,
+  "payment_intent": "pi_contoh0004",
+  "charge_id": "ch_contoh0004",
+  "external_id": "INV-2026-00007"
+ }
+}

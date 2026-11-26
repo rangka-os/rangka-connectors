@@ -1,0 +1,33 @@
+{
+ "id": "WH-contoh-0006",
+ "event_version": "1.0",
+ "create_time": "2026-11-26T03:12:40.000Z",
+ "resource_type": "capture",
+ "resource_version": "2.0",
+ "event_type": "PAYMENT.CAPTURE.DENIED",
+ "summary": "PAYMENT.CAPTURE.DENIED",
+ "resource": {
+  "id": "3C679366HH908993K",
+  "status": "DECLINED",
+  "amount": {
+   "currency_code": "USD",
+   "value": "150.00"
+  },
+  "custom_id": "INV-2026-00007",
+  "final_capture": true,
+  "supplementary_data": {
+   "related_ids": {
+    "order_id": "5O190127TN364715T"
+   }
+  }
+ },
+ "confirmed": {
+  "event_type": "PAYMENT.CAPTURE.DENIED",
+  "status": "DECLINED",
+  "amount": "150.00",
+  "currency": "USD",
+  "custom_id": "INV-2026-00007",
+  "order_id": "5O190127TN364715T",
+  "capture_id": "3C679366HH908993K"
+ }
+}

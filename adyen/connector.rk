@@ -1,0 +1,242 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Adyen (international payments for businesses with an Adyen merchant account): Checkout API v72 makes a payment link
+# (Pay by Link, hosted page, every payment method enabled on the account), and refunds go through the same API. Adyen sends a
+# standard webhook notification for every outcome (AUTHORISATION, REFUND, CANCELLATION, CHARGEBACK ...).
+# Docs: payment link https://docs.adyen.com/api-explorer/Checkout/latest/post/paymentLinks and
+# https://docs.adyen.com/unified-commerce/pay-by-link/create-payment-links/api/, refund
+# https://docs.adyen.com/api-explorer/Checkout/latest/post/payments/(paymentPspReference)/refunds, webhooks
+# https://docs.adyen.com/development-resources/webhooks/ and https://docs.adyen.com/development-resources/webhooks/webhook-types/,
+# HMAC https://docs.adyen.com/development-resources/webhooks/secure-webhooks/verify-hmac-signatures/ (field order, colon
+# delimiter, base64; it does NOT state any escaping rule), escaping https://docs.adyen.com/online-payments/classic-integrations/hosted-payment-pages/hmac-signature-calculation/
+# (that page, for hosted payment pages, escapes \ as \\ and : as \:; applying it to webhooks is UNVERIFIED),
+# currencies https://docs.adyen.com/development-resources/currency-codes/.
+#
+# Hosts: test https://checkout-test.adyen.com/v72/..., live https://<prefix>-checkout-live.adyenpayments.com/checkout/v72/...
+# (the prefix is unique per company, Customer Area > Developers > API URLs). So the host and the path are auth fields:
+# checkout_host and checkout_path. Auth: an API key in the X-API-Key header (Customer Area > Developers > API credentials);
+# every request names the merchant account (auth.merchant_account).
+#
+# Amounts: Adyen takes and returns integers in the currency's minor unit with `currency` next to `value`, and its own
+# decimals table (https://docs.adyen.com/development-resources/currency-codes/) leads over ISO 4217: IDR has 0 decimals at
+# Adyen (the page lists IDR "0 (differs from standard)"), so Rp 150.000 is value 150000, which IS the Rangka rupiah
+# integer. USD and EUR have 2 decimals (value 2500 = 25,00), JPY and KRW 0. This differs from Stripe, where IDR is two-decimal.
+# The connector emits `amount` and `currency` as Adyen gives them (currency upper case) and never converts.
+#
+# Webhooks: the notification is JSON, {"live": "true"|"false", "notificationItems": [{"NotificationRequestItem": {...}}]}
+# with one item per delivery for JSON and HTTP POST webhooks (webhook-types page; SOAP can carry up to six, not used here). The item's additionalData.hmacSignature is
+# base64(HMAC-SHA256(hex-decoded HMAC key, pspReference:originalReference:merchantAccountCode:merchantReference:
+# amount.value:amount.currency:eventCode:success)), empty fields as empty text. The 0.5 verify block does not decode a hex
+# key or join body fields into a MAC (body-field signatures are plain hashes), so that check is described under
+# experimental.webhook_verify (README, "Needs from the kernel"). What 0.5 does check now: Adyen includes the basic authentication
+# credentials set on the webhook in the header of each notification (secure-webhooks page; it names neither the header nor
+# its format). UNVERIFIED: that it is `Authorization: Basic base64(user:password)`. The trigger compares the Authorization
+# header with auth.webhook_authorization; confirm the name and format with a test delivery. That shows the sender
+# knows a secret; it does not show the body is unchanged (the HMAC does), so keep the endpoint on HTTPS only.
+# Acknowledge with any 2xx (the docs say 2xx; the `[accepted]` body is not in them, so none is promised). Adyen retries a failed delivery, so event_ref (pspReference:eventCode) is the idempotency key.
+# The trigger fires for every event code the webhook is subscribed to; a flow that records money starts with
+# `if: event.paid` (money in) or `if: event.refunded` (money out) and holds gateway_ref in its claim. OFFER_CLOSED and
+# CAPTURE are off by default: enable them in the Customer Area when needed. external_id is our invoice number (reference).
+name: adyen
+label: {id: Adyen}
+summary:
+  id: Terima pembayaran lewat tautan bayar Adyen (kartu, dompet digital, transfer) dan lakukan refund.
+  en: Take payments through Adyen payment links (cards, wallets, bank transfer) and refund them.
+category: payments
+icon: bank-card-line
+version: 0.1.0
+vendor: Adyen
+docs: https://docs.adyen.com/api-explorer/Checkout/latest/overview
+money: true
+hosts: [checkout-test.adyen.com]
+auth:
+  type: token
+  fields:
+    - name: api_key
+      label: {id: API key}
+      secret: true
+      required: true
+      help: {id: 'Customer Area > Developers > API credentials > API key (header X-API-Key)'}
+    - name: merchant_account
+      label: {id: Merchant account}
+      required: true
+      help: {id: 'Nama merchant account di Customer Area (bukan nama perusahaan)'}
+    - name: checkout_host
+      label: {id: Server Checkout}
+      required: true
+      help: {id: 'checkout-test.adyen.com untuk uji; live: <prefix>-checkout-live.adyenpayments.com (Customer Area > Developers > API URLs)'}
+    - name: checkout_path
+      label: {id: Jalur versi Checkout}
+      default: "'v72'"
+      help: {id: 'v72 untuk uji; live: checkout/v72'}
+    - name: webhook_authorization
+      label: {id: Header Authorization webhook}
+      secret: true
+      help: {id: 'Nilai header yang dikirim Adyen bila webhook diberi username dan password; format belum dipastikan, uji dengan kiriman percobaan'}
+    - name: hmac_key
+      label: {id: Kunci HMAC webhook}
+      secret: true
+      help: {id: 'Customer Area > Developers > Webhooks > Security > HMAC key (hex). Dipakai pemeriksaan hmacSignature (belum dibaca kernel, lihat README)'}
+triggers:
+  - name: payment_notified
+    label: {id: Notifikasi pembayaran Adyen}
+    via: webhook
+    verify:
+      header: Authorization
+      equals: auth.webhook_authorization
+    emit:
+      # pspReference:eventCode is unique per notification: Adyen may deliver the same one again
+      event_ref: "notificationItems[0].NotificationRequestItem.pspReference + ':' + notificationItems[0].NotificationRequestItem.eventCode"
+      livemode: "live == 'true'"
+      event_code: "notificationItems[0].NotificationRequestItem.eventCode"
+      # the payment's pspReference: this notification's own for AUTHORISATION, originalReference for a modification
+      # (REFUND, CANCELLATION, CAPTURE, CHARGEBACK ...); a notification without originalReference falls back to its own
+      # pspReference. Refund and look up with it.
+      gateway_ref: "notificationItems[0].NotificationRequestItem.eventCode == 'AUTHORISATION' || !('originalReference' in notificationItems[0].NotificationRequestItem) ? notificationItems[0].NotificationRequestItem.pspReference : notificationItems[0].NotificationRequestItem.originalReference"
+      # the pspReference of this very event (the refund's own reference for a REFUND)
+      psp_reference: "notificationItems[0].NotificationRequestItem.pspReference"
+      # our reference: the invoice number sent as reference at create_payment_link (modifications repeat the payment's)
+      external_id: "notificationItems[0].NotificationRequestItem.merchantReference"
+      merchant_account: "notificationItems[0].NotificationRequestItem.merchantAccountCode"
+      # as Adyen gives them: minor units and the upper case ISO code (IDR has 0 decimals at Adyen, see the header)
+      amount: "notificationItems[0].NotificationRequestItem.amount.value"
+      currency: "notificationItems[0].NotificationRequestItem.amount.currency"
+      # success is the text "true" or "false" in the notification
+      success: "notificationItems[0].NotificationRequestItem.success == 'true'"
+      payment_method: "'paymentMethod' in notificationItems[0].NotificationRequestItem ? notificationItems[0].NotificationRequestItem.paymentMethod : null"
+      reason: "'reason' in notificationItems[0].NotificationRequestItem ? notificationItems[0].NotificationRequestItem.reason : null"
+      paid: "notificationItems[0].NotificationRequestItem.eventCode == 'AUTHORISATION' && notificationItems[0].NotificationRequestItem.success == 'true'"
+      paid_amount: "notificationItems[0].NotificationRequestItem.eventCode == 'AUTHORISATION' && notificationItems[0].NotificationRequestItem.success == 'true' ? notificationItems[0].NotificationRequestItem.amount.value : null"
+      failed: "notificationItems[0].NotificationRequestItem.eventCode == 'AUTHORISATION' && notificationItems[0].NotificationRequestItem.success == 'false'"
+      # money out of the merchant account (a REFUND that failed later arrives as REFUND_FAILED, or success false)
+      refunded: "notificationItems[0].NotificationRequestItem.eventCode == 'REFUND' && notificationItems[0].NotificationRequestItem.success == 'true'"
+      refund_amount: "notificationItems[0].NotificationRequestItem.eventCode == 'REFUND' && notificationItems[0].NotificationRequestItem.success == 'true' ? notificationItems[0].NotificationRequestItem.amount.value : null"
+      refund_failed: "(notificationItems[0].NotificationRequestItem.eventCode == 'REFUND' && notificationItems[0].NotificationRequestItem.success == 'false') || notificationItems[0].NotificationRequestItem.eventCode == 'REFUND_FAILED'"
+      chargeback: "notificationItems[0].NotificationRequestItem.eventCode == 'CHARGEBACK'"
+      canceled: "notificationItems[0].NotificationRequestItem.eventCode == 'CANCELLATION' && notificationItems[0].NotificationRequestItem.success == 'true'"
+      # a payment link or session that ran out (enable OFFER_CLOSED on the webhook)
+      expired: "notificationItems[0].NotificationRequestItem.eventCode == 'OFFER_CLOSED'"
+      event_at: "notificationItems[0].NotificationRequestItem.eventDate"
+actions:
+  # https://docs.adyen.com/api-explorer/Checkout/latest/post/paymentLinks . A link lives 24 hours unless expiresAt (at most 70 days).
+  - name: create_payment_link
+    label: {id: Buat tautan bayar Adyen}
+    request:
+      method: POST
+      url: https://{auth.checkout_host}/{auth.checkout_path}/paymentLinks
+      headers:
+        X-API-Key: '{auth.api_key}'
+        Content-Type: application/json
+        Idempotency-Key: '{input.idem_key}'
+      body:
+        merchantAccount: '{auth.merchant_account}'
+        reference: '{input.external_id}'
+        amount:
+          value: '{input.amount}'
+          currency: '{input.currency}'
+        countryCode: '{input.country_code}'
+        shopperLocale: '{input.locale}'
+        shopperEmail: '{input.shopper_email}'
+        description: '{input.description}'
+        returnUrl: '{input.return_url}'
+        expiresAt: '{input.expires_at}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur penjualan (maks 80), dikirim sebagai reference dan kembali sebagai external_id'}}
+      - {name: amount, type: int, required: true, help: {id: 'Satuan terkecil menurut tabel Adyen: IDR 0 desimal (Rp 150.000 = 150000), USD 2 desimal (25,00 = 2500), JPY 0'}}
+      - {name: currency, type: data, required: true, help: {id: 'Kode ISO 4217 huruf besar: IDR, USD, EUR, SGD'}}
+      - {name: country_code, type: data, help: {id: 'Kode negara 2 huruf pembeli (ID, SG ...): menentukan metode bayar yang tampil'}}
+      - {name: locale, type: data}
+      - {name: shopper_email, type: data}
+      - {name: description, type: data}
+      - {name: return_url, type: data}
+      - {name: expires_at, type: data, help: {id: 'ISO 8601 dengan zona, mis. 2026-12-01T10:15:30+07:00; maks 70 hari. Kosong = 24 jam'}}
+      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan untuk tautan baru bagi faktur yang sama setelah yang lama kedaluwarsa'}}
+      # derived, leave it out: Idempotency-Key is at most 64 characters
+      - {name: idem_key, type: data, default: "input.external_id + ':' + string(input.amount) + ':' + input.currency + ':' + string(input.attempt)"}
+    output:
+      link_id: id
+      payment_url: url
+      expires_at: "'expiresAt' in response ? expiresAt : null"
+      status: "'status' in response ? status : null"
+      amount: amount.value
+      currency: amount.currency
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.idem_key
+  # https://docs.adyen.com/unified-commerce/pay-by-link/create-payment-links/api/ (status: active, completed, expired, paymentPending)
+  - name: get_payment_link
+    label: {id: Cek tautan bayar Adyen}
+    request:
+      method: GET
+      url: https://{auth.checkout_host}/{auth.checkout_path}/paymentLinks/{input.link_id}
+      headers:
+        X-API-Key: '{auth.api_key}'
+    input:
+      - {name: link_id, type: data, required: true}
+    output:
+      link_id: id
+      status: status
+      paid: "status == 'completed'"
+      payment_url: url
+      external_id: reference
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.link_id
+  # https://docs.adyen.com/api-explorer/Checkout/latest/post/payments/(paymentPspReference)/refunds . The answer only says
+  # "received": the outcome comes later as a REFUND notification (refunded true, or refund_failed).
+  - name: create_refund
+    label: {id: Buat refund Adyen}
+    request:
+      method: POST
+      url: https://{auth.checkout_host}/{auth.checkout_path}/payments/{input.gateway_ref}/refunds
+      headers:
+        X-API-Key: '{auth.api_key}'
+        Content-Type: application/json
+        Idempotency-Key: '{input.idem_key}'
+      body:
+        merchantAccount: '{auth.merchant_account}'
+        amount:
+          value: '{input.amount}'
+          currency: '{input.currency}'
+        reference: '{input.external_id}'
+    input:
+      - {name: gateway_ref, type: data, required: true, help: {id: 'pspReference pembayaran yang dibayar (gateway_ref pembayaran)'}}
+      - {name: amount, type: int, required: true, help: {id: 'Satuan terkecil, tidak melebihi jumlah yang ditagih; refund sebagian boleh berulang'}}
+      - {name: currency, type: data, required: true, help: {id: 'Harus sama dengan mata uang pembayaran'}}
+      - {name: external_id, type: data, help: {id: 'Nomor retur (reference refund, maks 80)'}}
+      - {name: attempt, type: int, default: '1', help: {id: 'Refund sebagian ke-n untuk pembayaran yang sama'}}
+      - {name: idem_key, type: data, default: "input.gateway_ref + ':refund:' + string(input.amount) + ':' + string(input.attempt)"}
+    output:
+      refund_ref: pspReference
+      # always "received"
+      status: status
+      gateway_ref: paymentPspReference
+      amount: amount.value
+      currency: amount.currency
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.idem_key
+limits:
+  rate: per Adyen account, not published as a fixed number
+  note: {id: 'Refund hanya diterima, hasilnya datang sebagai notifikasi REFUND. Idempotency-Key maks 64 karakter'}
+experimental:
+  # Not read by the kernel: see README, "Needs from the kernel".
+  webhook_verify:
+    # https://docs.adyen.com/development-resources/webhooks/secure-webhooks/verify-hmac-signatures/
+    field: notificationItems[0].NotificationRequestItem.additionalData.hmacSignature
+    alg: hmac-sha256
+    key: hmac_key
+    key_encoding: hex
+    encoding: base64
+    signed_payload:
+      join: ':'
+      parts:
+        - notificationItems[0].NotificationRequestItem.pspReference
+        - notificationItems[0].NotificationRequestItem.originalReference
+        - notificationItems[0].NotificationRequestItem.merchantAccountCode
+        - notificationItems[0].NotificationRequestItem.merchantReference
+        - notificationItems[0].NotificationRequestItem.amount.value
+        - notificationItems[0].NotificationRequestItem.amount.currency
+        - notificationItems[0].NotificationRequestItem.eventCode
+        - notificationItems[0].NotificationRequestItem.success
+      empty_field: ''
+      # The webhook HMAC page states no escaping. The hosted-payment-pages HMAC page escapes \ as \\ and : as \: in each value;
+      # whether webhooks do the same is UNVERIFIED (test against Adyen's own sample before relying on it)
+      escape: {'\': '\\', ':': '\:'}
+    compare: constant-time, against every accepted version of the key

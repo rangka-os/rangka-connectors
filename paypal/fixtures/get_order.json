@@ -1,0 +1,14 @@
+{
+ "id": "5O190127TN364715T",
+ "status": "COMPLETED",
+ "intent": "CAPTURE",
+ "purchase_units": [
+  {
+   "reference_id": "INV-2026-00007",
+   "amount": {
+    "currency_code": "USD",
+    "value": "150.00"
+   }
+  }
+ ]
+}

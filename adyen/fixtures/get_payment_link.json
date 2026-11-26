@@ -1,0 +1,12 @@
+{
+ "amount": {
+  "currency": "IDR",
+  "value": 150000
+ },
+ "expiresAt": "2026-11-27T10:12:40+07:00",
+ "id": "PL0B4A1C2D3E4F5A6B",
+ "reference": "INV-2026-00008",
+ "status": "completed",
+ "url": "https://test.adyen.link/PL0B4A1C2D3E4F5A6B",
+ "merchantAccount": "ContohMerchantID"
+}

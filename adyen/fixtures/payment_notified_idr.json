@@ -1,0 +1,23 @@
+{
+ "live": "false",
+ "notificationItems": [
+  {
+   "NotificationRequestItem": {
+    "additionalData": {
+     "hmacSignature": "(base64 HMAC-SHA256, see hmac_vector.txt)"
+    },
+    "amount": {
+     "currency": "IDR",
+     "value": 150000
+    },
+    "eventCode": "AUTHORISATION",
+    "eventDate": "2026-11-26T10:12:40+07:00",
+    "merchantAccountCode": "ContohMerchantID",
+    "merchantReference": "INV-2026-00008",
+    "pspReference": "8535296650153318",
+    "success": "true",
+    "paymentMethod": "qris"
+   }
+  }
+ ]
+}
