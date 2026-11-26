@@ -1,6 +1,6 @@
 # Marketplace connectors: the shared mapping
 
-One contract for every marketplace connector in this repository (`shopee`, `tiktok_shop`; Blibli and Lazada later),
+One contract for every marketplace connector in this repository (`shopee`, `tiktok_shop`, `lazada`; Blibli later),
 so that a new marketplace is a thin adapter: a `connector.rk` that emits the events below from the vendor's own
 payloads, a mock, and one small staging flow in rangka-apps. Research and sources: Juragan's
 `reports/keputusan-riset/marketplace-connectors.md` (19 Nov 2026).
@@ -71,8 +71,8 @@ every flow has an idempotency key ("Flow keys").
 
 | Field | Meaning |
 |---|---|
-| `channel` | The connector's name: `shopee`, `tiktok_shop` |
-| `storefront` | Where the buyer bought: `SHOPEE`; for `tiktok_shop` the order's `commerce_platform` (`TIKTOK_SHOP`, `TOKOPEDIA`, `TIKTOK_SHOP_APP`) |
+| `channel` | The connector's name: `shopee`, `tiktok_shop`, `lazada` |
+| `storefront` | Where the buyer bought: `SHOPEE`, `LAZADA`; for `tiktok_shop` the order's `commerce_platform` (`TIKTOK_SHOP`, `TOKOPEDIA`, `TIKTOK_SHOP_APP`) |
 | `order_id` | The marketplace's order number (text) |
 | `status` | The vendor's own status, unchanged |
 | `sold` | true while the order can be or has been shipped and is not cancelled (paid, or COD): stage its lines |
@@ -88,13 +88,17 @@ every flow has an idempotency key ("Flow keys").
 knows a vendor's status names. A status that is none of them (a cancellation being processed, an order on hold, a
 return) changes nothing: the flow waits for the next event.
 
-| Flag | `shopee` (`order_status`) | `tiktok_shop` (`status`) |
-|---|---|---|
-| `sold` | `READY_TO_SHIP`, `PROCESSED`, `RETRY_SHIP`, `SHIPPED`, `TO_CONFIRM_RECEIVE`, `COMPLETED` | `AWAITING_SHIPMENT`, `PARTIALLY_SHIPPING`, `AWAITING_COLLECTION`, `IN_TRANSIT`, `DELIVERED`, `COMPLETED` |
-| `shipped` | `SHIPPED`, `TO_CONFIRM_RECEIVE`, `COMPLETED` | `IN_TRANSIT`, `DELIVERED`, `COMPLETED` |
-| `completed` | `COMPLETED` | `COMPLETED` |
-| `cancelled` | `CANCELLED` | `CANCELLED` |
-| none | `UNPAID`, `PENDING`, `IN_CANCEL`, `TO_RETURN`, `INVOICE_PENDING` | `UNPAID`, `ON_HOLD` |
+| Flag | `shopee` (`order_status`) | `tiktok_shop` (`status`) | `lazada` (`statuses[]`, the unique item statuses) |
+|---|---|---|---|
+| `sold` | `READY_TO_SHIP`, `PROCESSED`, `RETRY_SHIP`, `SHIPPED`, `TO_CONFIRM_RECEIVE`, `COMPLETED` | `AWAITING_SHIPMENT`, `PARTIALLY_SHIPPING`, `AWAITING_COLLECTION`, `IN_TRANSIT`, `DELIVERED`, `COMPLETED` | no `unpaid`, and at least one of `pending`, `repacked`, `packed`, `ready_to_ship_pending`, `ready_to_ship`, `shipping`, `delivered` |
+| `shipped` | `SHIPPED`, `TO_CONFIRM_RECEIVE`, `COMPLETED` | `IN_TRANSIT`, `DELIVERED`, `COMPLETED` | `sold`, none of `pending`, `repacked`, `packed`, `ready_to_ship_pending`, `ready_to_ship`, and one of `shipping`, `delivered` |
+| `completed` | `COMPLETED` | `COMPLETED` | `sold`, none before `delivered`, and `delivered` |
+| `cancelled` | `CANCELLED` | `CANCELLED` | every item `canceled` (`statuses` is `['canceled']`) |
+| none | `UNPAID`, `PENDING`, `IN_CANCEL`, `TO_RETURN`, `INVOICE_PENDING` | `UNPAID`, `ON_HOLD` | `unpaid`; only `returned`, `failed`, `lost`, `damaged_by_3pl`, `lost_by_3pl` |
+
+Lazada has no order status, only per-item statuses, so an order with some items `canceled` goes on (`sold`): the flow skips
+the lines whose `status` is `canceled`, and reverses a staged line that became `canceled` (keyed per line). `pending` is read
+as paid or COD and not yet packed (to confirm in the sandbox).
 
 ### `<connector>.order_settled`
 
@@ -133,14 +137,27 @@ A run whose key was seen before does nothing. A TikTok Shop record that is not `
 
 A staging flow reads these fields from `lines`; nothing else differs between marketplaces.
 
-| | `shopee` (`item_list[]`) | `tiktok_shop` (`line_items[]`) |
-|---|---|---|
-| SKU | `model_sku`, else `item_sku` | `seller_sku` |
-| Name | `item_name`, `model_name` | `product_name`, `sku_name` |
-| Quantity | `model_quantity_purchased` | 1 per entry (one entry per unit) |
-| List price | `model_original_price` | `original_price` |
-| Price after the seller's discount | `model_discounted_price` | `sale_price` |
-| The vendor's ids for a stock push | `item_id`, `model_id` | `product_id`, `sku_id` |
+| | `shopee` (`item_list[]`) | `tiktok_shop` (`line_items[]`) | `lazada` (`lines[]`, `/order/items/get` projected) |
+|---|---|---|---|
+| SKU | `model_sku`, else `item_sku` | `seller_sku` | `sku` |
+| Name | `item_name`, `model_name` | `product_name`, `sku_name` | `name` |
+| Quantity | `model_quantity_purchased` | 1 per entry (one entry per unit) | 1 per entry (one entry per unit; to confirm in the sandbox) |
+| List price | `model_original_price` | `original_price` | `item_price` |
+| Price after the seller's discount | `model_discounted_price` | `sale_price` | `paid_price` |
+| The vendor's ids for a stock push | `item_id`, `model_id` | `product_id`, `sku_id` | `product_id`, `sku_id` (the stock call takes `ItemId` = `product_id`) |
+| Line id and state | `line_item_id` | `id`, `display_status` | `order_item_id`, `status` |
+
+### Lazada notes
+
+- `buyer_total` is null: Lazada's order `price` excludes vouchers and `shipping_fee`, so no reported field is what the buyer
+  paid. A flow works from the lines' `paid_price`.
+- `order_settled` has `net`, `adjusted_net`, the three named fees, `withheld_tax` and `settled_at` null. Lazada reports one fee
+  line per fee per order item (`/finance/transaction/details/get`), with a text date and no per-order total. The flow derives the
+  payout by summing the `income` lines (a cost is negative), books the named fees from them by `fee_type`, and books only when
+  every line has `paid_status` `Yes`; until then it does nothing, so the next poll tries again.
+- `created_at`, `updated_at` are `epoch()` of Lazada's ISO text; `paid_at` is the first item's `payment_time` in milliseconds
+  divided by 1000 (Lazada says "local time": the timezone is to confirm in the sandbox).
+- Lazada has no `adjusted_net`, `commission_fee`, `service_fee` or `transaction_fee` single lines; `income` carries them.
 
 ## Actions every marketplace connector has
 

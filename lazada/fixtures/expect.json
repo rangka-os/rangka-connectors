@@ -1,0 +1,174 @@
+{
+  "order_changed.json": {
+    "channel": "lazada",
+    "storefront": "LAZADA",
+    "order_id": "4912530821001",
+    "status": [
+      "pending"
+    ],
+    "sold": true,
+    "shipped": false,
+    "completed": false,
+    "cancelled": false,
+    "created_at": 1795662000,
+    "paid_at": 1795749720,
+    "updated_at": 1795662180,
+    "currency": "IDR",
+    "buyer_total": null
+  },
+  "order_changed_unpaid.json": {
+    "channel": "lazada",
+    "storefront": "LAZADA",
+    "order_id": "4912530821002",
+    "status": [
+      "unpaid"
+    ],
+    "sold": false,
+    "shipped": false,
+    "completed": false,
+    "cancelled": false,
+    "created_at": 1795663200,
+    "paid_at": null,
+    "updated_at": 1795663200,
+    "currency": "IDR",
+    "buyer_total": null
+  },
+  "order_changed_cod.json": {
+    "channel": "lazada",
+    "storefront": "LAZADA",
+    "order_id": "4912530821003",
+    "status": [
+      "pending"
+    ],
+    "sold": true,
+    "shipped": false,
+    "completed": false,
+    "cancelled": false,
+    "created_at": 1795665600,
+    "paid_at": null,
+    "updated_at": 1795665660,
+    "currency": "IDR",
+    "buyer_total": null
+  },
+  "order_changed_shipping.json": {
+    "channel": "lazada",
+    "storefront": "LAZADA",
+    "order_id": "4912530821004",
+    "status": [
+      "shipping"
+    ],
+    "sold": true,
+    "shipped": true,
+    "completed": false,
+    "cancelled": false,
+    "created_at": 1795572000,
+    "paid_at": 1795656000,
+    "updated_at": 1795654800,
+    "currency": "IDR",
+    "buyer_total": null
+  },
+  "order_changed_completed.json": {
+    "channel": "lazada",
+    "storefront": "LAZADA",
+    "order_id": "4912530821005",
+    "status": [
+      "delivered"
+    ],
+    "sold": true,
+    "shipped": true,
+    "completed": true,
+    "cancelled": false,
+    "created_at": 1795140000,
+    "paid_at": 1795225200,
+    "updated_at": 1795669200,
+    "currency": "IDR",
+    "buyer_total": null
+  },
+  "order_changed_cancelled.json": {
+    "channel": "lazada",
+    "storefront": "LAZADA",
+    "order_id": "4912530821006",
+    "status": [
+      "canceled"
+    ],
+    "sold": false,
+    "shipped": false,
+    "completed": false,
+    "cancelled": true,
+    "created_at": 1795590000,
+    "paid_at": 1795687200,
+    "updated_at": 1795660200,
+    "currency": "IDR",
+    "buyer_total": null
+  },
+  "order_changed_mixed.json": {
+    "channel": "lazada",
+    "storefront": "LAZADA",
+    "order_id": "4912530821007",
+    "status": [
+      "canceled",
+      "pending"
+    ],
+    "sold": true,
+    "shipped": false,
+    "completed": false,
+    "cancelled": false,
+    "created_at": 1795658400,
+    "paid_at": 1795748400,
+    "updated_at": 1795660800,
+    "currency": "IDR",
+    "buyer_total": null
+  },
+  "order_settled.json": {
+    "channel": "lazada",
+    "order_id": "4912530821005",
+    "currency": "IDR",
+    "settled_at": null,
+    "net": null,
+    "adjusted_net": null,
+    "commission_fee": null,
+    "service_fee": null,
+    "transaction_fee": null,
+    "withheld_tax": null
+  },
+  "list_orders.json": {
+    "count": 7,
+    "total": 7
+  },
+  "get_tracking.json": {
+    "tracking_number": "LXAD000000004",
+    "provider": "LEX ID"
+  },
+  "get_order_detail.json": {
+    "detail": {
+      "lines": [
+        {
+          "order_item_id": "10011",
+          "sku": "TH-ORI",
+          "name": "Tahu goreng original",
+          "item_price": "15000.00",
+          "paid_price": "15000.00",
+          "status": "pending",
+          "product_id": "30010011",
+          "sku_id": "40010011",
+          "tracking_code": "",
+          "shipment_provider": "LEX ID",
+          "payment_time": 1795749720000
+        },
+        {
+          "order_item_id": "10012",
+          "sku": "TH-PDS",
+          "name": "Tahu goreng pedas",
+          "item_price": "16000.00",
+          "paid_price": "16000.00",
+          "status": "pending",
+          "product_id": "30010022",
+          "sku_id": "40010022",
+          "tracking_code": "",
+          "shipment_provider": "LEX ID",
+          "payment_time": 1795749720000
+        }
+      ]
+    }
+  }
+}

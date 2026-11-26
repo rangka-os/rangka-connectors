@@ -1,0 +1,297 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Lazada Open Platform (Indonesia): orders, fee lines and stock of one Lazada shop, for the shared marketplace mapping of
+# this repository (marketplace/README.md: events, flags, lines, rules).
+# Status: spec, no account used. Paths, parameters and fields follow Lazada's official API reference, read as JSON on
+# 27 Nov 2026 from https://open.lazada.com/handler/share/apidoc/getApi.json?path=<path> (the same text as the pages at
+# https://open.lazada.com/apps/doc/api?path=<path>) and the signing guide https://open.lazada.com/apps/doc/doc?nodeId=10450&docId=108068
+# (JSON: https://open.lazada.com/handler/share/doc/getDocDetail.json?docId=108068); stock payload from
+# https://open.lazada.com/apps/doc/doc?nodeId=42713&docId=121234. To confirm in the sandbox once a test app exists.
+# fixtures/ are synthetic ('contoh' demo shop, the SKUs of moka/fixtures: TH-ORI, TH-PDS), shaped like the reference.
+#
+# Signing: every call carries app_key, timestamp (milliseconds), sign_method=sha256, sign and, for shop calls,
+# access_token, all as query parameters. sign is UPPER-CASE hex HMAC-SHA256, key app_secret, over
+#   <api path, e.g. /orders/get> + every parameter sorted by name in ASCII order as name+value (sign excluded)
+# (a POST's business parameters, here payload, are application parameters and are signed with the rest). The kernel signs
+# in a header over lines, so it cannot call Lazada yet: experimental.sign says what it must do.
+#
+# Orders (read the order list and its items):
+# - order_changed polls /orders/get by update_after (orders changed in the last two days), then /order/items/get per
+#   order. Lazada has NO single order status: an order carries statuses[], the unique statuses of its items. The flags
+#   are derived from that set (rule below, also in README.md). The same order is emitted again on later polls; every
+#   flow has the idempotency key of marketplace/README.md ("Flow keys").
+# - The order's statuses (official list): unpaid, pending, repacked, packed, ready_to_ship_pending, ready_to_ship,
+#   shipping, delivered, lost, failed, canceled, returned, damaged_by_3pl, lost_by_3pl.
+#   live  = pending, repacked, packed, ready_to_ship_pending, ready_to_ship, shipping, delivered
+#   sold      = no item unpaid, and at least one live item (pending is paid or cash on delivery, not yet packed: to
+#               confirm in the sandbox; an order with some items cancelled goes on: the flow skips the lines whose
+#               status is 'canceled')
+#   shipped   = sold, no item still before shipping (pending, repacked, packed, ready_to_ship_pending, ready_to_ship),
+#               and at least one item shipping or delivered
+#   completed = sold, nothing before delivery, at least one delivered (Lazada has no completed status; the payout follows)
+#   cancelled = every item canceled (statuses is exactly ['canceled'])
+#   Anything else (unpaid, returned, failed, lost, damaged_by_3pl, lost_by_3pl alone) sets no flag. Returns are not read
+#   in v0.1 (marketplace/README.md rule 3).
+# - Units follow the contract: created_at and updated_at are epoch() of the vendor's ISO 8601 text (offsets such as
+#   +07:00 are accepted); paid_at is the first item's payment_time (milliseconds) / 1000, null for cash on delivery or
+#   until paid (Lazada says only "local time": the timezone is to confirm in the sandbox); money stays decimal text
+#   (rule 9, a flow uses double()); currency is IDR (the Indonesian host). buyer_total is null: Lazada's order price
+#   excludes vouchers and shipping_fee, so no reported field is what the buyer paid; flows use the lines' paid_price.
+#
+# Fee lines: order_settled polls /finance/transaction/details/get (one line per fee per order item, dates
+# YYYY-MM-DD, the last month) and then the same call per order (trade_order_id). Lazada has no per-order net, so net, adjusted_net, the
+# three named fees and withheld_tax are null and so is settled_at (transaction_date is text such as '26 Nov 2026', not a
+# datetime epoch() reads); income holds the order's fee lines unchanged (fee_type, fee_name, amount negative for a cost,
+# WHT_amount, paid_status ...). A flow derives the payout by summing income and treats an order as settled only when every
+# line has paid_status 'Yes'. list_settlements returns one line per fee, so an order shows up several times in each:
+# every repeat reads the same order and emits the same event, which the kernel drops (same emitted values).
+#
+# No buyer data: no event carries customer_first_name, address_billing, address_shipping, recipient_info or buyer_note
+# (Lazada returns them in /orders/get and offers no field filter, but order_changed emits chosen fields only), and
+# get_order_detail projects the items of /order/items/get to the fields a flow needs, so buyer_id never leaves the action.
+#
+# One shop per company (rule 8): the keys and tokens below are those of one seller authorization.
+# Webhooks: Lazada's push mechanism is not used here (its documentation was not read); orders arrive through polling.
+#
+# experimental: is not read by the kernel (Juragan proposals/marketplace-connector-runtime.md). Until it lands a mock
+# and a relay stand in, as for shopee.
+name: lazada
+label: {id: Lazada}
+summary:
+  id: Ambil pesanan dan rincian biaya Lazada, kirim stok ke Lazada.
+  en: Pull Lazada orders and fee lines, push stock to Lazada.
+category: sales
+icon: shopping-bag-3-line
+version: 0.1.0
+vendor: Lazada
+docs: https://open.lazada.com/apps/doc/api
+hosts: [api.lazada.co.id, auth.lazada.com]
+auth:
+  type: hmac
+  fields:
+    - name: app_key
+      label: {id: App key}
+      required: true
+      help: {id: 'Lazada Open Platform > App Console > aplikasi Anda'}
+    - name: app_secret
+      label: {id: App secret}
+      secret: true
+      required: true
+      help: {id: 'Pasangan dari App key di App Console'}
+    - name: api_host
+      label: {id: Server Lazada}
+      required: true
+      help: {id: 'api.lazada.co.id untuk toko Indonesia (negara lain punya server sendiri)'}
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      required: true
+      help: {id: 'Didapat setelah pemilik toko menyetujui akses; masa berlaku ada di jawaban expires_in'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      help: {id: 'Dipakai untuk memperbarui access token; masa berlaku ada di jawaban refresh_expires_in'}
+experimental:
+  # Part A: the signature goes into the query. Every action is a shop call; only the refresh is public.
+  sign:
+    in: query
+    param: sign
+    alg: hmac-sha256
+    key: app_secret
+    encoding: hex-upper
+    timestamp: {param: timestamp, unit: milliseconds}
+    base: '{request.api_path}{request.sorted_params}'
+    base_public: '{request.api_path}{request.sorted_params}'
+    fixed: {sign_method: sha256}
+  # Part C: Lazada's own refresh. GET or POST https://auth.lazada.com/rest/auth/token/refresh with app_key, timestamp,
+  # sign_method, sign (api path /auth/token/refresh, no access_token) and refresh_token. The answer holds access_token,
+  # refresh_token, expires_in, refresh_expires_in; write the new refresh_token before the access token is used.
+  # Docs: https://open.lazada.com/handler/share/apidoc/getApi.json?path=/auth/token/refresh
+  refresh:
+    request:
+      method: POST
+      url: https://auth.lazada.com/rest/auth/token/refresh
+      query: {app_key: '{auth.app_key}', refresh_token: '{auth.refresh_token}'}
+    public: true
+    output: {access_token: access_token, refresh_token: refresh_token, expires_in: expires_in, refresh_expires_in: refresh_expires_in}
+    before: 10m
+  # Rule 14: POST bodies are JSON only in the kernel, and /product/price_quantity/update takes the form parameter
+  # payload (an XML string). So the stock push lives here until form bodies are supported.
+  # Docs: https://open.lazada.com/handler/share/apidoc/getApi.json?path=/product/price_quantity/update
+  #       https://open.lazada.com/apps/doc/doc?nodeId=42713&docId=121234 (payload, single-warehouse format; a seller with
+  #       several warehouses sends MultiWarehouseInventories with WarehouseCode 'Dropshipping')
+  # Sets the total (sellable) quantity of one SKU to an absolute number, at most 50 SKUs per call, 50 calls per second
+  # per seller; Lazada refuses a quantity below the stock locked by withhold + occupy + campaign. A success answers
+  # code "0" with data {}; a refusal comes back with an error code (E501 update failed, E204 too many SKUs, E901 too
+  # frequent) and the reference gives no per-SKU failure list, so a flow treats code other than "0" as a failed push.
+  # revision is in the idempotency key as in marketplace/README.md.
+  actions:
+    - name: update_stock
+      label: {id: Kirim stok ke Lazada}
+      request:
+        method: POST
+        url: https://{auth.api_host}/rest/product/price_quantity/update
+        query: {app_key: '{auth.app_key}', access_token: '{auth.access_token}'}
+        form:
+          payload: '<Request><Product><Skus><Sku><ItemId>{input.item_id}</ItemId><SkuId>{input.sku_id}</SkuId><Quantity>{input.quantity}</Quantity></Sku></Skus></Product></Request>'
+      input:
+        - {name: item_id, type: int, required: true, help: {id: item_id Lazada dari baris pesanan atau daftar produk}}
+        - {name: sku_id, type: int, required: true, help: {id: sku_id Lazada dari baris pesanan}}
+        - {name: quantity, type: int, required: true, help: {id: 'Stok tersedia, angka mutlak, tidak boleh negatif'}}
+        - {name: revision, type: data, required: true, help: {id: 'Unik untuk setiap kiriman dan terus naik, misalnya waktu kirim dalam milidetik'}}
+      output: {code: code, failures: "'detail' in response ? response.detail : []"}
+      retry: {max: 2, backoff: fixed, on: [429, 500, 502, 503]}
+      idempotency: string(input.item_id) + ':' + string(input.sku_id) + ':' + string(input.quantity) + ':' + string(input.revision)
+triggers:
+  # Every 10 minutes: list_orders (orders changed since two days back) runs first, then get_order_detail once per order.
+  # The kernel reads the first page of list_orders (100 orders); the relay follows offset to the end. order is the order
+  # of /orders/get (statuses, ids, times, price), item is the answer of /order/items/get (data = the order's items).
+  - name: order_changed
+    label: {id: Pesanan Lazada baru atau berubah}
+    via: poll
+    every: 10m
+    action: get_order_detail
+    each: {action: list_orders, items: orders, as: order, key: order.order_id}
+    input:
+      order_id: order.order_id
+    for_each: detail
+    emit:
+      channel: "'lazada'"
+      storefront: "'LAZADA'"
+      order_id: order.order_id
+      status: order.statuses
+      sold: "!('unpaid' in order.statuses) && ('pending' in order.statuses || 'repacked' in order.statuses || 'packed' in order.statuses || 'ready_to_ship_pending' in order.statuses || 'ready_to_ship' in order.statuses || 'shipping' in order.statuses || 'delivered' in order.statuses)"
+      shipped: "!('unpaid' in order.statuses) && !('pending' in order.statuses || 'repacked' in order.statuses || 'packed' in order.statuses || 'ready_to_ship_pending' in order.statuses || 'ready_to_ship' in order.statuses) && ('shipping' in order.statuses || 'delivered' in order.statuses)"
+      completed: "!('unpaid' in order.statuses) && !('pending' in order.statuses || 'repacked' in order.statuses || 'packed' in order.statuses || 'ready_to_ship_pending' in order.statuses || 'ready_to_ship' in order.statuses || 'shipping' in order.statuses) && 'delivered' in order.statuses"
+      cancelled: "size(order.statuses) == 1 && order.statuses[0] == 'canceled'"
+      created_at: epoch(order.created_at)
+      paid_at: "item.lines[0].payment_time != null ? item.lines[0].payment_time / 1000 : null"
+      updated_at: epoch(order.updated_at)
+      currency: "'IDR'"
+      buyer_total: "null"
+      lines: item.lines
+  # Every hour: list_settlements (fee lines of the last month: the kernel has no day arithmetic on a date, only months) runs first, then get_settlement per order (the order's
+  # fee lines of the last three months). The same order comes again on later polls (the line's order is the key).
+  - name: order_settled
+    label: {id: Dana pesanan Lazada cair}
+    via: poll
+    every: 1h
+    action: get_settlement
+    each: {action: list_settlements, items: lines, as: line, key: line.order_no}
+    input:
+      order_no: line.order_no
+    for_each: settlement
+    emit:
+      channel: "'lazada'"
+      order_id: line.order_no
+      currency: "'IDR'"
+      settled_at: "null"
+      net: "null"
+      adjusted_net: "null"
+      commission_fee: "null"
+      service_fee: "null"
+      transaction_fee: "null"
+      withheld_tax: "null"
+      income: item.data
+actions:
+  # GET /orders/get (GetOrders): update_after or created_after is mandatory (ISO 8601); limit at most 100; offset;
+  # sort_by created_at or updated_at; status filter optional (not used: every status is read).
+  # https://open.lazada.com/handler/share/apidoc/getApi.json?path=/orders/get
+  # The defaults give two days back (kernel now(), UTC), so the kernel can call it without input (each:).
+  - name: list_orders
+    label: {id: Daftar pesanan berubah}
+    request:
+      method: GET
+      url: https://{auth.api_host}/rest/orders/get
+      query:
+        app_key: '{auth.app_key}'
+        access_token: '{auth.access_token}'
+        update_after: '{input.update_after}'
+        update_before: '{input.update_before}'
+        sort_by: updated_at
+        sort_direction: ASC
+        limit: '100'
+        offset: '{input.offset}'
+    input:
+      - {name: update_after, type: data, default: 'timestamp(epoch(now()) - 172800)', help: {id: 'ISO 8601, mis. 2026-11-25T00:00:00Z'}}
+      - {name: update_before, type: data, help: {id: 'ISO 8601, opsional'}}
+      - {name: offset, type: int, default: '0'}
+    output: {orders: data.orders, count: data.count, total: data.countTotal}
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    allow_secret_in: [query]
+  # GET /order/items/get (GetOrderItems): the items of one order. The output keeps only the fields a flow needs
+  # (buyer_id and the rest are dropped; payment_time, product_id and sku_id are optional in the reference).
+  # https://open.lazada.com/handler/share/apidoc/getApi.json?path=/order/items/get
+  - name: get_order_detail
+    label: {id: Barang pesanan}
+    request:
+      method: GET
+      url: https://{auth.api_host}/rest/order/items/get
+      query:
+        app_key: '{auth.app_key}'
+        access_token: '{auth.access_token}'
+        order_id: '{input.order_id}'
+    input:
+      - {name: order_id, type: data, required: true, help: {id: 'Nomor pesanan Lazada'}}
+    output: {detail: "{'lines': data.map(i, {'order_item_id': i.order_item_id, 'sku': i.sku, 'name': i.name, 'item_price': i.item_price, 'paid_price': i.paid_price, 'status': i.status, 'product_id': 'product_id' in i ? i.product_id : null, 'sku_id': 'sku_id' in i ? i.sku_id : null, 'tracking_code': i.tracking_code, 'shipment_provider': i.shipment_provider, 'payment_time': 'payment_time' in i ? i.payment_time : null})}"}
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    allow_secret_in: [query]
+  # GET /finance/transaction/details/get (QueryTransactionDetails): fee lines between start_time and end_time
+  # (YYYY-MM-DD, both mandatory), limit at most 500, offset, optional trans_type, trade_order_id, trade_order_line_id.
+  # https://open.lazada.com/handler/share/apidoc/getApi.json?path=/finance/transaction/details/get
+  - name: list_settlements
+    label: {id: Daftar rincian biaya dan dana}
+    request:
+      method: GET
+      url: https://{auth.api_host}/rest/finance/transaction/details/get
+      query:
+        app_key: '{auth.app_key}'
+        access_token: '{auth.access_token}'
+        start_time: '{input.start_time}'
+        end_time: '{input.end_time}'
+        limit: '500'
+        offset: '{input.offset}'
+    input:
+      - {name: start_time, type: data, default: 'add_months(today(), -1)', help: {id: 'YYYY-MM-DD'}}
+      - {name: end_time, type: data, default: 'today()', help: {id: 'YYYY-MM-DD'}}
+      - {name: offset, type: int, default: '0'}
+    output: {lines: data}
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    allow_secret_in: [query]
+  # The same call for one order (trade_order_id): every fee line of the order, whatever its date in the window.
+  - name: get_settlement
+    label: {id: Rincian dana satu pesanan}
+    request:
+      method: GET
+      url: https://{auth.api_host}/rest/finance/transaction/details/get
+      query:
+        app_key: '{auth.app_key}'
+        access_token: '{auth.access_token}'
+        trade_order_id: '{input.order_no}'
+        start_time: '{input.start_time}'
+        end_time: '{input.end_time}'
+        limit: '500'
+    input:
+      - {name: order_no, type: data, required: true}
+      - {name: start_time, type: data, default: 'add_months(today(), -3)', help: {id: 'YYYY-MM-DD'}}
+      - {name: end_time, type: data, default: 'today()', help: {id: 'YYYY-MM-DD'}}
+    output: {settlement: '(response)'}
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    allow_secret_in: [query]
+  # The tracking code of an order's items, from /order/items/get (tracking_code, shipment_provider).
+  - name: get_tracking
+    label: {id: Nomor resi}
+    request:
+      method: GET
+      url: https://{auth.api_host}/rest/order/items/get
+      query:
+        app_key: '{auth.app_key}'
+        access_token: '{auth.access_token}'
+        order_id: '{input.order_id}'
+    input:
+      - {name: order_id, type: data, required: true}
+    output: {tracking_number: 'data[0].tracking_code', provider: 'data[0].shipment_provider'}
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    allow_secret_in: [query]
+limits:
+  rate: 'stock: 50 calls per second per seller, 50 SKUs per call (official); other APIs: see the reference; error E901 when called too frequently'
+  note: {id: 'Perlu akun developer Lazada Open Platform dan persetujuan pemilik toko. Uji dulu di sandbox'}

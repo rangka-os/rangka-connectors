@@ -1,0 +1,68 @@
+{
+  "order": {
+    "order_id": "4912530821004",
+    "order_number": "4912530821004",
+    "statuses": [
+      "shipping"
+    ],
+    "created_at": "2026-11-25T09:00:00+07:00",
+    "updated_at": "2026-11-26T08:00:00+07:00",
+    "price": "31000.00",
+    "voucher": "2000.00",
+    "voucher_seller": "2000.00",
+    "voucher_platform": "0.00",
+    "shipping_fee": "12000.00",
+    "payment_method": "ShopeePay",
+    "items_count": 2,
+    "warehouse_code": "dropshipping",
+    "gift_option": "0",
+    "customer_first_name": "contoh",
+    "customer_last_name": "",
+    "address_shipping": {
+      "first_name": "contoh",
+      "last_name": "",
+      "phone": "08****0000",
+      "address1": "contoh",
+      "city": "contoh",
+      "country": "Indonesia"
+    },
+    "address_billing": {
+      "first_name": "contoh",
+      "last_name": "",
+      "phone": "08****0000",
+      "address1": "contoh",
+      "city": "contoh",
+      "country": "Indonesia"
+    }
+  },
+  "item": {
+    "lines": [
+      {
+        "order_item_id": "10041",
+        "sku": "TH-ORI",
+        "name": "Tahu goreng original",
+        "item_price": "15000.00",
+        "paid_price": "15000.00",
+        "status": "shipping",
+        "product_id": "30010011",
+        "sku_id": "40010011",
+        "tracking_code": "LXAD000000004",
+        "shipment_provider": "LEX ID",
+        "payment_time": 1795656000000
+      },
+      {
+        "order_item_id": "10042",
+        "sku": "TH-PDS",
+        "name": "Tahu goreng pedas",
+        "item_price": "16000.00",
+        "paid_price": "16000.00",
+        "status": "shipping",
+        "product_id": "30010022",
+        "sku_id": "40010022",
+        "tracking_code": "LXAD000000004",
+        "shipment_provider": "LEX ID",
+        "payment_time": 1795656000000
+      }
+    ]
+  }
+}
