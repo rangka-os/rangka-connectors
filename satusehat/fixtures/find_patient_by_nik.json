@@ -1,0 +1,1 @@
+{"resourceType": "Bundle", "type": "searchset", "total": 1, "entry": [{"resource": {"resourceType": "Patient", "id": "P-contoh-0001", "identifier": [{"system": "https://fhir.kemkes.go.id/id/nik", "value": "0000000000000000"}]}}]}

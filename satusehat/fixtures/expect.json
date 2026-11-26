@@ -1,0 +1,30 @@
+{
+  "find_patient_by_nik.json": {
+    "found": true,
+    "total": 1,
+    "ihs_number": "P-contoh-0001"
+  },
+  "find_practitioner_by_nik.json": {
+    "found": true,
+    "total": 1,
+    "ihs_number": "N-contoh-0001"
+  },
+  "create_encounter.json": {
+    "encounter_id": "E-contoh-0001",
+    "status": "arrived"
+  },
+  "create_observation.json": {
+    "observation_id": "OBS-contoh-0001",
+    "status": "final"
+  },
+  "get_organization.json": {
+    "organization_id": "O-contoh-0001",
+    "name": "Klinik Contoh",
+    "active": true
+  },
+  "get_location.json": {
+    "location_id": "L-contoh-0001",
+    "name": "Poli Umum Contoh",
+    "status": "active"
+  }
+}

@@ -1,0 +1,251 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# SATUSEHAT (Kemenkes, Indonesia): the national health data exchange. A clinic or hospital (a registered fasyankes) sends
+# its visits and results to the Kemenkes FHIR R4 server, and looks up the SATUSEHAT patient number (IHS number) and
+# practitioner number from the national identity number (NIK). This connector covers the core of the outpatient module:
+# get token (experimental.token), Patient and Practitioner by NIK, create Encounter, create Observation (vital signs), Organization and Location
+# by id.
+# Official docs (the old satusehat.kemkes.go.id/platform/docs pages moved here):
+#   documentation   https://dokumentasisatusehat-stg.dto.kemkes.go.id/ (index for tools: /llms.txt)
+#   platform docs   https://satusehat.kemkes.go.id/platform/docs/id/index.html
+#   resources       .../resource-and-terminologi/daftar-resources-and-terminologi/{patient,encounter,observation,organization,location}
+#   outpatient flow .../modul-interoperabilitas/rawat-jalan/{pendaftaran-pasien,pendaftaran-kunjungan-pasien,pengiriman-data-hasil-pemeriksaan-fisik}
+# Hosts: staging api-satusehat-stg.dto.kemkes.go.id and production api-satusehat.kemkes.go.id, chosen in the auth field
+# api_host. Auth server: https://{api_host}/oauth2/v1, FHIR server: https://{api_host}/fhir-r4/v1.
+# Auth: OAuth 2.0 client credentials. POST {auth}/accesstoken?grant_type=client_credentials with the form body client_id and
+# client_secret answers a Bearer access_token with a lifetime in expires_in (about an hour). The 0.5 oauth2 type refreshes
+# with a refresh token, not with this grant, so the automatic fetch is described under experimental.token (README, "Needs
+# from the kernel"); until then the owner pastes a token into access_token (the kernel validator refuses a secret in an action body, so there is no get_token action). Actions send
+# `Authorization: Bearer {auth.access_token}`. The token fetch is not an official page read in full: the URL shape comes from
+# the Kemenkes Postman collection and the KYC technical guide (see README, Sources).
+# TOKEN HANDLING TODAY: auth.type oauth2 has no token_url here, and the kernel's oauth refresh only works with a
+# refresh_token and an https token_url, so it cannot fetch this token. The owner pastes an access token into access_token; it
+# lasts about an hour (assumed, see experimental.token); it must be pasted again each time; when it expires the kernel finds
+# no way to refresh, deletes it and the connector shows needs_auth. Client-credentials support stays a kernel need.
+# No webhooks: SATUSEHAT does not push events, so this connector has no triggers.
+# Health data: every call carries personal data of a patient. The clinic is the data controller; the README states the
+# consent, UU PDP and Kemenkes rules. Nothing here stores or logs a NIK; outputs return the IHS number and ids only (no name,
+# no birth date, no address).
+# Idempotency: a FHIR POST is not idempotent at SATUSEHAT. create_encounter and create_observation carry an idempotency
+# key so the kernel does not send the same record twice; resending after an unknown outcome should first search by the
+# identifier given in the body (Encounter.identifier is the clinic's own visit number).
+# UNVERIFIED (not on the pages read): the exact required elements of POST Encounter beyond identifier, status, class,
+# subject, period and serviceProvider, and the answer of a failed request (an OperationOutcome). The fixtures are synthetic.
+name: satusehat
+label: {id: SATUSEHAT Kemenkes}
+summary:
+  id: Cari nomor SATUSEHAT pasien dan nakes dari NIK, kirim kunjungan (Encounter) dan tanda vital (Observation) ke Kemenkes.
+  en: Look up SATUSEHAT patient and practitioner numbers from the NIK, and send visits (Encounter) and vital signs (Observation) to Kemenkes.
+category: operations
+icon: heart-pulse-line
+version: 0.1.0
+vendor: Kementerian Kesehatan RI
+docs: https://satusehat.kemkes.go.id/platform/docs/id/index.html
+hosts: [api-satusehat-stg.dto.kemkes.go.id, api-satusehat.kemkes.go.id]
+auth:
+  type: oauth2
+  fields:
+    - name: client_id
+      label: {id: Client ID}
+      required: true
+      help: {id: 'Portal developer SATUSEHAT > Akun > Kredensial integrasi. Pisahkan kunci staging dan produksi'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+      required: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Diisi kernel dari grant client_credentials (belum didukung kernel 0.5; lihat README)'}
+    - name: api_host
+      label: {id: Server API}
+      required: true
+      help: {id: 'api-satusehat-stg.dto.kemkes.go.id untuk uji, api-satusehat.kemkes.go.id untuk produksi'}
+    - name: organization_id
+      label: {id: ID organisasi fasyankes (IHS)}
+      required: true
+      help: {id: 'Nomor organisasi klinik/RS di SATUSEHAT (Organization IHS number). Dipakai sebagai serviceProvider dan sistem identifier kunjungan'}
+experimental:
+  # Not read by the kernel. ASSUMED, not documented on the pages read: the response field names access_token and expires_in,
+  # the lifetime of about an hour, and refresh_before_seconds below.
+  token:
+    # https://satusehat.kemkes.go.id/platform/docs/id/index.html (auth); Kemenkes Postman module: {{auth_url}}/accesstoken?grant_type=client_credentials
+    grant: client_credentials
+    method: POST
+    url: https://{auth.api_host}/oauth2/v1/accesstoken
+    query: {grant_type: client_credentials}
+    headers: {Content-Type: application/x-www-form-urlencoded}
+    body: client_id={auth.client_id}&client_secret={auth.client_secret}
+    store: {access_token: access_token, expires_in: expires_in}
+    refresh_before_seconds: 300
+actions:
+  # https://dokumentasisatusehat-stg.dto.kemkes.go.id/resource-and-terminologi/daftar-resources-and-terminologi/patient
+  # (identifier system https://fhir.kemkes.go.id/id/nik; search form system|value as in the SATUSEHAT SDK wiki example)
+  - name: find_patient_by_nik
+    label: {id: Cari pasien dari NIK}
+    request:
+      method: GET
+      url: https://{auth.api_host}/fhir-r4/v1/Patient
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+      query:
+        identifier: 'https://fhir.kemkes.go.id/id/nik|{input.nik}'
+    input:
+      - {name: nik, type: data, required: true, help: {id: 'NIK 16 digit pasien. Hanya setelah pasien setuju (lihat README)'}}
+    output:
+      found: "'entry' in response && size(entry) > 0"
+      total: "'total' in response ? total : null"
+      ihs_number: "'entry' in response && size(entry) > 0 ? entry[0].resource.id : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://dokumentasisatusehat-stg.dto.kemkes.go.id/resource-and-terminologi/daftar-resources-and-terminologi/practitioner
+  # (identifier form from the SATUSEHAT sandbox guide of a regional health office, see README, Sources)
+  - name: find_practitioner_by_nik
+    label: {id: Cari nakes dari NIK}
+    request:
+      method: GET
+      url: https://{auth.api_host}/fhir-r4/v1/Practitioner
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+      query:
+        identifier: 'https://fhir.kemkes.go.id/id/nik|{input.nik}'
+    input:
+      - {name: nik, type: data, required: true, help: {id: 'NIK 16 digit tenaga kesehatan'}}
+    output:
+      found: "'entry' in response && size(entry) > 0"
+      total: "'total' in response ? total : null"
+      ihs_number: "'entry' in response && size(entry) > 0 ? entry[0].resource.id : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://dokumentasisatusehat-stg.dto.kemkes.go.id/resource-and-terminologi/daftar-resources-and-terminologi/encounter
+  # identifier system http://sys-ids.kemkes.go.id/encounter/{organization IHS number}, value = our visit number
+  - name: create_encounter
+    label: {id: Kirim kunjungan pasien (Encounter)}
+    request:
+      method: POST
+      url: https://{auth.api_host}/fhir-r4/v1/Encounter
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Content-Type: application/json
+      body:
+        resourceType: Encounter
+        identifier:
+          - system: 'http://sys-ids.kemkes.go.id/encounter/{auth.organization_id}'
+            value: '{input.visit_number}'
+        status: '{input.status}'
+        class:
+          system: http://terminology.hl7.org/CodeSystem/v3-ActCode
+          code: '{input.class_code}'
+        subject:
+          reference: 'Patient/{input.patient_ihs}'
+        participant:
+          - type:
+              - coding:
+                  - system: http://terminology.hl7.org/CodeSystem/v3-ParticipationType
+                    code: ATND
+            individual:
+              reference: 'Practitioner/{input.practitioner_ihs}'
+        period:
+          start: '{input.start}'
+        location:
+          - location:
+              reference: 'Location/{input.location_id}'
+        statusHistory:
+          - status: '{input.status}'
+            period:
+              start: '{input.start}'
+        serviceProvider:
+          reference: 'Organization/{auth.organization_id}'
+    input:
+      - {name: visit_number, type: data, required: true, help: {id: 'Nomor kunjungan di sistem klinik, jadi Encounter.identifier'}}
+      - {name: patient_ihs, type: data, required: true, help: {id: 'Nomor SATUSEHAT pasien (ihs_number dari find_patient_by_nik)'}}
+      - {name: practitioner_ihs, type: data, required: true, help: {id: 'Nomor SATUSEHAT nakes (dari find_practitioner_by_nik)'}}
+      - {name: location_id, type: data, required: true, help: {id: 'ID Location (poli/ruang) terdaftar di SATUSEHAT'}}
+      - {name: start, type: data, required: true, help: {id: 'Waktu mulai, ISO 8601 dengan zona, mis. 2026-11-26T08:00:00+07:00'}}
+      - {name: status, type: data, default: "'arrived'", help: {id: 'Status awal: arrived. Status lain lewat pembaruan (belum ada di konektor ini)'}}
+      - {name: class_code, type: data, default: "'AMB'", help: {id: 'AMB rawat jalan, EMER IGD, IMP rawat inap (v3-ActCode)'}}
+    output:
+      encounter_id: id
+      status: status
+    retry: {max: 3, backoff: exponential, on: [429, 502, 503]}
+    idempotency: input.visit_number
+  # https://dokumentasisatusehat-stg.dto.kemkes.go.id/modul-interoperabilitas/rawat-jalan/pengiriman-data-hasil-pemeriksaan-fisik
+  # category vital-signs, LOINC code, UCUM unit
+  - name: create_observation
+    label: {id: Kirim tanda vital (Observation)}
+    request:
+      method: POST
+      url: https://{auth.api_host}/fhir-r4/v1/Observation
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Content-Type: application/json
+      body:
+        resourceType: Observation
+        status: final
+        category:
+          - coding:
+              - system: http://terminology.hl7.org/CodeSystem/observation-category
+                code: vital-signs
+                display: Vital Signs
+        code:
+          coding:
+            - system: http://loinc.org
+              code: '{input.loinc_code}'
+              display: '{input.loinc_display}'
+        subject:
+          reference: 'Patient/{input.patient_ihs}'
+        performer:
+          - reference: 'Practitioner/{input.practitioner_ihs}'
+        encounter:
+          reference: 'Encounter/{input.encounter_id}'
+        effectiveDateTime: '{input.effective_at}'
+        valueQuantity:
+          value: '{input.value}'
+          unit: '{input.unit}'
+          system: http://unitsofmeasure.org
+          code: '{input.ucum_code}'
+    input:
+      - {name: encounter_id, type: data, required: true, help: {id: 'encounter_id dari create_encounter'}}
+      - {name: patient_ihs, type: data, required: true}
+      - {name: practitioner_ihs, type: data, required: true}
+      - {name: loinc_code, type: data, required: true, help: {id: 'LOINC: 8867-4 denyut jantung, 8310-5 suhu tubuh (daftar lengkap di halaman pemeriksaan fisik)'}}
+      - {name: loinc_display, type: data, required: true, help: {id: 'Heart rate, Body temperature'}}
+      - {name: value, type: float, required: true}
+      - {name: unit, type: data, required: true, help: {id: 'beats/min, C'}}
+      - {name: ucum_code, type: data, required: true, help: {id: '/min, Cel'}}
+      - {name: effective_at, type: data, required: true, help: {id: 'Waktu pengukuran, ISO 8601 dengan zona'}}
+    output:
+      observation_id: id
+      status: status
+    retry: {max: 3, backoff: exponential, on: [429, 502, 503]}
+    idempotency: input.encounter_id + ':' + input.loinc_code + ':' + input.effective_at
+  # https://dokumentasisatusehat-stg.dto.kemkes.go.id/resource-and-terminologi/daftar-resources-and-terminologi/organization
+  - name: get_organization
+    label: {id: Lihat organisasi}
+    request:
+      method: GET
+      url: https://{auth.api_host}/fhir-r4/v1/Organization/{input.organization_id}
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+    input:
+      - {name: organization_id, type: data, required: true, help: {id: 'ID Organization (IHS) fasyankes atau sub-organisasi'}}
+    output:
+      organization_id: id
+      name: "'name' in response ? name : null"
+      active: "'active' in response ? active : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://dokumentasisatusehat-stg.dto.kemkes.go.id/resource-and-terminologi/daftar-resources-and-terminologi/location
+  - name: get_location
+    label: {id: Lihat lokasi (poli/ruang)}
+    request:
+      method: GET
+      url: https://{auth.api_host}/fhir-r4/v1/Location/{input.location_id}
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+    input:
+      - {name: location_id, type: data, required: true}
+    output:
+      location_id: id
+      name: "'name' in response ? name : null"
+      status: "'status' in response ? status : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  rate: per SATUSEHAT client; Kemenkes sets and may change the quota
+  note: {id: 'Data kesehatan pasien. Klinik adalah pengendali data; lihat README untuk persetujuan, UU PDP dan aturan Kemenkes'}

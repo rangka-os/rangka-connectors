@@ -1,0 +1,1 @@
+{"resourceType": "Encounter", "id": "E-contoh-0001", "status": "arrived", "identifier": [{"system": "http://sys-ids.kemkes.go.id/encounter/O-contoh-0001", "value": "KUNJUNGAN-CONTOH-001"}]}

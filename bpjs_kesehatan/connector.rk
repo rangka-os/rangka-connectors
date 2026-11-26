@@ -1,0 +1,145 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# BPJS Kesehatan (Indonesia) web services for facilities (bridging): VClaim (membership eligibility, referral, SEP) and
+# PCare (primary care). This first spec covers VClaim participant eligibility and referral lookups.
+# Official docs: the Trust Mark catalogue at https://dvlp.bpjs-kesehatan.go.id:8888/trust-mark/ (portal.html) is behind a
+# login for registered facilities and vendors, so it could NOT be read for this spec. Everything below comes from open
+# source bridging libraries that implement it (see README, Sources) and is marked UNVERIFIED against the catalogue:
+# paths, the header names and the signature. Confirm against the catalogue before production.
+# Hosts: apijkn.bpjs-kesehatan.go.id (production) and apijkn-dev.bpjs-kesehatan.go.id (development), chosen in api_host.
+# URL shape: https://{api_host}/{base_path}/<resource> (PCare: /pcare-rest/<resource>).
+# SOURCE CONFLICT on the VClaim base path: the bridging-bpjs library (a small community package, not official) uses
+# `vclaim-rest`; the article medminutes.io names `vclaim-rest-v2.0`. Neither is the catalogue. The spec defaults the setting
+# base_path to `vclaim-rest` (the only source that shows full request code, paths included), and the owner changes it to
+# whatever the Trust Mark catalogue gives their account. The development host apijkn-dev is also unconfirmed (it comes from a
+# search summary, not from the catalogue).
+# Auth: every request carries four headers: X-cons-id (the consumer id), user_key (the key of the service), X-Timestamp
+# (epoch seconds, UTC) and X-Signature = base64(HMAC-SHA256(key = consumer secret, data = cons_id + "&" + timestamp)).
+# The timestamp and signature change on every request, and the 0.5 auth.sign block cannot make them (the signature is
+# base64, the timestamp is epoch seconds, not the UTC text {request.timestamp} gives), so they are described under
+# experimental.sign (README, "Needs from the kernel"). X-cons-id and user_key are plain headers below.
+# Responses: metaData {code, message} is plain JSON, but `response` is an AES-256-CBC encrypted, LZ-String compressed text.
+# Key = cons_id + secret + timestamp; the AES key is SHA-256 of that, the IV its first 16 bytes; after decrypting, the text
+# is LZString decompressFromEncodedURIComponent, giving JSON. The kernel cannot do either, so actions output the code,
+# the message and the raw answer (raw, whose `response` field is the encrypted text); experimental.decrypt says what the kernel must add.
+# PCare additionally takes X-Authorization: Basic base64(username:password:kdAplikasi), which a header template cannot
+# build; PCare actions are therefore left to experimental (README).
+# Personal data: a NIK or card number identifies a patient and a lookup is a disclosure of BPJS membership data. The
+# facility is the data controller; the README states consent and UU PDP. Only the code and message are readable here.
+# Idempotency: all actions are reads (GET).
+name: bpjs_kesehatan
+label: {id: BPJS Kesehatan (VClaim)}
+summary:
+  id: Cek kepesertaan dan rujukan BPJS Kesehatan lewat web service VClaim.
+  en: Check BPJS Kesehatan membership and referrals through the VClaim web service.
+category: operations
+icon: heart-pulse-line
+version: 0.1.0
+vendor: BPJS Kesehatan
+docs: https://dvlp.bpjs-kesehatan.go.id:8888/trust-mark/portal.html
+hosts: [apijkn.bpjs-kesehatan.go.id, apijkn-dev.bpjs-kesehatan.go.id]
+auth:
+  type: hmac
+  fields:
+    - name: cons_id
+      label: {id: Consumer ID}
+      required: true
+      help: {id: 'Diberikan BPJS Kesehatan saat pendaftaran bridging (cons-id)'}
+    - name: secret_key
+      label: {id: Consumer secret}
+      secret: true
+      required: true
+      help: {id: 'Kunci rahasia dari BPJS Kesehatan; dipakai menandatangani setiap permintaan dan membuka jawaban'}
+    - name: user_key
+      label: {id: User key}
+      secret: true
+      required: true
+      help: {id: 'Kunci layanan (user_key) dari BPJS Kesehatan, dikirim sebagai header'}
+    - name: base_path
+      label: {id: Nama layanan VClaim}
+      default: "'vclaim-rest'"
+      help: {id: 'Awalan path VClaim: vclaim-rest (default) atau vclaim-rest-v2.0. Ikuti katalog Trust Mark akun Anda'}
+    - name: api_host
+      label: {id: Server API}
+      required: true
+      help: {id: 'apijkn-dev.bpjs-kesehatan.go.id untuk uji, apijkn.bpjs-kesehatan.go.id untuk produksi'}
+experimental:
+  # Not read by the kernel.
+  sign:
+    # X-Timestamp: epoch seconds UTC, X-Signature: base64 of HMAC-SHA256
+    headers:
+      X-Timestamp: '{request.epoch}'
+      X-Signature: 'base64(hmac_sha256(key={auth.secret_key}, data={auth.cons_id}&{request.epoch}))'
+  decrypt:
+    # applies to the `response` text of every answer that has one
+    key_material: '{auth.cons_id}{auth.secret_key}{request.epoch}'
+    cipher: aes-256-cbc
+    key: sha256(key_material)
+    iv: first 16 bytes of the key
+    then: lz-string decompressFromEncodedURIComponent
+    gives: json
+  pcare:
+    service: pcare-rest
+    extra_header: {X-Authorization: 'Basic base64({auth.username}:{auth.password}:{auth.app_code})'}
+actions:
+  # open-source implementation of Peserta/nokartu (see README, Sources); catalogue not readable
+  - name: vclaim_peserta_by_noka
+    label: {id: Cek peserta dari nomor kartu}
+    request:
+      method: GET
+      url: https://{auth.api_host}/{auth.base_path}/Peserta/nokartu/{input.noka}/tglSEP/{input.service_date}
+      headers:
+        X-cons-id: '{auth.cons_id}'
+        user_key: '{auth.user_key}'
+        Content-Type: application/json; charset=utf-8
+    input:
+      - {name: noka, type: data, required: true, help: {id: 'Nomor kartu BPJS (13 digit). Hanya setelah pasien setuju'}}
+      - {name: service_date, type: data, required: true, help: {id: 'Tanggal pelayanan SEP, yyyy-MM-dd'}}
+    output:
+      code: metaData.code
+      message: metaData.message
+      # the whole answer: the encrypted text is its `response` field (named `response` too, so the field is not addressed alone)
+      has_encrypted: "'response' in response"
+      raw: "'response' in response ? response : null"
+    retry: {max: 3, backoff: exponential, on: [429, 502, 503]}
+  # open-source implementation of Peserta/nik
+  - name: vclaim_peserta_by_nik
+    label: {id: Cek peserta dari NIK}
+    request:
+      method: GET
+      url: https://{auth.api_host}/{auth.base_path}/Peserta/nik/{input.nik}/tglSEP/{input.service_date}
+      headers:
+        X-cons-id: '{auth.cons_id}'
+        user_key: '{auth.user_key}'
+        Content-Type: application/json; charset=utf-8
+    input:
+      - {name: nik, type: data, required: true, help: {id: 'NIK 16 digit. Hanya setelah pasien setuju'}}
+      - {name: service_date, type: data, required: true, help: {id: 'Tanggal pelayanan SEP, yyyy-MM-dd'}}
+    output:
+      code: metaData.code
+      message: metaData.message
+      # the whole answer: the encrypted text is its `response` field (named `response` too, so the field is not addressed alone)
+      has_encrypted: "'response' in response"
+      raw: "'response' in response ? response : null"
+    retry: {max: 3, backoff: exponential, on: [429, 502, 503]}
+  # open-source implementation of Rujukan/{nomor}
+  - name: vclaim_rujukan_by_nomor
+    label: {id: Cek rujukan dari nomor rujukan}
+    request:
+      method: GET
+      url: https://{auth.api_host}/{auth.base_path}/Rujukan/{input.referral_number}
+      headers:
+        X-cons-id: '{auth.cons_id}'
+        user_key: '{auth.user_key}'
+        Content-Type: application/json; charset=utf-8
+    input:
+      - {name: referral_number, type: data, required: true, help: {id: 'Nomor rujukan dari FKTP'}}
+    output:
+      code: metaData.code
+      message: metaData.message
+      # the whole answer: the encrypted text is its `response` field (named `response` too, so the field is not addressed alone)
+      has_encrypted: "'response' in response"
+      raw: "'response' in response ? response : null"
+    retry: {max: 3, backoff: exponential, on: [429, 502, 503]}
+limits:
+  rate: per BPJS Kesehatan consumer id; set by BPJS
+  note: {id: 'Data kepesertaan BPJS adalah data pribadi. Jawaban terenkripsi; konektor belum bisa membukanya (lihat README)'}
