@@ -18,6 +18,8 @@ asynchronous: poll DescribeStatement until FINISHED, then read GetStatementResul
 
 Provisioned vs Serverless: a cluster uses `ClusterIdentifier`; Serverless uses `WorkgroupName`. Both need `Database` and one of
 temporary credentials (`DbUser` for a cluster as database user, derived from the IAM identity otherwise) or `SecretArn` (Secrets Manager).
+IAM permissions: `redshift-data:*` plus the credential permission for the set-up: `redshift-serverless:GetCredentials`
+(Serverless), `redshift:GetClusterCredentials` (`DbUser`) or `redshift:GetClusterCredentialsWithIAM` (IAM identity).
 
 ## Needs from the kernel
 - **AWS Signature Version 4** (service `redshift-data`, per-region): `experimental.sigv4`. Task 18.1.

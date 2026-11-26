@@ -42,7 +42,7 @@ auth:
     - name: access_key_id
       label: {id: AWS access key ID}
       required: true
-      help: {id: 'IAM user atau role dengan izin redshift-data:* dan redshift-serverless:GetCredentials atau redshift:GetClusterCredentials / redshift:GetClusterCredentialsWithIAM'}
+      help: {id: 'IAM dengan izin redshift-data:* dan izin kredensial (lihat README)'}
     - name: secret_access_key
       label: {id: AWS secret access key}
       secret: true
