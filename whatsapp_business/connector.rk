@@ -6,7 +6,10 @@ summary:
   en: Receive customer messages and send template messages through WhatsApp Business.
 category: messaging
 icon: whatsapp-line
-version: 1.0.1
+version: 1.1.0
+# Changelog 1.1.0: message_received emits more fields (type, reply_type, flow_response_json, order_ref, catalog_id,
+# order_text, product_items) and send_flow, send_product, send_product_list are new. Adding emits changes the event
+# hash the kernel dedupes on, so a Meta retry that straddles the upgrade may run a flow once more.
 vendor: Meta WhatsApp Cloud API
 docs: https://developers.facebook.com/docs/whatsapp/cloud-api
 # The only host a request with the owner's access token may go to (rangka-os contract 0017 §5).
@@ -42,6 +45,18 @@ triggers:
       message_id: item.id
       from: item.from
       text: item.text.body
+      type: item.type
+      # Flow answers (interactive.nfm_reply) and catalogue orders (type order) come in this same webhook, so they are
+      # emitted here, null when the message is another kind. Flows filter on `type` and `reply_type`. The real identity
+      # of a flow answer is flow_token inside the response_json text (nfm_reply.name is always "flow").
+      # Docs: https://developers.facebook.com/docs/whatsapp/flows/gettingstarted/receiveflowresponse
+      # Docs: https://developers.facebook.com/docs/whatsapp/cloud-api/webhooks/components#order-messages
+      reply_type: item.interactive.type
+      flow_response_json: item.interactive.nfm_reply.response_json
+      order_ref: item.id
+      catalog_id: item.order.catalog_id
+      order_text: item.order.text
+      product_items: item.order.product_items
       profile_name: value.contacts[0].profile.name
       at: item.timestamp
   # Delivery receipts of messages we sent (sent, delivered, read, failed), so a reminder can be logged as delivered.
@@ -79,11 +94,124 @@ actions:
       - {name: to, type: phone, required: true}
       - {name: template, type: data, required: true}
       - {name: components, type: json}
+      - {name: idempotency_key, type: data}
     retry:
       max: 5
       backoff: exponential
       on: [429, 500, 502, 503]
     idempotency: input.idempotency_key
+  # Docs: https://developers.facebook.com/docs/whatsapp/flows/gettingstarted/sendingaflow
+  - name: send_flow
+    label: {id: Kirim WhatsApp Flow}
+    request:
+      method: POST
+      url: https://graph.facebook.com/{api_version}/{auth.phone_number_id}/messages
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        messaging_product: whatsapp
+        to: '{input.to}'
+        type: interactive
+        interactive:
+          type: flow
+          body: {text: '{input.body}'}
+          action:
+            name: flow
+            parameters:
+              flow_message_version: '3'
+              flow_id: '{input.flow_id}'
+              flow_token: '{input.flow_token}'
+              flow_cta: '{input.cta}'
+              flow_action: navigate
+              flow_action_payload:
+                screen: '{input.screen}'
+                data: '{input.data}'
+    input:
+      - {name: to, type: phone, required: true}
+      - {name: flow_id, type: data, required: true}
+      - {name: flow_token, type: data, required: true}
+      - {name: cta, type: data, required: true}
+      - {name: body, type: data, required: true}
+      - {name: screen, type: data, required: true}
+      - {name: data, type: json, required: true, help: {id: 'Data awal layar flow, objek JSON; isi {} bila layar tidak butuh data'}}
+      - {name: idempotency_key, type: data}
+    output:
+      message_id: messages[0].id
+      wa_id: contacts[0].wa_id
+    retry:
+      max: 5
+      backoff: exponential
+      on: [429, 500, 502, 503]
+    idempotency: input.idempotency_key
+  # Docs: https://developers.facebook.com/docs/whatsapp/cloud-api/messages/single-product-messages
+  - name: send_product
+    label: {id: Kirim satu produk katalog}
+    request:
+      method: POST
+      url: https://graph.facebook.com/{api_version}/{auth.phone_number_id}/messages
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        messaging_product: whatsapp
+        to: '{input.to}'
+        type: interactive
+        interactive:
+          type: product
+          body: {text: '{input.body}'}
+          action:
+            catalog_id: '{input.catalog_id}'
+            product_retailer_id: '{input.product_retailer_id}'
+    input:
+      - {name: to, type: phone, required: true}
+      - {name: catalog_id, type: data, required: true}
+      - {name: product_retailer_id, type: data, required: true}
+      - {name: body, type: data, required: true}
+      - {name: idempotency_key, type: data}
+    output:
+      message_id: messages[0].id
+      wa_id: contacts[0].wa_id
+    retry:
+      max: 5
+      backoff: exponential
+      on: [429, 500, 502, 503]
+    idempotency: input.idempotency_key
+  # Docs: https://developers.facebook.com/docs/whatsapp/cloud-api/messages/multi-product-messages
+  - name: send_product_list
+    label: {id: Kirim beberapa produk katalog}
+    request:
+      method: POST
+      url: https://graph.facebook.com/{api_version}/{auth.phone_number_id}/messages
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        messaging_product: whatsapp
+        to: '{input.to}'
+        type: interactive
+        interactive:
+          type: product_list
+          header: {type: text, text: '{input.header}'}
+          body: {text: '{input.body}'}
+          action:
+            catalog_id: '{input.catalog_id}'
+            sections: '{input.sections}'
+    input:
+      - {name: to, type: phone, required: true}
+      - {name: catalog_id, type: data, required: true}
+      - {name: header, type: data, required: true}
+      - {name: body, type: data, required: true}
+      - {name: sections, type: json, required: true, help: {id: 'Daftar {title, product_items: [{product_retailer_id}]}, maksimal 10 bagian dan 30 produk'}}
+      - {name: idempotency_key, type: data}
+    output:
+      message_id: messages[0].id
+      wa_id: contacts[0].wa_id
+    retry:
+      max: 5
+      backoff: exponential
+      on: [429, 500, 502, 503]
+    idempotency: input.idempotency_key
+# Needs from the kernel (not read today): HandleHook runs only the trigger in the URL, and Meta has one callback URL, so
+# a per-type split cannot fire. These would be separate triggers once a `when:` filter or fan-out exists.
+experimental:
+  triggers_split:
+    - {name: flow_response_received, when: "item.type == 'interactive' && item.interactive.type == 'nfm_reply'", emit: {flow_response_ref: item.id, flow_response_json: item.interactive.nfm_reply.response_json}}
+    - {name: order_received, when: "item.type == 'order'", emit: {order_ref: item.id, catalog_id: item.order.catalog_id, product_items: item.order.product_items}}
 settings:
   - {name: api_version, type: data, default: "'v21.0'"}
 limits:

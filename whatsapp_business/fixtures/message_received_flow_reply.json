@@ -1,0 +1,2 @@
+{"item":{"id":"wamid.contoh-003","from":"6281200000001","timestamp":"1790000200","type":"interactive","interactive":{"type":"nfm_reply","nfm_reply":{"name":"flow","body":"Sent","response_json":"{\"flow_token\":\"tok-contoh-1\",\"jumlah\":\"2\"}"}}},
+ "value":{"contacts":[{"profile":{"name":"Contoh Pelanggan"},"wa_id":"6281200000001"}]}}

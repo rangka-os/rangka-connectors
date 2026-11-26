@@ -1,0 +1,2 @@
+{"item":{"id":"wamid.contoh-004","from":"6281200000001","timestamp":"1790000300","type":"order","order":{"catalog_id":"cat-contoh-1","text":"Tolong kirim hari ini","product_items":[{"product_retailer_id":"SKU-CONTOH-1","quantity":2,"item_price":25000,"currency":"IDR"},{"product_retailer_id":"SKU-CONTOH-2","quantity":1,"item_price":40000,"currency":"IDR"}]}},
+ "value":{"contacts":[{"profile":{"name":"Contoh Pelanggan"},"wa_id":"6281200000001"}]}}

@@ -1,0 +1,51 @@
+{
+ "message_received.json": {
+  "message_id": "wamid.contoh-001",
+  "from": "6281200000001",
+  "text": "Halo, mau tanya stok",
+  "type": "text",
+  "profile_name": "Contoh Pelanggan",
+  "at": "1790000000",
+  "reply_type": null,
+  "flow_response_json": null,
+  "order_ref": "wamid.contoh-001",
+  "catalog_id": null,
+  "order_text": null,
+  "product_items": null
+ },
+ "message_status.json": {
+  "message_id": "wamid.contoh-002",
+  "status": "failed",
+  "to": "6281200000001",
+  "error": "Re-engagement message"
+ },
+ "send_flow.json": {
+  "message_id": "wamid.contoh-out-send_flow",
+  "wa_id": "6281200000001"
+ },
+ "send_product.json": {
+  "message_id": "wamid.contoh-out-send_product"
+ },
+ "send_product_list.json": {
+  "message_id": "wamid.contoh-out-send_product_list"
+ },
+ "message_received_flow_reply.json": {
+  "type": "interactive",
+  "reply_type": "nfm_reply",
+  "flow_response_json": "{\"flow_token\":\"tok-contoh-1\",\"jumlah\":\"2\"}",
+  "order_ref": "wamid.contoh-003",
+  "catalog_id": null,
+  "text": null,
+  "order_text": null,
+  "product_items": null
+ },
+ "message_received_order.json": {
+  "type": "order",
+  "order_ref": "wamid.contoh-004",
+  "catalog_id": "cat-contoh-1",
+  "order_text": "Tolong kirim hari ini",
+  "reply_type": null,
+  "flow_response_json": null,
+  "text": null
+ }
+}
