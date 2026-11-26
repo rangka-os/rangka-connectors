@@ -1,0 +1,132 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# SAP S/4HANA Cloud (Public Edition), head-office books that an outlet/POS layer feeds. WHAT RUNS TODAY is two reads over
+# OData V2: business partners (API_BUSINESS_PARTNER) and journal entry line items (API_JOURNALENTRYITEMBASIC_SRV). Everything
+# that writes is under experimental (see below). Even the reads are BLOCKED until the kernel accepts a per-tenant host.
+#
+# Docs (SAP's own Business Accelerator Hub pages are a JavaScript app that WebFetch could not read, 27 Nov 2026; the facts
+# below come from SAP Knowledge Base Articles and SAP Community blogs found by search, each named, and are to confirm on
+# api.sap.com for your release):
+#   hub                 https://api.sap.com/products/SAPS4HANACloud/apis/all
+#   business partner    OData V2 service API_BUSINESS_PARTNER, entity A_BusinessPartner, read/create/update/delete,
+#                       communication scenario SAP_COM_0008 (https://blogs.sap.com/2020/09/11/how-access-business-partner-odata-service-in-sap-s-4hana-cloud/)
+#   journal entry items A_JOURNALENTRYITEMBASIC is the API for extracting journal entry items (per SAP KBA
+#                       https://userapps.support.sap.com/sap/support/knowledge/en/3370098 and 2821106 search hits: the Accounting
+#                       Document read API does not return journal entries)
+#   journal entry post  SOAP only as far as public sources show (not OData): communication scenario SAP_COM_0002 "Finance - Posting Integration" with "Journal Entry -
+#                       Post" (synchronous, JOURNAL_ENTRY_CREATE_REQUEST_C), "Journal Entry by Ledger - Post (Asynchronous)" (named in KBAs, not read) and "Journal Entry - Post, Asynchronous"
+#                       (JOURNAL_ENTRY_BULK_CREATION_RE, message JournalEntryBulkCreationRequest_In) (SAP KBA
+#                       https://userapps.support.sap.com/sap/support/knowledge/en/3482199; SAP blog
+#                       https://blogs.sap.com/2019/09/06/guidelines-for-api-journal-entry-post/ "SOAP APIs which enable remote
+#                       systems to post journal entries"). SAP recommends at most 100 documents of 2-3 lines per synchronous call.
+#                       I found NO source for an OData journal posting API. A_JournalEntryItemBasic is read.
+#   csrf                https://blogs.sap.com/2019/11/08/s-4hana-cloud-x-csrf-token-and-e-tag-validation/ (fetch the token with a GET or
+#                       HEAD, send it back on the POST with the SAME session cookies); one SAP KBA (3475617, C4C-tagged) says a
+#                       communication-arrangement user gets no token and needs none: confirm on your tenant.
+#
+# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-TENANT HOST: each tenant has its own host (<tenant>-api.s4hana.cloud.sap, entered as
+# the auth field api_host). The kernel matches a request host exactly against hosts: and refuses to send a secret to a host it
+# cannot match (render.go allowedHosts), so hosts: is left out and the credentials are refused until an auth-derived host is
+# accepted (experimental.hosts_needed). Same situation as woocommerce and dynamics_365.
+#
+# Auth: Basic with the communication user of a communication arrangement. auth.type basic would send the first secret as user
+# with an EMPTY password (render.go), so this connector uses token and a header Authorization: Basic {auth.basic_credentials},
+# where the owner pastes base64("user:password"). SAP says OAuth 2.0 for inbound calls is API-specific (the hub lists the
+# methods per API); client credentials is not run by the kernel (experimental.auth).
+#
+# Money: amounts in journal items are decimals in the company-code currency, emitted *_raw, never converted. Rangka books
+# whole rupiah; the head office decides the currency.
+#
+# Reading is not posting: a journal item is evidence a document is posted in the ledger, so a flow may rely on it for "posted".
+name: sap_s4hana
+label: {id: SAP S/4HANA Cloud}
+summary:
+  id: Baca mitra bisnis dan baris jurnal di SAP S/4HANA Cloud kantor pusat. Posting jurnal memakai SOAP dan belum didukung.
+  en: Read business partners and journal entry items in head-office SAP S/4HANA Cloud. Journal posting is SOAP and not supported yet.
+category: finance
+icon: building-4-line
+version: 0.1.0
+vendor: SAP
+docs: https://api.sap.com/products/SAPS4HANACloud/apis/all
+auth:
+  type: token
+  fields:
+    - name: api_host
+      label: {id: Host API tenant}
+      required: true
+      help: {id: 'Contoh contoh-api.s4hana.cloud.sap, dari Communication Arrangement (Service URL), tanpa https://'}
+    - name: basic_credentials
+      label: {id: Kredensial Basic (base64 user:password)}
+      secret: true
+      required: true
+      help: {id: 'base64 dari pengguna:kata sandi. Jangan ketik sandi di baris perintah, lihat README'}
+actions:
+  # OData V2 collection: https://<host>/sap/opu/odata/sap/API_BUSINESS_PARTNER/A_BusinessPartner. Answer {"d":{"results":[...],"__next":"<url>"}};
+  # __next appears only when the server paged. Filters are OData V2 text, e.g. BusinessPartnerCategory eq '2'.
+  - name: list_business_partners
+    label: {id: Daftar mitra bisnis}
+    request:
+      method: GET
+      url: https://{auth.api_host}/sap/opu/odata/sap/API_BUSINESS_PARTNER/A_BusinessPartner
+      headers:
+        Authorization: 'Basic {auth.basic_credentials}'
+        Accept: application/json
+      query:
+        $filter: '{input.filter}'
+        $top: '{input.top}'
+        $skip: '{input.skip}'
+        # UNVERIFIED, confirm in $metadata: BusinessPartnerIsBlocked, CreationDate, LastChangeDate
+        $select: 'BusinessPartner,BusinessPartnerFullName,BusinessPartnerCategory,Customer,Supplier,BusinessPartnerIsBlocked,CreationDate,LastChangeDate'
+    input:
+      - {name: filter, type: text, help: {id: "Ekspresi $filter OData V2, misalnya BusinessPartnerCategory eq '2'"}}
+      - {name: top, type: number}
+      - {name: skip, type: number}
+    output:
+      items: d.results
+      next_link: "'__next' in d ? d['__next'] : null"
+    retry: {max: 3, backoff: exponential, on: [408, 429, 500, 502, 503, 504]}
+  # https://<host>/sap/opu/odata/sap/API_JOURNALENTRYITEMBASIC_SRV/A_JournalEntryItemBasic. Key (UNVERIFIED, confirm in $metadata; may include SourceLedger): CompanyCode, FiscalYear,
+  # AccountingDocument, LedgerGLLineItem, Ledger. Amounts are decimals returned as strings in OData V2 JSON.
+  - name: list_journal_entry_items
+    label: {id: Daftar baris jurnal}
+    request:
+      method: GET
+      url: https://{auth.api_host}/sap/opu/odata/sap/API_JOURNALENTRYITEMBASIC_SRV/A_JournalEntryItemBasic
+      headers:
+        Authorization: 'Basic {auth.basic_credentials}'
+        Accept: application/json
+      query:
+        $filter: '{input.filter}'
+        $top: '{input.top}'
+        $skip: '{input.skip}'
+        # UNVERIFIED, confirm in $metadata: DebitCreditCode, DocumentItemText, ReferenceDocument
+        $select: 'CompanyCode,FiscalYear,AccountingDocument,LedgerGLLineItem,Ledger,GLAccount,PostingDate,DocumentDate,DebitCreditCode,CompanyCodeCurrency,AmountInCompanyCodeCurrency,DocumentItemText,ReferenceDocument'
+    input:
+      - {name: filter, type: text, help: {id: "Misalnya CompanyCode eq '1010' and FiscalYear eq '2026' and Ledger eq '0L'"}}
+      - {name: top, type: number}
+      - {name: skip, type: number}
+    output:
+      items: d.results
+      next_link: "'__next' in d ? d['__next'] : null"
+    retry: {max: 3, backoff: exponential, on: [408, 429, 500, 502, 503, 504]}
+limits:
+  note: {id: 'SAP menyarankan paling banyak 100 dokumen (rata-rata 2-3 baris) per panggilan Journal Entry - Post sinkron (SOAP, belum didukung)'}
+experimental:
+  hosts_needed: 'an auth-derived host in hosts: (the api_host auth field), because every tenant has its own <tenant>-api.s4hana.cloud.sap host'
+  auth:
+    client_credentials: 'OAuth 2.0 per communication arrangement (token service URL and client from its OAuth 2.0 Details); the kernel does not run client credentials and token_url cannot be per tenant'
+    basic_password: 'auth.type basic sends an empty password; Authorization: Basic <base64> is built by the owner instead'
+  csrf:
+    needed_for: 'every POST, PATCH, PUT and DELETE on OData V2 services (create or change a business partner), unless the tenant sends none to communication users'
+    flow: 'GET or HEAD any service URL with X-CSRF-Token: Fetch, read the X-CSRF-Token response header, send it on the write with the same session cookies; a changed document also needs If-Match with the ETag'
+    needs: 'a fetch-then-send step with cookie carry-over in one call; the kernel makes one request per action'
+  actions:
+    create_business_partner:
+      request: 'POST https://<api_host>/sap/opu/odata/sap/API_BUSINESS_PARTNER/A_BusinessPartner, body {BusinessPartnerCategory, FirstName, LastName, ...} with the customer role added through to_Customer'
+      blocked_by: csrf
+    post_journal_entry:
+      protocol: 'SOAP 1.1 over HTTPS, scenario SAP_COM_0002, WSDL downloaded from the communication arrangement (Inbound Services)'
+      payload: 'XML envelope JournalEntryCreateRequest with MessageHeader and JournalEntry {OriginalReferenceDocumentType, BusinessTransactionType, CompanyCode, DocumentDate, PostingDate, CreatedByUser, Item[] {GLAccount, AmountInTransactionCurrency, DebitCreditCode}}; debtor and creditor lines use their own nodes (SAP KBA 3486067)'
+      blocked_by: 'SOAP/XML request and response bodies (the kernel JSON-marshals every body, render.go:302)'
+    post_journal_entry_async:
+      protocol: 'SOAP, JournalEntryBulkCreationRequest_In; the answer is not in the response; where it is read is UNVERIFIED (search suggests the AIF monitor, interface JRNLENTRIN)'
+      blocked_by: 'SOAP/XML bodies; no read-back API found'

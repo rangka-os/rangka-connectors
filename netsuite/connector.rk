@@ -1,0 +1,180 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Oracle NetSuite (REST Web Services, SuiteTalk REST): head-office books that an outlet/POS layer feeds. Rangka upserts
+# customers, journal entries (daily sales summaries) and invoices by external id, and reads anything with SuiteQL.
+# STATUS: BLOCKED, TWO WAYS. (1) Host: every account has its own host, https://<accountID>.suitetalk.api.netsuite.com, entered
+# as the auth field account_host; the kernel refuses a secret to a host it cannot match against hosts:, so hosts: is left out
+# (experimental.hosts_needed). (2) Auth: see below; no unattended NetSuite credential can be produced by the kernel today.
+#
+# Docs (docs.oracle.com, read 27 Nov 2026):
+#   base URL + token  https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_0602033701.html (record URL
+#                     https://<accountID>.suitetalk.api.netsuite.com/services/rest/record/v1/<type>; token URL
+#                     https://<accountID>.app.netsuite.com/services/rest/auth/oauth2/v1/token for the authorization-code grant)
+#   auth overview     https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_157780312610.html and
+#                     .../chapter_1540809676.html (OAuth 2.0 and token-based authentication are the two supported
+#                     mechanisms; REST does not accept user credentials; Oracle prefers OAuth 2.0)
+#   client creds M2M  https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_162755359851.html (POST
+#                     https://<accountID>.suitetalk.api.netsuite.com/services/rest/auth/oauth2/v1/token, form body
+#                     grant_type=client_credentials, client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer,
+#                     client_assertion=<JWT signed with the private key of the certificate mapped in NetSuite>; answer
+#                     {access_token, expires_in 3600, token_type}); setup page section_162686838198.html
+#   create a record   https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_1545141395.html (POST, 204 and a Location
+#                     header holding the new internal id; no bulk create, no subrecord update)
+#   journal entry     https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_0223040947.html (POST .../record/v1/journalentry,
+#                     body {subsidiary:{id}, line:{items:[{account:{id}, debit|credit}]}}, debits must equal credits) and
+#                     https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_159886587653.html (tax fields are not supported in REST)
+#   suiteql           https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_157909186990.html (POST .../services/rest/query/v1/suiteql,
+#                     header Prefer: transient, body {"q": "<query>"}, limit and offset in the query string)
+#   external id upsert  "Using External IDs" and "Using the Upsert Operation" in the same help: PUT .../record/v1/<type>/eid:<externalId> creates
+#                     or updates, so a retry cannot create a second record. I could not read those two pages: the form is from Oracle's
+#                     creating-a-record page and a search summary, to confirm in your account's REST API Browser.
+#
+# Auth, why it is not usable today. The three routes Oracle documents:
+#   Token-Based Authentication: OAuth 1.0a with an HMAC-SHA256 signature over method, URL and a nonce per request. Not
+#                     expressible (auth.sign covers fixed lines and no nonce or percent-encoded parameter sort).
+#   OAuth 2.0 client credentials (M2M): a JWT assertion signed with PS256 or ES256 (RSA/EC private key). The kernel has no
+#                     asymmetric signing and no client-credentials grant.
+#   OAuth 2.0 authorization code: the owner consents once and pastes the refresh token. This is the only route the kernel's
+#                     oauth2 could run, but it refreshes at a fixed auth.token_url and the NetSuite token URL contains the account id
+#                     (per-account). So token_url is left out and the access token (valid 1 hour) cannot be renewed.
+# Every action below sends Authorization: Bearer {auth.access_token} and will work the day those gaps close.
+#
+# Money: NetSuite amounts are decimals in the transaction currency; nothing here converts them.
+# Idempotency: PUT with eid:<external id> makes every write idempotent. The outlet's own reference (outlet + date) is the
+# external id; the answer to a PUT upsert is UNVERIFIED (204 with no body is documented for POST create only; confirm for PUT), so Rangka reads the record back with suiteql_query (externalid column).
+name: netsuite
+label: {id: NetSuite}
+summary:
+  id: Kirim jurnal harian, faktur dan pelanggan outlet ke NetSuite kantor pusat dan baca data lewat SuiteQL. Terblokir host dan autentikasi.
+  en: Send outlet daily journals, invoices and customers to head-office NetSuite and read with SuiteQL. Blocked on host and auth.
+category: finance
+icon: building-4-line
+version: 0.1.0
+vendor: Oracle
+docs: https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/chapter_1540809676.html
+auth:
+  type: oauth2
+  fields:
+    - name: account_host
+      label: {id: Host akun NetSuite}
+      required: true
+      help: {id: 'Contoh 1234567.suitetalk.api.netsuite.com (ID akun Anda). Akun sandbox punya ID berbeda'}
+    - name: client_id
+      label: {id: Client ID (integration record)}
+      required: true
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Berlaku 1 jam; belum bisa diperbarui otomatis'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+actions:
+  # SuiteQL over REST. Answer {"links":[],"count":N,"hasMore":bool,"items":[{...}],"offset":N,"totalResults":N}.
+  # The query text is the owner's: quote string values and never paste unchecked text into it.
+  - name: suiteql_query
+    label: {id: Query SuiteQL}
+    request:
+      method: POST
+      url: https://{auth.account_host}/services/rest/query/v1/suiteql
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Accept: application/json
+        Prefer: transient
+      query:
+        limit: '{input.limit}'
+        offset: '{input.offset}'
+      body:
+        q: '{input.query}'
+    input:
+      - {name: query, type: text, required: true, help: {id: "Contoh SELECT id, tranid FROM transaction WHERE externalid = 'OUTLET1-20261127'"}}
+      - {name: limit, type: number, help: {id: 'Baris per halaman'}}
+      - {name: offset, type: number}
+    output:
+      items: items
+      count: count
+      has_more: hasMore
+      total: totalResults
+      offset: offset
+    retry: {max: 3, backoff: exponential, on: [408, 429, 500, 502, 503, 504]}
+  # PUT .../record/v1/customer/eid:<externalId>. Fields per the customer record in the REST API Browser; subsidiary is
+  # mandatory in a OneWorld account.
+  - name: upsert_customer
+    label: {id: Buat atau ubah pelanggan}
+    request:
+      method: PUT
+      url: https://{auth.account_host}/services/rest/record/v1/customer/eid:{input.external_id}
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Content-Type: application/json
+      body:
+        companyName: '{input.company_name}'
+        email: '{input.email}'
+        phone: '{input.phone}'
+        subsidiary: '{input.subsidiary}'
+    input:
+      - {name: external_id, type: text, required: true, help: {id: 'Kunci idempoten, mis. nomor pelanggan Rangka'}}
+      - {name: company_name, type: text, required: true}
+      - {name: email, type: text}
+      - {name: phone, type: text}
+      - {name: subsidiary, type: json, help: {id: 'Bentuk {"id": "1"}'}}
+    retry: {max: 3, backoff: exponential, on: [408, 429, 500, 502, 503, 504]}
+    idempotency: input.external_id
+  # PUT .../record/v1/journalentry/eid:<externalId>: the daily sales summary of an outlet. lines is the doc's line.items:
+  # [{"account": {"id": "10"}, "debit": 300}, {"account": {"id": "14"}, "credit": 300}], balanced. The account internal ids come
+  # from suiteql_query (SELECT id, acctnumber FROM account). A success answer only says NetSuite accepted it (status for PUT unverified).
+  - name: upsert_journal_entry
+    label: {id: Buat atau ubah jurnal}
+    request:
+      method: PUT
+      url: https://{auth.account_host}/services/rest/record/v1/journalentry/eid:{input.external_id}
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Content-Type: application/json
+      body:
+        subsidiary: '{input.subsidiary}'
+        tranDate: '{input.tran_date}'
+        memo: '{input.memo}'
+        line: {items: '{input.lines}'}
+    input:
+      - {name: external_id, type: text, required: true, help: {id: 'Kunci idempoten, mis. OUTLET1-20261127'}}
+      - {name: subsidiary, type: json, required: true, help: {id: 'Bentuk {"id": "1"}'}}
+      - {name: tran_date, type: text, help: {id: 'yyyy-mm-dd'}}
+      - {name: memo, type: text}
+      - {name: lines, type: json, required: true, help: {id: 'Daftar baris seimbang: [{"account": {"id": "10"}, "debit": 300}, {"account": {"id": "14"}, "credit": 300}]'}}
+    retry: {max: 3, backoff: exponential, on: [408, 429, 500, 502, 503, 504]}
+    idempotency: input.external_id
+  # PUT .../record/v1/invoice/eid:<externalId>. Field names (entity, tranDate, item.items[].item, quantity, rate) follow
+  # the invoice record in the REST API Browser and are to confirm in your account.
+  - name: upsert_invoice
+    label: {id: Buat atau ubah faktur penjualan}
+    request:
+      method: PUT
+      url: https://{auth.account_host}/services/rest/record/v1/invoice/eid:{input.external_id}
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Content-Type: application/json
+      body:
+        entity: '{input.customer}'
+        subsidiary: '{input.subsidiary}'
+        tranDate: '{input.tran_date}'
+        memo: '{input.memo}'
+        item: {items: '{input.lines}'}
+    input:
+      - {name: external_id, type: text, required: true, help: {id: 'Kunci idempoten'}}
+      - {name: customer, type: json, required: true, help: {id: 'Bentuk {"id": "123"} (internal id pelanggan)'}}
+      - {name: subsidiary, type: json}
+      - {name: tran_date, type: text, help: {id: 'yyyy-mm-dd'}}
+      - {name: memo, type: text}
+      - {name: lines, type: json, required: true, help: {id: 'Daftar [{"item": {"id": "45"}, "quantity": 2, "rate": 25000}]'}}
+    retry: {max: 3, backoff: exponential, on: [408, 429, 500, 502, 503, 504]}
+    idempotency: input.external_id
+experimental:
+  hosts_needed: 'an auth-derived host in hosts: (the account_host auth field), because every account has its own <accountID>.suitetalk.api.netsuite.com host'
+  auth:
+    token_based_auth: 'OAuth 1.0a, HMAC-SHA256 signature over method + URL + sorted parameters + nonce + timestamp; not expressible with auth.sign'
+    client_credentials: 'POST <host>/services/rest/auth/oauth2/v1/token as a form (grant_type, client_assertion_type, client_assertion) with a PS256 or ES256 JWT signed by the mapped certificate key; needs asymmetric signing, form bodies and a per-account token URL'
+    authorization_code: 'refresh at <host>/services/rest/auth/oauth2/v1/token needs a per-account token_url; Oracle documents Basic client authentication there, which oauth.go may not send'
+  token_url_needed: 'per-account auth.token_url, or a templated one'

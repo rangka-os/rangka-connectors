@@ -1,0 +1,3 @@
+{"d": {"results": [
+  {"CompanyCode": "1010", "FiscalYear": "2026", "AccountingDocument": "0100000001", "LedgerGLLineItem": "000001", "Ledger": "0L", "GLAccount": "0011000000", "PostingDate": "/Date(1764201600000)/", "DocumentDate": "/Date(1764201600000)/", "DebitCreditCode": "S", "CompanyCodeCurrency": "IDR", "AmountInCompanyCodeCurrency": "1500000.00", "DocumentItemText": "Penjualan outlet contoh", "ReferenceDocument": "OUTLET1-20261127"}
+]}}

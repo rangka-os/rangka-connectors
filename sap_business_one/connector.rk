@@ -1,0 +1,64 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# SAP Business One, Service Layer (OData over HTTPS): head-office books an outlet/POS layer feeds. Rangka would post daily
+# sales summary journals and AR invoices, create business partners, and read items, business partners and the chart of
+# accounts. EXPERIMENTAL, NOTHING RUNS TODAY: this file declares no `actions:` on purpose, every call is under experimental.
+#
+# Docs: "Working with SAP Business One Service Layer", User Guide, version 1.29 of 2026-07-27, read in full from
+# https://help.sap.com/doc/fc2f5477516c404c8bf9ad1315a17238/10.0/en-US/Working_with_SAP_Business_One_Service_Layer.pdf
+#   3.1 Login and Logout: POST https://<server>:<port>/b1s/v1/Login {"CompanyDB","UserName","Password"} answers 200 with
+#       Set-Cookie B1SESSION=<id> and ROUTEID=.node1 and a body {SessionId, Version, SessionTimeout: 30 (minutes, configurable)}.
+#       "To make subsequent requests after login, the cookie item B1SESSION is mandatory and shall be set in each request
+#       header. ROUTEID is optional" (3.1.1). A request without a valid cookie gets 401, code 301 "Invalid session or
+#       session already timeout." Logout: POST /Logout with the cookie, 204.
+#   Prefer: return-no-content (create without a body), Prefer: odata.maxpagesize=<n>, paging by odata.nextLink (V3 style
+#   under /b1s/v1; @odata.nextLink under /b1s/v2).
+#   7 Webhooks (as of 10.0 FP 2602): EventSubscriptions, notifications as a top-level JSON ARRAY of events.
+# The Service Layer API Reference (entity and field lists such as JournalEntries, Invoices) is a separate help.sap.com
+# document that I could not open; the entity names used below are the Service Layer's business object names (the guide itself
+# shows BusinessPartners, Items, Orders, ChartOfAccounts, EventSubscriptions) and the field names are to confirm in it.
+#
+# WHY IT CANNOT RUN: (1) The session is a cookie obtained from a login call. The kernel cannot carry a Set-Cookie value from
+# one call into the next (no cookie jar, no login-then-call step), and `token` auth applies nothing by itself. (2) The host is
+# the customer's own server (https://<server>:50000 on premise, or a partner's cloud), so a per-account host is needed as
+# well (the kernel refuses secrets to hosts it cannot match against hosts:). (3) The login password goes in the JSON body of
+# /Login and the kernel refuses a secret in a request body. (4) Service Layer is often reachable only inside the customer's
+# network or VPN; a self-signed certificate is common (rangka's own TLS check would refuse it).
+#
+# WHAT WOULD RUN the day those gaps close: login once, keep B1SESSION, call (all under /b1s/v1):
+#   GET  /BusinessPartners?$filter=CardType eq 'cCustomer'   POST /BusinessPartners   PATCH /BusinessPartners('C1')
+#   GET  /Items   GET /ChartOfAccounts   POST /JournalEntries   POST /Invoices (DocumentLines)
+# re-login on a 401 code 301, and POST /Logout when idle (a session holds a Service Layer license seat).
+name: sap_business_one
+label: {id: SAP Business One}
+summary:
+  id: Kirim jurnal harian dan faktur outlet ke SAP Business One (Service Layer), tarik barang dan mitra bisnis. Eksperimental, belum bisa jalan.
+  en: Send outlet daily journals and invoices to SAP Business One (Service Layer), pull items and business partners. Experimental, cannot run yet.
+category: finance
+icon: building-4-line
+version: 0.1.0
+vendor: SAP
+docs: https://help.sap.com/doc/fc2f5477516c404c8bf9ad1315a17238/10.0/en-US/Working_with_SAP_Business_One_Service_Layer.pdf
+auth:
+  type: none
+experimental:
+  hosts_needed: 'an auth-derived host in hosts: (https://<server>:<port>/b1s/v1, the customer own server)'
+  session:
+    login: {method: POST, path: /b1s/v1/Login, body: {CompanyDB: '{auth.company_db}', UserName: '{auth.user}', Password: '{auth.password}'}}
+    carries: 'Cookie: B1SESSION=<SessionId>; ROUTEID=<node>'
+    lifetime: '30 minutes by default (SessionTimeout in the login answer)'
+    on_error: '401 with error.code 301: log in again, retry once'
+    needs: 'a session step that stores Set-Cookie from a login call and sends it on later calls; a secret allowed in the login body'
+  auth_fields:
+    - 'host (https://<server>:<port>)'
+    - 'company_db (case-sensitive database name from the SLD)'
+    - 'user, password (a Service Layer user with the needed authorizations)'
+  actions:
+    list_business_partners: {request: 'GET /BusinessPartners?$filter=CardType eq ''cCustomer''&$select=CardCode,CardName', paging: 'Prefer: odata.maxpagesize=<n>, follow odata.nextLink'}
+    create_business_partner: {request: 'POST /BusinessPartners {CardCode, CardName, CardType: cCustomer, ...}', idempotency: 'CardCode is the key; read GET /BusinessPartners(''<code>'') first, a duplicate gets an error'}
+    list_items: {request: 'GET /Items?$select=ItemCode,ItemName'}
+    list_chart_of_accounts: {request: 'GET /ChartOfAccounts', note: 'small table; odata.maxpagesize=0 turns paging off'}
+    create_journal_entry: {request: 'POST /JournalEntries {ReferenceDate, Memo, JournalEntryLines: [{AccountCode, Debit|Credit}]}', idempotency: 'none native: carry the outlet reference in Reference/Memo and look it up before a retry'}
+    create_invoice: {request: 'POST /Invoices {CardCode, DocDate, DocDueDate, DocumentLines: [{ItemCode, Quantity, UnitPrice}]}', idempotency: 'none native: use NumAtCard for the outlet reference and look it up before a retry'}
+  webhooks:
+    note: 'Service Layer can push events (FP 2602 and later). Not wired: the notification body is a top-level JSON array of CloudEvents {id, type: sap.b1.<Object>.<Operation>.v1, subject, data} and carries only key fields; the handshake is a GET with X-B1-Webhook-Token that must be echoed as {"Challenge": "<token>"} (the kernel answers a GET challenge only from a query value); HMAC-signed deliveries use X-B1-Webhook-Signature, but the guide documents how the signature is made only for the handshake (the token is the message), not for a notification, so it is unverified.'
+    needs: 'header-echo challenge, array bodies, a documented notification signature'

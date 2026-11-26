@@ -1,0 +1,4 @@
+{
+  "list_business_partners.json": {"next_link": "A_BusinessPartner?$skiptoken=1&$top=1"},
+  "list_journal_entry_items.json": {"next_link": null}
+}

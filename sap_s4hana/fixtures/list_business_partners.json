@@ -1,0 +1,3 @@
+{"d": {"results": [
+  {"BusinessPartner": "1000001", "BusinessPartnerFullName": "Pelanggan Contoh", "BusinessPartnerCategory": "2", "Customer": "1000001", "Supplier": "", "BusinessPartnerIsBlocked": false, "CreationDate": "/Date(1764201600000)/", "LastChangeDate": "/Date(1764201600000)/"}
+], "__next": "A_BusinessPartner?$skiptoken=1&$top=1"}}
