@@ -1,0 +1,9 @@
+{
+ "partnerTrxId": "contoh-0003",
+ "code": 3,
+ "lastUpdateAt": "2026-11-27T03:00:00Z",
+ "signedDocs": [],
+ "eventId": "eeeeeeee-0000-0000-0000-000000000003",
+ "errorCode": 31008,
+ "failureReason": "PDF tidak valid"
+}

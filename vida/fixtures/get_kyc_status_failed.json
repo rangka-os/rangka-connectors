@@ -1,0 +1,7 @@
+{
+ "data": {
+  "certificateIssued": 444,
+  "failureReason": "contoh kegagalan",
+  "errorCode": 1000
+ }
+}

@@ -1,0 +1,1 @@
+{"success": true, "data": {"status": "PENDING", "recipients": [{"email": "penandatangan@contoh.test", "name": "Contoh Penandatangan", "order": 1, "status": "PENDING", "is_signer": true}], "expiry_at": "2026-12-31T05:41:43.000Z", "emeterai_balance_refund_status": "NONE", "removal_date": null}}

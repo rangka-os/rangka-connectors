@@ -1,0 +1,14 @@
+{
+ "partnerTrxId": "contoh-0001",
+ "code": 2,
+ "lastUpdateAt": "2026-11-27T03:00:00Z",
+ "signedDocs": [
+  {
+   "pdfTemplateId": "tpl-contoh",
+   "documentUrl": "https://contoh.test/signed.pdf",
+   "code": 0,
+   "errMsg": ""
+  }
+ ],
+ "eventId": "eeeeeeee-0000-0000-0000-000000000001"
+}

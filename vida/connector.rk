@@ -1,0 +1,382 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# VIDA Sign (Indonesia), the VSP OpenAPI: upload a PDF (a Rangka print format rendered to PDF), make an envelope with
+# recipients and signature or e-Meterai fields, start the signing, read the envelope status, download the signed PDF.
+# Docs (VIDA Identity Stack, read 26 Nov 2026):
+#   index            https://docs.vida.id/identity-stack/llms.txt
+#   authentication   https://docs.vida.id/identity-stack/sign/digital-signature/vsp-openapi/api-reference/authentication.md
+#   document upload  .../vsp-openapi/api-reference/document-upload.md
+#   create envelope  .../vsp-openapi/api-reference/create-envelope.md
+#   start signature  .../vsp-openapi/api-reference/start-envelope-signature.md
+#   envelope status  .../vsp-openapi/api-reference/check-envelope-status.md
+#   signed download  .../vsp-openapi/api-reference/download-signed-envelope.md
+#   e-Meterai        .../vsp-openapi/api-reference/stamping-e-meterai.md
+# Hosts: the pages show only the placeholder {environment_url}; the sandbox and production host names are given at
+# onboarding, so the host is an auth field (environment_url, no scheme, no trailing slash) and hosts: is left out.
+# Auth: OAuth2 client credentials (client_id and client_secret from the VIDA Sign dashboard). POST
+# /core/api/rest/v1/oauth2/token with a form body answers a Bearer access_token (expires_in 899 s in the example; the
+# page says 5 minutes in production, 5 hours in sandbox). The 0.5 oauth2 type refreshes with a refresh token, so the
+# grant is described under experimental.token (README, "Needs from the kernel").
+# Products in this connector (each has its own pages; paths and hosts differ):
+#   VSP OpenAPI (envelopes)      upload_document ... download_signed, vsp_emeterai_quota, vsp_emeterai_doc_types
+#   Indonesia Verification (KYC) https://docs.vida.id/identity-stack/verify/indonesia-verification/integration/api/api-reference/sync-api.md
+#                                and .../verification-status.md, .../webhook.md (Sync API, status check)
+#   e-Meterai API (standalone)   https://docs.vida.id/identity-stack/sign/e-meterai-stamp/api-integration/e-meterai-api/api-reference.md
+#                                (authentication, get-quota, get-document-type, upload-document, check-status)
+#   Sign Inline / POA Sign Inline webhook: .../sign/other-services/sign-inline-api/webhook-notification.md and
+#                                .../sign/digital-signature/poa-sign-inline-api/api-reference/webhook-notification.md
+# Webhooks (rule 12): VIDA's webhook pages say the partner gives VIDA ONE receiving URL and an auth method (Basic Auth or
+# OAuth2 client credentials) and VIDA's Solution Architect team enables it. So ONE trigger, `event`, emits the documented
+# Sign Inline / POA payload (partnerTrxId, code, signedDocs, eventId, failureReason, errorCode) with nullable fields.
+# Register /hooks/<org>/vida/event. Verification (rule 11): the trigger compares the Authorization header of VIDA's call
+# with auth.webhook_authorization (the full "Basic <base64 user:password>" value the owner gives VIDA), a shared secret the
+# kernel checks; OAuth2 client credentials for the webhook is not supported (experimental.webhook_oauth2). `signed` and
+# `failed` come from the Sign Inline code (2 and 3). The Indonesia Verification webhook page gives no payload, so
+# `verified` is the constant "false == true": a flow takes the KYC outcome from get_kyc_status. The VSP OpenAPI pages
+# also say to "configure a webhook" but give no payload: for envelopes a flow polls get_status after start_signature.
+# There is no EXPIRED envelope status: expiry_at is emitted and a flow compares it with now.
+# e-KYC: POST /main/v3/services/kyc (Sync API) takes NIK (govId), selfie (base64), mobile, name, dob and a consent object
+# (consentGiven, consentedAt epoch seconds); it answers data.eventId, data.fields[] (liveness score) and
+# data.certificateIssued: 200 verified and certificate issued; 444 verification failed; 443 certificate failed (all HTTP
+# 200); 440 still in progress (status check, HTTP 440). `verified` is certificateIssued == 200 from VIDA's own answer.
+# The Async API is the same request answering only data.eventId; read the result with get_kyc_status. Only a sandbox host
+# (services-sandbox.vida.id) is on the page; the production host is given by VIDA.
+# Personal data (UU PDP): NIK, selfie, name, birth date and mobile are personal data. consent is required input
+# (a person must have consented, consented_at is when). Do not store the selfie or NIK after the call; fixtures hold none.
+name: vida
+label: {id: VIDA Sign}
+summary:
+  id: Kirim dokumen PDF untuk ditandatangani digital dan e-Meterai lewat VIDA.
+  en: Send PDFs for digital signature and e-Meterai through VIDA.
+category: other
+icon: quill-pen-line
+version: 0.1.0
+vendor: VIDA
+docs: https://docs.vida.id/identity-stack/sign/digital-signature/vsp-openapi
+auth:
+  type: oauth2
+  fields:
+    - name: environment_url
+      label: {id: Host VIDA Sign}
+      required: true
+      help: {id: 'Host sandbox atau produksi dari VIDA saat onboarding, tanpa https:// dan tanpa garis miring akhir'}
+    - name: sso_host
+      label: {id: Host SSO VIDA}
+      help: {id: 'Host token untuk KYC dan e-Meterai (sandbox qa-sso.vida.id menurut dokumentasi), tanpa https://'}
+    - name: kyc_host
+      label: {id: Host KYC VIDA}
+      help: {id: 'Sandbox: services-sandbox.vida.id. Produksi dari VIDA, tanpa https://'}
+    - name: emeterai_host
+      label: {id: Host e-Meterai VIDA}
+      help: {id: 'Host API e-Meterai dari VIDA (tidak tertulis di dokumentasi), tanpa https://'}
+    - name: webhook_authorization
+      label: {id: Header Authorization webhook}
+      secret: true
+      help: {id: 'Nilai "Basic <base64 user:password>" yang diberikan ke VIDA untuk webhook'}
+    - name: client_id
+      label: {id: Client ID}
+      required: true
+      help: {id: 'Dashboard VIDA Sign > pengaturan API'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+      required: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Diisi kernel dari grant client_credentials (lihat README, belum didukung kernel 0.5)'}
+    - name: creator_email
+      label: {id: Email pembuat dokumen}
+      required: true
+      help: {id: 'Email anggota workspace VIDA Sign yang tercatat sebagai pembuat'}
+triggers:
+  - name: event
+    label: {id: Notifikasi VIDA}
+    via: webhook
+    verify:
+      header: authorization
+      equals: auth.webhook_authorization
+    emit:
+      # VIDA's transaction id: stable per transaction (sign inline: the id of the request); absent on other products
+      event_ref: "'eventId' in body ? eventId : null"
+      partner_ref: "'partnerTrxId' in body ? partnerTrxId : null"
+      # signedDocs is what tells the Sign Inline / POA shape; any other VIDA payload is `other` (raw fields below)
+      kind: "'signedDocs' in body ? 'sign_inline' : 'other'"
+      # 0 created, 1 certificate generated, 2 signing task complete, 3 request failed
+      sign_code: "'code' in body ? code : null"
+      signed: "'signedDocs' in body && code == 2"
+      failed: "'signedDocs' in body && code == 3"
+      signed_document_url: "'signedDocs' in body && size(signedDocs) > 0 ? signedDocs[0].documentUrl : null"
+      error_code: "'errorCode' in body ? errorCode : null"
+      failure_reason: "'failureReason' in body ? failureReason : null"
+      # the Indonesia Verification payload is not on the pages read: the KYC outcome comes from get_kyc_status
+      verified: "false == true"
+actions:
+  # https://docs.vida.id/identity-stack/sign/digital-signature/vsp-openapi/api-reference/document-upload.md
+  - name: upload_document
+    label: {id: Unggah dokumen}
+    request:
+      method: POST
+      url: https://{auth.environment_url}/document/external-api/rest/v1/document
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Content-Type: multipart/form-data
+      body:
+        file: '{input.file}'
+        creator_email: '{auth.creator_email}'
+    input:
+      - {name: file, type: data, required: true, help: {id: 'PDF dari print format (maks 50 MB, 500 halaman), dikirim sebagai berkas multipart'}}
+    output:
+      document_id: data.id
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://docs.vida.id/identity-stack/sign/digital-signature/vsp-openapi/api-reference/create-envelope.md
+  - name: create_envelope
+    label: {id: Buat envelope tanda tangan}
+    request:
+      method: POST
+      url: https://{auth.environment_url}/core/external-api/rest/v1/envelope
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Content-Type: multipart/form-data
+      body:
+        document_ids: '{input.document_ids}'
+        creator_email: '{auth.creator_email}'
+        envelope_details: '{input.envelope_details}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor dokumen kita; jadi kunci idempotensi'}}
+      - {name: document_ids, type: json, required: true, help: {id: 'Daftar document_id dari upload_document (maks 10)'}}
+      - {name: envelope_details, type: json, required: true, help: {id: 'Objek JSON envelope_details menurut dokumentasi VIDA (nama, urutan, tipe tanda tangan, penerima, bidang). Dikirim sebagai teks JSON'}}
+    output:
+      envelope_id: data.id
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id
+  # https://docs.vida.id/identity-stack/sign/digital-signature/vsp-openapi/api-reference/start-envelope-signature.md
+  - name: start_signature
+    label: {id: Mulai penandatanganan}
+    request:
+      method: POST
+      url: https://{auth.environment_url}/core/external-api/rest/v1/envelope/{input.envelope_id}/start-signature
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Content-Type: application/json
+    input:
+      - {name: envelope_id, type: data, required: true}
+    output:
+      envelope_ref: data.envelope_id
+      status: data.envelope_status
+      signature_links: data.signature_links
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.envelope_id
+  # https://docs.vida.id/identity-stack/sign/digital-signature/vsp-openapi/api-reference/check-envelope-status.md
+  - name: get_status
+    label: {id: Cek status envelope}
+    request:
+      method: GET
+      url: https://{auth.environment_url}/core/external-api/rest/v1/envelope/{input.envelope_id}/status
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+    input:
+      - {name: envelope_id, type: data, required: true}
+    output:
+      status: data.status
+      recipients: data.recipients
+      expiry_at: data.expiry_at
+      emeterai_refund_status: data.emeterai_balance_refund_status
+      # DRAFT, PENDING, COMPLETED, DECLINED, RECALLED, DELETED
+      signed: "data.status == 'COMPLETED'"
+      declined: "data.status == 'DECLINED'"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://docs.vida.id/identity-stack/sign/digital-signature/vsp-openapi/api-reference/download-signed-envelope.md
+  # answers binary (a PDF, or a ZIP for several documents), 400 ER.10114 until the envelope is completed
+  - name: download_signed
+    label: {id: Unduh dokumen bertanda tangan}
+    request:
+      method: GET
+      url: https://{auth.environment_url}/document/external-api/rest/v1/envelope/{input.envelope_id}/signed-document
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+    input:
+      - {name: envelope_id, type: data, required: true}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://docs.vida.id/identity-stack/sign/digital-signature/vsp-openapi/api-reference/stamping-e-meterai.md
+  - name: vsp_emeterai_quota
+    label: {id: Cek kuota e-Meterai (envelope)}
+    request:
+      method: GET
+      url: https://{auth.environment_url}/core/external-api/rest/v1/emeterai/quota
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+    output:
+      available_quota: data.available_quota
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  - name: vsp_emeterai_doc_types
+    label: {id: Daftar jenis dokumen e-Meterai (envelope)}
+    request:
+      method: GET
+      url: https://{auth.environment_url}/core/external-api/rest/v1/emeterai/doc-types
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+    output:
+      doc_types: data
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://docs.vida.id/identity-stack/verify/indonesia-verification/integration/api/api-reference/sync-api.md
+  - name: verify_identity
+    label: {id: Verifikasi identitas (NIK dan swafoto)}
+    request:
+      method: POST
+      url: https://{auth.kyc_host}/main/v3/services/kyc
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Content-Type: application/json
+      body:
+        partnerTrxId: '{input.partner_ref}'
+        mobile: '{input.mobile}'
+        email: '{input.email}'
+        govId: '{input.nik}'
+        govIdType: KTP
+        fullName: '{input.full_name}'
+        dob: '{input.dob}'
+        selfiePhoto: '{input.selfie_base64}'
+        consent:
+          consentGiven: '{input.consent_given}'
+          consentedAt: '{input.consented_at}'
+    input:
+      - {name: partner_ref, type: data, required: true, help: {id: 'ID transaksi kita; tidak boleh dobel'}}
+      - {name: nik, type: data, required: true, help: {id: '16 digit NIK; data pribadi'}}
+      - {name: full_name, type: data, required: true, help: {id: 'Nama sesuai KTP'}}
+      - {name: dob, type: data, required: true, help: {id: 'YYYY-MM-DD'}}
+      - {name: mobile, type: data, required: true, help: {id: 'Format E.164, mis. +6281...'}}
+      - {name: email, type: data}
+      - {name: selfie_base64, type: data, required: true, help: {id: 'Swafoto base64'}}
+      - {name: consent_given, type: check, required: true, help: {id: 'Orangnya sudah setuju datanya diverifikasi (UU PDP)'}}
+      - {name: consented_at, type: data, required: true, help: {id: 'Waktu setuju, epoch detik'}}
+    output:
+      event_ref: data.eventId
+      # 200 verified and certificate issued, 444 verification failed, 443 certificate failed
+      certificate_code: data.certificateIssued
+      verified: "data.certificateIssued == 200"
+      fields: data.fields
+    retry: {max: 2, backoff: exponential, on: [500, 502, 503]}
+    idempotency: input.partner_ref
+  # https://docs.vida.id/identity-stack/verify/indonesia-verification/integration/api/api-reference/verification-status.md
+  # HTTP 440 (in progress) is a documented answer, not a failure: a flow polls again
+  - name: get_kyc_status
+    label: {id: Cek status verifikasi identitas}
+    request:
+      method: GET
+      url: https://{auth.kyc_host}/main/v3/services/kyc/{input.event_ref}/status
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Content-Type: application/json
+    input:
+      - {name: event_ref, type: data, required: true, help: {id: 'eventId dari verify_identity'}}
+    output:
+      certificate_code: data.certificateIssued
+      verified: "data.certificateIssued == 200"
+      in_progress: "data.certificateIssued == 440"
+      failed: "data.certificateIssued == 444 || data.certificateIssued == 443"
+      failure_reason: "'failureReason' in data ? data.failureReason : null"
+    retry: {max: 3, backoff: exponential, on: [500, 502, 503]}
+  # https://docs.vida.id/identity-stack/sign/e-meterai-stamp/api-integration/e-meterai-api/api-reference/get-quota.md
+  - name: emeterai_quota
+    label: {id: Cek kuota e-Meterai (API e-Meterai)}
+    request:
+      method: GET
+      url: https://{auth.emeterai_host}/api/v1/emeterai/quota
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        X-PARTNER-ID: '{auth.client_id}'
+    output:
+      quota: data.quota
+      account: data.account
+    retry: {max: 3, backoff: exponential, on: [500, 502, 503]}
+  # .../e-meterai-api/api-reference/get-document-type.md
+  - name: emeterai_doc_types
+    label: {id: Daftar jenis dokumen (API e-Meterai)}
+    request:
+      method: GET
+      url: https://{auth.emeterai_host}/api/v1/emeterai/doctype
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        X-PARTNER-ID: '{auth.client_id}'
+    output:
+      doc_types: data
+    retry: {max: 3, backoff: exponential, on: [500, 502, 503]}
+  # .../e-meterai-api/api-reference/upload-document.md
+  - name: emeterai_upload
+    label: {id: Bubuhkan e-Meterai (unggah dokumen)}
+    request:
+      method: POST
+      url: https://{auth.emeterai_host}/api/v1/emeterai/upload
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        X-PARTNER-ID: '{auth.client_id}'
+        Content-Type: application/json
+      body:
+        codeDocument: '{input.code_document}'
+        page: '{input.page}'
+        llx: '{input.llx}'
+        lly: '{input.lly}'
+        refNum: '{input.ref_num}'
+        document: '{input.document}'
+    input:
+      - {name: ref_num, type: data, required: true, help: {id: 'UUID unik transaksi; dipakai cek status'}}
+      - {name: code_document, type: data, required: true, help: {id: 'Kode dari emeterai_doc_types (VD001...)'}}
+      - {name: page, type: int, required: true}
+      - {name: llx, type: int, required: true, help: {id: 'X pojok kiri bawah meterai'}}
+      - {name: lly, type: int, required: true, help: {id: 'Y pojok kiri bawah meterai'}}
+      - {name: document, type: data, required: true, help: {id: 'PDF base64 dari print format'}}
+    output:
+      ref_num: refNum
+      message: message
+      refund_status: refund_status
+    retry: {max: 3, backoff: exponential, on: [500, 502, 503]}
+    idempotency: input.ref_num
+  # .../e-meterai-api/api-reference/check-status.md
+  - name: emeterai_status
+    label: {id: Cek status e-Meterai}
+    request:
+      method: GET
+      url: https://{auth.emeterai_host}/api/v1/emeterai/docstamp/{input.ref_num}
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        X-PARTNER-ID: '{auth.client_id}'
+    input:
+      - {name: ref_num, type: data, required: true}
+    output:
+      ref_num: refNum
+      message: message
+      refund_status: refund_status
+      # the one documented success answer: responseCode 200 and message "Signing Success", with the stamped PDF in data
+      stamped: "responseCode == 200 && message == 'Signing Success'"
+      serial_number: "'data' in response && data != null ? data.serialNumber : null"
+    retry: {max: 3, backoff: exponential, on: [500, 502, 503]}
+experimental:
+  # Not read by the kernel yet.
+  token:
+    # https://docs.vida.id/identity-stack/sign/digital-signature/vsp-openapi/api-reference/authentication.md
+    grant: client_credentials
+    method: POST
+    url: https://{auth.environment_url}/core/api/rest/v1/oauth2/token
+    headers: {Content-Type: application/x-www-form-urlencoded}
+    body: grant_type=client_credentials&client_id={auth.client_id}&client_secret={auth.client_secret}
+    store: {access_token: access_token, expires_in: expires_in}
+    refresh_before_seconds: 60
+  # upload_document and create_envelope are multipart/form-data (a file part, and envelope_details as a JSON text part);
+  # the 0.5 request body is JSON only.
+  multipart: [upload_document, create_envelope]
+  token_sso:
+    # KYC and the standalone e-Meterai API: the Keycloak-style token page
+    # https://docs.vida.id/identity-stack/sign/e-meterai-stamp/api-integration/e-meterai-api/api-reference/authentication.md
+    grant: client_credentials
+    method: POST
+    url: https://{auth.sso_host}/auth/realms/vida/protocol/openid-connect/token
+    headers: {Content-Type: application/x-www-form-urlencoded}
+    body: grant_type=client_credentials&client_id={auth.client_id}&client_secret={auth.client_secret}&scope=roles
+    store: {access_token: access_token, expires_in: expires_in}
+  # The webhook may also use OAuth2 client credentials (VIDA calls our token endpoint first): not supported by verify:.
+  webhook_oauth2: true
+  # E-Meterai fields are stamped asynchronously after start_signature and cost quota (get_emeterai_quota first); one
+  # E-Meterai field per envelope, fixed 100x100.
+limits:
+  rate: per VIDA agreement
+  note: {id: 'Dokumen maks 50 MB dan 500 halaman, envelope maks 10 dokumen, kedaluwarsa 1 sampai 90 hari'}

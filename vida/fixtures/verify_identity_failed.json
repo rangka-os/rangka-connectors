@@ -1,0 +1,12 @@
+{
+ "data": {
+  "eventId": "cccccccc-0000-0000-0000-000000000002",
+  "fields": [
+   {
+    "score": 0.97,
+    "field": "liveness"
+   }
+  ],
+  "certificateIssued": 444
+ }
+}

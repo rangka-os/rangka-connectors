@@ -1,0 +1,98 @@
+{
+ "upload_document.json": {
+  "document_id": "11111111-0000-0000-0000-000000000001"
+ },
+ "create_envelope.json": {
+  "envelope_id": "22222222-0000-0000-0000-000000000002"
+ },
+ "start_signature.json": {
+  "envelope_ref": "22222222-0000-0000-0000-000000000002",
+  "status": "PENDING"
+ },
+ "get_status.json": {
+  "status": "COMPLETED",
+  "signed": true,
+  "declined": false,
+  "emeterai_refund_status": "NONE"
+ },
+ "get_status_declined.json": {
+  "status": "DECLINED",
+  "signed": false,
+  "declined": true
+ },
+ "get_status_pending.json": {
+  "status": "PENDING",
+  "signed": false,
+  "declined": false
+ },
+ "vsp_emeterai_quota.json": {
+  "available_quota": 10
+ },
+ "verify_identity.json": {
+  "event_ref": "cccccccc-0000-0000-0000-000000000001",
+  "certificate_code": 200,
+  "verified": true
+ },
+ "verify_identity_failed.json": {
+  "certificate_code": 444,
+  "verified": false
+ },
+ "get_kyc_status.json": {
+  "verified": true,
+  "in_progress": false,
+  "failed": false,
+  "failure_reason": null
+ },
+ "get_kyc_status_in_progress.json": {
+  "verified": false,
+  "in_progress": true,
+  "failed": false
+ },
+ "get_kyc_status_failed.json": {
+  "verified": false,
+  "failed": true,
+  "failure_reason": "contoh kegagalan"
+ },
+ "emeterai_quota.json": {
+  "quota": 10
+ },
+ "emeterai_upload.json": {
+  "ref_num": "dddddddd-0000-0000-0000-000000000001",
+  "refund_status": "NOT_REFUNDED"
+ },
+ "emeterai_status.json": {
+  "stamped": true,
+  "serial_number": "CONTOH0000000000"
+ },
+ "event.json": {
+  "event_ref": "eeeeeeee-0000-0000-0000-000000000001",
+  "partner_ref": "contoh-0001",
+  "kind": "sign_inline",
+  "sign_code": 2,
+  "signed": true,
+  "failed": false,
+  "signed_document_url": "https://contoh.test/signed.pdf",
+  "verified": false,
+  "error_code": null
+ },
+ "event_created.json": {
+  "signed": false,
+  "failed": false,
+  "sign_code": 0,
+  "signed_document_url": null
+ },
+ "event_failed.json": {
+  "signed": false,
+  "failed": true,
+  "error_code": 31008,
+  "failure_reason": "PDF tidak valid"
+ },
+ "event_other.json": {
+  "kind": "other",
+  "signed": false,
+  "failed": false,
+  "sign_code": null,
+  "partner_ref": null,
+  "verified": false
+ }
+}

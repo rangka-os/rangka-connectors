@@ -1,0 +1,11 @@
+{
+ "responseCode": 200,
+ "message": "Signing Success",
+ "refNum": "dddddddd-0000-0000-0000-000000000001",
+ "refund_status": "NOT_REFUNDED",
+ "data": {
+  "document": "(contoh base64)",
+  "serialNumber": "CONTOH0000000000",
+  "ref_id": "dddddddd-0000-0000-0000-000000000001"
+ }
+}

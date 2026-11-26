@@ -1,0 +1,6 @@
+{
+ "verify_user.json": {"verified": true, "user_status": "verified", "privy_id": "CONTOH0001", "registration_status": "R200", "rejected_code": null},
+ "verify_user_rejected.json": {"verified": false, "user_status": "rejected", "rejected_code": "R101", "privy_id": null},
+ "create_session.json": {"session_id": "sess-contoh-0001"},
+ "exchange_code.json": {"verified": true, "event": "identity.verified"}
+}

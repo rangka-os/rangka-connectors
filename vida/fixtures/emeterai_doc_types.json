@@ -1,0 +1,11 @@
+{
+ "responseCode": 200,
+ "message": "Success",
+ "refNum": "1703821251",
+ "data": [
+  {
+   "codeDocument": "VD001",
+   "nameDocument": "Dokumen pelunasan utang (lebih dari 5 juta)"
+  }
+ ]
+}

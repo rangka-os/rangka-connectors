@@ -1,0 +1,140 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# PrivyID (Indonesia), KYC only: User Verification v2 checks NIK, name, birth date, selfie (and optionally the KTP photo)
+# against an authoritative source, and Digital ID opens a hosted verification session for a person.
+# Docs (Privy Developer Documentation, public, read 27 Nov 2026; the site is a JS app, content read through WebFetch):
+#   https://docs.privy.id/b2b-digital-certificate/api/user-verification   (POST /api/v2/userverification)
+#   https://docs.privy.id/digital-id/get-started/overview
+#   https://docs.privy.id/digital-id/api  and  /digital-id/api/1.0.0/digital-id.yaml  (OpenAPI: sessions, exchange, jwks)
+# E-signature (upload a document, request signatures, signing webhook, download): the PrivyID document-signing API is
+# not in docs.privy.id (its sections are Digital ID, PrivyHub, B2B Digital Certificate Issuance (+ Support) and B2B Telco);
+# see README for every lead tried. No e-sign action is written.
+# Hosts: User Verification v2 staging https://stg-b2b-api.privy.id, production https://b2b-api.privy.id. Digital ID
+# staging https://stg-api-digitalid.privy.id, production https://api-digitalid.privy.id (the page's labels are
+# misaligned, so the host is an auth field per API).
+# Auth: User Verification v2 sends Merchant-Key, Privy-Version (a constant Privy gives you) and Authorization: Basic
+# <credentials> (shown only in the cURL example). Digital ID sends X-API-Key. Credentials are issued by Privy.
+# Webhooks: Digital ID's server callback carries a Privy-signed EdDSA JWT (verify with GET /.well-known/jwks.json), but
+# the callback payload schema is not on the pages read, and an EdDSA JWT check is not in the 0.5 verify block, so there
+# is no trigger. The flow calls exchange_code with the single-use exchange code and treats `verified` of that answer.
+# Personal data (UU PDP): NIK, name, birth date, selfie and KTP image are personal data. Get explicit consent first, send
+# only what is needed, do not store the images, keep the result as long as the purpose needs. Fixtures hold no real NIK.
+name: privy
+label: {id: PrivyID}
+summary:
+  id: Verifikasi identitas (NIK dan swafoto) lewat PrivyID.
+  en: Verify identity (NIK and selfie) through PrivyID.
+category: people
+icon: quill-pen-line
+version: 0.1.0
+vendor: PrivyID
+docs: https://docs.privy.id/
+hosts: [b2b-api.privy.id, stg-b2b-api.privy.id, api-digitalid.privy.id, stg-api-digitalid.privy.id]
+auth:
+  type: token
+  fields:
+    - name: b2b_host
+      label: {id: Server User Verification}
+      required: true
+      help: {id: 'stg-b2b-api.privy.id untuk uji, b2b-api.privy.id untuk produksi'}
+    - name: merchant_key
+      label: {id: Merchant key}
+      secret: true
+      required: true
+    - name: basic_credentials
+      label: {id: Kredensial Basic (base64)}
+      secret: true
+      required: true
+      help: {id: 'Nilai setelah "Basic " pada header Authorization, dari Privy'}
+    - name: privy_version
+      label: {id: Privy-Version}
+      required: true
+      help: {id: 'Nilai konstan versi API dari Privy'}
+    - name: digitalid_host
+      label: {id: Server Digital ID}
+      help: {id: 'stg-api-digitalid.privy.id untuk uji, api-digitalid.privy.id untuk produksi'}
+    - name: api_key
+      label: {id: API key Digital ID}
+      secret: true
+triggers: []
+actions:
+  # https://docs.privy.id/b2b-digital-certificate/api/user-verification
+  - name: verify_user
+    label: {id: Verifikasi pengguna (NIK dan swafoto)}
+    request:
+      method: POST
+      url: https://{auth.b2b_host}/api/v2/userverification
+      headers:
+        Merchant-Key: '{auth.merchant_key}'
+        Privy-Version: '{auth.privy_version}'
+        Authorization: 'Basic {auth.basic_credentials}'
+        Content-Type: application/json
+      body:
+        trId: '{input.tr_id}'
+        nik: '{input.nik}'
+        name: '{input.name}'
+        dob: '{input.dob}'
+        email: '{input.email}'
+        phone: '{input.phone}'
+        selfie: '{input.selfie}'
+        ktp: '{input.ktp}'
+        channel: '{input.channel}'
+    input:
+      - {name: tr_id, type: data, required: true, help: {id: 'ID transaksi unik kita (huruf, angka, -), maks 255'}}
+      - {name: nik, type: data, required: true, help: {id: '16 digit NIK; data pribadi, perlu persetujuan'}}
+      - {name: name, type: data, required: true, help: {id: 'Nama sesuai KTP'}}
+      - {name: dob, type: data, required: true, help: {id: 'Tanggal lahir dd-mm-yyyy'}}
+      - {name: email, type: data, required: true}
+      - {name: phone, type: data, required: true}
+      - {name: selfie, type: data, required: true, help: {id: 'Swafoto base64, JPG/PNG maks 2 MB'}}
+      - {name: ktp, type: data, help: {id: 'Foto KTP base64'}}
+      - {name: channel, type: data, required: true, help: {id: 'Nama platform atau browser'}}
+    output:
+      verified: "userStatus == 'verified'"
+      user_status: userStatus
+      code: code
+      privy_id: "'privy_id' in response ? privy_id : null"
+      registration_status: "'registrationStatus' in response ? registrationStatus : null"
+      rejected_code: "'rejected_code' in response ? rejected_code : null"
+      transaction_id: "'transaction_id' in response ? transaction_id : null"
+    retry: {max: 2, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.tr_id
+  # https://docs.privy.id/digital-id/api  (POST /v1/sessions)
+  - name: create_session
+    label: {id: Buat sesi Digital ID}
+    request:
+      method: POST
+      url: https://{auth.digitalid_host}/v1/sessions
+      headers:
+        X-API-Key: '{auth.api_key}'
+    output:
+      session_id: session_id
+      session_url: session_url
+      expires_at: expires_at
+  # https://docs.privy.id/digital-id/api  (POST /v1/sessions/exchange): the code is single-use, about five minutes
+  - name: exchange_code
+    label: {id: Tukar kode hasil Digital ID}
+    request:
+      method: POST
+      url: https://{auth.digitalid_host}/v1/sessions/exchange
+      headers:
+        X-API-Key: '{auth.api_key}'
+        Content-Type: application/json
+      body:
+        code: '{input.code}'
+    input:
+      - {name: code, type: data, required: true, help: {id: 'exchange_code dari event privy:success'}}
+    output:
+      session_id: session_id
+      event: event
+      # Privy-signed EdDSA JWT with the verified data; verify it against the JWKS (experimental.jwt)
+      token: token
+      verified: "event == 'identity.verified'"
+experimental:
+  jwt:
+    # https://docs.privy.id/digital-id/get-started/overview: the authoritative result is a Privy-signed JWT
+    alg: EdDSA
+    jwks: https://{auth.digitalid_host}/.well-known/jwks.json
+    match: kid
+limits:
+  rate: per Privy agreement
+  note: {id: 'Satu kode tukar berlaku sekali, sekitar lima menit. Sesi diblokir setelah tiga kali gagal liveness atau face match'}

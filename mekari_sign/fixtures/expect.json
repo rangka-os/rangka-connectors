@@ -1,0 +1,15 @@
+{
+ "request_sign.json": {"document_id": "aaaaaaaa-0000-0000-0000-000000000001", "status": "in_progress", "stamping_status": "none"},
+ "stamp_emeterai.json": {"document_id": "aaaaaaaa-0000-0000-0000-000000000002", "status": "in_progress"},
+ "get_document.json": {"status": "completed", "signed": true, "declined": false, "voided": false, "stamped": false},
+ "get_document_declined.json": {"status": "declined", "signed": false, "declined": true},
+ "get_document_stamped.json": {"signed": true, "stamped": true, "stamping_status": "success"},
+ "void_document.json": {"status": "voided"},
+ "ekyc_invite.json": {"kyc_id": "bbbbbbbb-0000-0000-0000-000000000001", "status": "not_started"},
+ "document_event.json": {"document_ref": "aaaaaaaa-0000-0000-0000-000000000001", "kind": "document", "signed": true, "declined": false, "stamped": false},
+ "document_event_declined.json": {"signed": false, "declined": true, "voided": false},
+ "document_event_voided.json": {"signed": false, "voided": true},
+ "document_event_stamped.json": {"signed": true, "stamped": true, "stamping_status": "success"},
+ "document_event_pending.json": {"signed": false, "declined": false, "voided": false, "stamped": false, "status": "in_progress"},
+ "kyc_event.json": {"kyc_ref": "bbbbbbbb-0000-0000-0000-000000000001", "kind": "kyc", "status": "verifying", "tilaka_status": "S", "verified": false}
+}

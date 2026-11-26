@@ -1,0 +1,21 @@
+{
+ "data": {
+  "id": "aaaaaaaa-0000-0000-0000-000000000006",
+  "type": "document",
+  "attributes": {
+   "filename": "kontrak-contoh.pdf",
+   "signing_status": "in_progress",
+   "stamping_status": "none"
+  }
+ },
+ "confirmed": {
+  "document_id": "aaaaaaaa-0000-0000-0000-000000000006",
+  "filename": "kontrak-contoh.pdf",
+  "status": "in_progress",
+  "stamping_status": "none",
+  "signed": false,
+  "declined": false,
+  "voided": false,
+  "stamped": false
+ }
+}

@@ -1,0 +1,229 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Mekari Sign (Indonesia), eSign Open API v1, HMAC flavour: request signatures from signers on a PDF (a Rangka print
+# format rendered to PDF, sent as base64), stamp an e-Meterai, read a document, download the signed PDF, void or resend,
+# and invite a person to e-KYC. Mekari documents the API in a public Postman collection:
+#   https://documenter.getpostman.com/view/21582074/2s93K1oecc   ("Mekari eSign Open API v1 - Public", read 27 Nov 2026)
+#   HMAC guide  https://developers.mekari.com/docs/kb/hmac-authentication  (the portal showed a maintenance page on
+#   26-27 Nov 2026; the guide was read from its 22 Apr 2026 web.archive.org snapshot)
+# Hosts (Postman, "Environments"): production https://api.mekari.com/v2/esign-hmac/v1, sandbox
+# https://sandbox-api.mekari.com/v2/esign-hmac/v1; HMAC credentials (client id + secret) come from the Mekari Developer
+# Center (sandbox-developers.mekari.com / developers.mekari.com). The OAuth2 flavour (/v2/esign/v1, authorization code
+# grant with a user's consent) is for client integrators and is not used here.
+# Auth: HMAC-SHA256 per request. Authorization: hmac username="<client id>", algorithm="hmac-sha256",
+# headers="date request-line", signature="<base64 HMAC-SHA256(client secret, 'date: <Date>\n<METHOD> <path+query>
+# HTTP/1.1')>", plus a Date header (RFC 7231, 300 s clock skew) and, on POST/PUT/PATCH/DELETE with a JSON body, a Digest
+# header SHA-256=<base64 SHA-256(body)>. The kernel's hmac signer cannot build this exact header (RFC 7231 Date, the
+# composite hmac username=... value, a Digest header over the body), so it is described under experimental.sign.
+# Webhooks: Mekari posts to the callback_url given in each request (request_sign, stamp_emeterai, ekyc_invite), so a
+# separate URL per kind (rule 12): document_event (signing and stamping) and kyc_event. The sample callbacks carry no
+# signature; the Postman sample URL holds a self-chosen ?validation_key=..., which the kernel's verify: cannot check in a
+# query string. So (rule 11) document_event confirms with Mekari (confirm: get_document re-reads the document by id with
+# our own credentials) and signed / declined / voided / stamped come from that answer; kyc_event has no documented
+# success value and no re-read, so verified is the constant "false == true" and the raw status is emitted.
+# Idempotency: document_ref is the Mekari document id; a flow dedupes on document_ref + status.
+# e-Meterai: one stamp per document use; Mekari charges quota. Signing statuses seen in the collection: in_progress,
+# completed, declined, voided (callback comment) and "success" in one get-detail sample; there is no expired value.
+# Personal data: signer names, emails and phone numbers go to Mekari; e-KYC (NIK, face) happens on Mekari's own page
+# after ekyc_invite, so no NIK or selfie passes through Rangka. Fixtures use contoh.test addresses only.
+name: mekari_sign
+label: {id: Mekari Sign}
+summary:
+  id: Kirim dokumen untuk tanda tangan digital, e-Meterai dan e-KYC lewat Mekari Sign.
+  en: Send documents for e-signature, e-Meterai and e-KYC through Mekari Sign.
+category: other
+icon: quill-pen-line
+version: 0.1.0
+vendor: Mekari
+docs: https://documenter.getpostman.com/view/21582074/2s93K1oecc
+hosts: [api.mekari.com, sandbox-api.mekari.com]
+auth:
+  type: hmac
+  fields:
+    - name: api_host
+      label: {id: Server API}
+      required: true
+      help: {id: 'sandbox-api.mekari.com untuk uji, api.mekari.com untuk produksi'}
+    - name: client_id
+      label: {id: Client ID HMAC}
+      required: true
+      help: {id: 'Mekari Developer Center (sandbox-developers.mekari.com untuk uji) > kredensial HMAC'}
+    - name: client_secret
+      label: {id: Client secret HMAC}
+      secret: true
+      required: true
+triggers:
+  - name: document_event
+    label: {id: Status dokumen Mekari Sign}
+    via: webhook
+    confirm:
+      action: get_document
+      input: {document_id: data.id}
+    emit:
+      # the document id: stable per document
+      document_ref: data.id
+      kind: data.type
+      status: confirmed.status
+      stamping_status: confirmed.stamping_status
+      # from Mekari's own answer to get_document, never from the callback body
+      signed: confirmed.signed
+      declined: confirmed.declined
+      voided: confirmed.voided
+      stamped: confirmed.stamped
+      filename: confirmed.filename
+  - name: kyc_event
+    label: {id: Status e-KYC Mekari Sign}
+    via: webhook
+    emit:
+      kyc_ref: data.id
+      kind: data.type
+      status: data.attributes.status
+      tilaka_status: data.attributes.tilaka_status
+      email: data.attributes.email
+      # no callback signature, no re-read, and the success value of status is not in the collection (rule 11)
+      verified: "false == true"
+actions:
+  # POST /documents/request_global_sign (Document/V2)
+  - name: request_sign
+    label: {id: Minta tanda tangan}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v2/esign-hmac/v1/documents/request_global_sign
+      headers:
+        Content-Type: application/json
+      body:
+        doc: '{input.doc}'
+        filename: '{input.filename}'
+        signers: '{input.signers}'
+        callback_url: '{input.callback_url}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor dokumen kita; jadi kunci idempotensi'}}
+      - {name: doc, type: data, required: true, help: {id: 'PDF dari print format, base64'}}
+      - {name: filename, type: data, required: true}
+      - {name: signers, type: json, required: true, help: {id: 'Daftar penandatangan menurut Postman Mekari: name, email, annotations (halaman, posisi, ukuran, kanvas)'}}
+      - {name: callback_url, type: data, help: {id: 'Alamat /hooks/<org>/mekari_sign/document_event; Mekari memanggilnya saat status berubah'}}
+    output:
+      document_id: data.id
+      status: data.attributes.signing_status
+      stamping_status: data.attributes.stamping_status
+      signers: data.attributes.signers
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id
+  # POST /documents/stamp
+  - name: stamp_emeterai
+    label: {id: Bubuhkan e-Meterai}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v2/esign-hmac/v1/documents/stamp
+      headers:
+        Content-Type: application/json
+      body:
+        doc: '{input.doc}'
+        filename: '{input.filename}'
+        annotations: '{input.annotations}'
+        callback_url: '{input.callback_url}'
+    input:
+      - {name: external_id, type: data, required: true}
+      - {name: doc, type: data, required: true, help: {id: 'PDF base64'}}
+      - {name: filename, type: data, required: true}
+      - {name: annotations, type: json, required: true, help: {id: 'Posisi meterai menurut Postman Mekari (page, position_x/y, element_width/height, canvas_width/height, type_of meterai)'}}
+      - {name: callback_url, type: data, help: {id: 'Alamat /hooks/<org>/mekari_sign/document_event'}}
+    output:
+      document_id: data.id
+      status: data.attributes.status
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id
+  # GET /documents/:id
+  - name: get_document
+    label: {id: Cek dokumen}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v2/esign-hmac/v1/documents/{input.document_id}
+    input:
+      - {name: document_id, type: data, required: true}
+    output:
+      document_id: data.id
+      filename: data.attributes.filename
+      status: data.attributes.signing_status
+      stamping_status: "'stamping_status' in data.attributes ? data.attributes.stamping_status : null"
+      # completed (callback comment) or success (the get-detail sample)
+      signed: "data.attributes.signing_status == 'completed' || data.attributes.signing_status == 'success'"
+      declined: "data.attributes.signing_status == 'declined'"
+      voided: "data.attributes.signing_status == 'voided'"
+      stamped: "'stamping_status' in data.attributes && data.attributes.stamping_status == 'success'"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # GET /documents/:id/download (binary PDF)
+  - name: download_document
+    label: {id: Unduh dokumen}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v2/esign-hmac/v1/documents/{input.document_id}/download
+    input:
+      - {name: document_id, type: data, required: true}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # POST /documents/:id/void
+  - name: void_document
+    label: {id: Batalkan dokumen}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v2/esign-hmac/v1/documents/{input.document_id}/void
+      headers:
+        Content-Type: application/json
+      body:
+        reason: '{input.reason}'
+    input:
+      - {name: document_id, type: data, required: true}
+      - {name: reason, type: data, required: true}
+    output:
+      status: data.attributes.signing_status
+    idempotency: input.document_id
+  # POST /documents/:id/resend
+  - name: resend_document
+    label: {id: Kirim ulang undangan}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v2/esign-hmac/v1/documents/{input.document_id}/resend
+    input:
+      - {name: document_id, type: data, required: true}
+  # POST /ekyc_request (KYC/KYC Invitation): the person does the e-KYC on Mekari's page
+  - name: ekyc_invite
+    label: {id: Undang e-KYC}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v2/esign-hmac/v1/ekyc_request
+      headers:
+        Content-Type: application/json
+      body:
+        email: '{input.email}'
+        callback_url: '{input.callback_url}'
+        send_email: '{input.send_email}'
+    input:
+      - {name: email, type: data, required: true, help: {id: 'Email orang yang diverifikasi; minta persetujuannya dulu (UU PDP)'}}
+      - {name: callback_url, type: data, help: {id: 'Alamat /hooks/<org>/mekari_sign/kyc_event'}}
+      - {name: send_email, type: check, default: 'true'}
+    output:
+      kyc_id: data.id
+      status: data.attributes.status
+    idempotency: input.email
+experimental:
+  # Not read by the kernel yet: Mekari's HMAC header (see the header comment).
+  sign:
+    in: header
+    header: Authorization
+    alg: hmac-sha256
+    key: client_secret
+    encoding: base64
+    value: 'hmac username="{auth.client_id}", algorithm="hmac-sha256", headers="date request-line", signature="{signature}"'
+    base: "date: {request.date_rfc7231}\n{request.method} {request.target} HTTP/1.1"
+    headers:
+      Date: '{request.date_rfc7231}'
+      Digest: 'SHA-256={request.digest}'
+  # Per-kind callback checks the kernel cannot do today: the callback_url a flow passes may carry a self-chosen
+  # ?validation_key=<random>; the kernel would compare it from the query string before running the trigger.
+  verify:
+    query: validation_key
+    equals: settings.callback_key
+  kyc_event_flags:
+    verified: 'status == <success value, not documented>'
+limits:
+  rate: per Mekari agreement
+  note: {id: 'Bubuh e-Meterai memakai kuota. Dokumen PDF, doc dan docx maks 25 MB'}
