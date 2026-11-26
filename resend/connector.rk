@@ -1,0 +1,182 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Resend: send transactional email (plain or from a published Resend template), follow delivery, bounce, spam complaint, open and
+# click events, and receive inbound email (email.received) with a call to fetch its body.
+# Docs: https://resend.com/docs/api-reference/emails/send-email (POST /emails, template, Idempotency-Key),
+# https://resend.com/docs/api-reference/emails/retrieve-received-email (GET /emails/receiving/{id}),
+# https://resend.com/docs/webhooks/event-types and .../webhooks/emails/delivered, bounced, clicked, received (payloads),
+# https://resend.com/docs/webhooks/verify-webhooks-requests (Svix signature).
+#
+# Auth: API key as `Authorization: Bearer re_...` (type token applies nothing by itself, so each action puts it in its headers).
+# Webhooks: Resend signs every delivery with Svix: headers svix-id, svix-timestamp, svix-signature ("v1,<base64>"); the signed
+# content is `<svix-id>.<svix-timestamp>.<raw body>` and the HMAC-SHA256 key is the base64-DECODED part of the whsec_ secret.
+# The 0.5 verify.signature.lines cannot express that: there is no placeholder for the raw body in `lines` (only its SHA-256
+# digest, and a "." join is not available: lines are joined with newlines), the key cannot be base64-decoded, and the
+# header may hold several space-separated signatures. Resend offers no static header or basic-auth alternative for its
+# webhooks. So the trigger cannot authenticate (rule 11): delivered, bounced, complained, opened and clicked are the constant
+# `false == true`, the raw `type` is emitted, and the real flags with the verification they need are under experimental.
+# Flows must not rely on the flags from this trigger; they can take the outcome of one message from a status read (see README).
+# Rule 12: Resend lets one webhook URL receive any set of event types (email.delivered, email.bounced, ... email.received),
+# so ONE trigger (email_event) emits every shape, flows filter on `type`. email.received carries metadata only; the body is read
+# with get_received_email.
+# message_ref is data.email_id: the send action returns the same id. One message gives several events: key on message_ref + type.
+name: resend
+label: {id: Resend}
+summary:
+  id: Kirim email transaksional lewat Resend dan pantau terkirim, pental, keluhan spam, dibuka dan diklik, serta terima email masuk.
+  en: Send transactional email through Resend, follow delivered, bounced, complaint, open and click events, and receive inbound email.
+category: messaging
+icon: mail-send-line
+version: 0.1.0
+vendor: Resend
+docs: https://resend.com/docs/api-reference/emails/send-email
+hosts: [api.resend.com]
+auth:
+  type: token
+  fields:
+    - name: api_key
+      label: {id: API key}
+      secret: true
+      required: true
+      help: {id: 'Resend > API Keys. Diawali re_. Hak "Sending access" cukup untuk kirim; baca email masuk butuh "Full access"'}
+    - name: webhook_secret
+      label: {id: Signing secret webhook}
+      secret: true
+      help: {id: 'Resend > Webhooks > webhook Anda > Signing Secret (whsec_...). Belum dipakai kernel 0.5; disimpan untuk pemeriksaan tanda tangan nanti'}
+triggers:
+  - name: email_event
+    label: {id: Event email Resend}
+    via: webhook
+    # No verify: Svix signatures cannot be checked by the 0.5 kernel (see the header and experimental.verify).
+    emit:
+      # email.sent, email.delivered, email.delivery_delayed, email.bounced, email.complained, email.opened, email.clicked,
+      # email.failed, email.scheduled, email.suppressed, email.received
+      type: type
+      message_ref: data.email_id
+      # the RFC 5322 Message-ID header
+      message_id: data.message_id
+      from: data.from
+      recipient: data.to[0]
+      subject: data.subject
+      event_at: created_at
+      tags: data.tags
+      template_id: data.template_id
+      # email.bounced only: type Permanent, Transient or Undetermined, subType, message
+      bounce_type: "type == 'email.bounced' ? data.bounce.type : null"
+      bounce_reason: "type == 'email.bounced' ? data.bounce.message : null"
+      # email.clicked only
+      link: "type == 'email.clicked' ? data.click.link : null"
+      # unverified (rule 11): constants; the real expressions are under experimental
+      delivered: 'false == true'
+      bounced: 'false == true'
+      complained: 'false == true'
+      opened: 'false == true'
+      clicked: 'false == true'
+actions:
+  # https://resend.com/docs/api-reference/emails/send-email
+  - name: send_email
+    label: {id: Kirim email}
+    request:
+      method: POST
+      url: https://api.resend.com/emails
+      headers: {Authorization: 'Bearer {auth.api_key}', Idempotency-Key: '{input.idempotency_key}'}
+      body:
+        from: '{input.from}'
+        to: '{input.to}'
+        subject: '{input.subject}'
+        html: '{input.html}'
+        text: '{input.text}'
+        cc: '{input.cc}'
+        bcc: '{input.bcc}'
+        reply_to: '{input.reply_to}'
+        tags: '{input.tags}'
+        headers: '{input.headers}'
+        scheduled_at: '{input.scheduled_at}'
+    input:
+      - {name: from, type: data, required: true, help: {id: 'Pengirim di domain yang sudah terverifikasi, boleh "Nama <alamat@domain>"'}}
+      - {name: to, type: data, required: true, help: {id: 'Satu alamat (maksimal 50 bila memakai daftar JSON)'}}
+      - {name: subject, type: data, required: true}
+      - {name: html, type: text, help: {id: 'Isi HTML. Isi html atau text; tanpa text, Resend membuatnya dari html'}}
+      - {name: text, type: text}
+      - {name: cc, type: data}
+      - {name: bcc, type: data}
+      - {name: reply_to, type: data}
+      - {name: tags, type: json, help: {id: 'Daftar [{name, value}], hanya huruf ASCII, angka, _ dan -'}}
+      - {name: headers, type: json, help: {id: 'Header tambahan, objek JSON'}}
+      - {name: scheduled_at, type: data, help: {id: 'ISO 8601 atau teks seperti "in 1 hour"'}}
+      - {name: idempotency_key, type: data, help: {id: 'Maksimal 256 karakter, berlaku 24 jam di Resend'}}
+    output:
+      message_ref: id
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.idempotency_key
+  # https://resend.com/docs/api-reference/emails/send-email (template: {id, variables}; no html or text with a template)
+  - name: send_template_email
+    label: {id: Kirim email dari template}
+    request:
+      method: POST
+      url: https://api.resend.com/emails
+      headers: {Authorization: 'Bearer {auth.api_key}', Idempotency-Key: '{input.idempotency_key}'}
+      body:
+        to: '{input.to}'
+        from: '{input.from}'
+        subject: '{input.subject}'
+        template:
+          id: '{input.template_id}'
+          variables: '{input.variables}'
+        cc: '{input.cc}'
+        bcc: '{input.bcc}'
+        reply_to: '{input.reply_to}'
+        tags: '{input.tags}'
+        scheduled_at: '{input.scheduled_at}'
+    input:
+      - {name: template_id, type: data, required: true, help: {id: 'ID atau alias template yang sudah dipublikasikan'}}
+      - {name: variables, type: json, help: {id: 'Objek variabel template (huruf, angka, _; nilai teks atau angka)'}}
+      - {name: to, type: data, required: true}
+      - {name: from, type: data, help: {id: 'Kosong memakai pengirim template'}}
+      - {name: subject, type: data, help: {id: 'Kosong memakai subjek template'}}
+      - {name: cc, type: data}
+      - {name: bcc, type: data}
+      - {name: reply_to, type: data}
+      - {name: tags, type: json}
+      - {name: scheduled_at, type: data}
+      - {name: idempotency_key, type: data}
+    output:
+      message_ref: id
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.idempotency_key
+  # https://resend.com/docs/api-reference/emails/retrieve-received-email
+  - name: get_received_email
+    label: {id: Ambil isi email masuk}
+    request:
+      method: GET
+      url: https://api.resend.com/emails/receiving/{input.message_ref}
+      headers: {Authorization: 'Bearer {auth.api_key}'}
+    input:
+      - {name: message_ref, type: data, required: true, help: {id: 'message_ref dari event email.received'}}
+    output:
+      html: html
+      text: text
+      headers: headers
+      attachments: attachments
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+experimental:
+  # Not read by the kernel. Needs: a verify that, per the Svix scheme, takes the raw body, builds
+  # `<svix-id>.<svix-timestamp>.<raw body>` (a placeholder for the raw body and a "." join), base64-decodes the part of
+  # webhook_secret after whsec_ as the HMAC-SHA256 key, and compares the base64 result with any of the space-separated
+  # `v1,<sig>` entries of svix-signature, refusing a svix-timestamp older than a few minutes (replay).
+  # Once it exists the trigger gets this verify and the flag expressions below replace the constants.
+  verify:
+    signature:
+      header: svix-signature
+      prefix: 'v1,'
+      alg: hmac-sha256
+      key: webhook_secret
+      key_encoding: base64 after the whsec_ prefix
+      encoding: base64
+      signed: '{header.svix-id}.{header.svix-timestamp}.{request.body}'
+      max_age: 5m
+  flags:
+    delivered: "type == 'email.delivered'"
+    bounced: "type == 'email.bounced'"
+    complained: "type == 'email.complained'"
+    opened: "type == 'email.opened'"
+    clicked: "type == 'email.clicked'"

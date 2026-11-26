@@ -1,0 +1,10 @@
+{
+ "send_email.json": {"message_ref": "883953f4-6105-42a2-a16a-77a8eac79401", "to": "pelanggan@contoh.example"},
+ "send_template_email.json": {"message_ref": "883953f4-6105-42a2-a16a-77a8eac79401"},
+ "email_event_delivered.json": {"type": "Delivery", "message_ref": "883953f4-6105-42a2-a16a-77a8eac79401", "recipient": "pelanggan@contoh.example", "event_at": "2026-11-05T16:33:54.9070259Z", "delivered": true, "bounced": false, "complained": false, "opened": false, "clicked": false, "bounce_type": null, "inactive": null, "subject": null, "first_open": null, "link": null},
+ "email_event_bounced.json": {"type": "Bounce", "recipient": "salah@contoh.example", "event_at": "2026-11-05T16:40:00.0000000Z", "delivered": false, "bounced": true, "complained": false, "bounce_type": "HardBounce", "bounce_code": 1, "inactive": true, "first_open": null, "link": null},
+ "email_event_complained.json": {"type": "SpamComplaint", "recipient": "pelanggan@contoh.example", "bounced": false, "complained": true, "opened": false, "bounce_type": "SpamComplaint"},
+ "email_event_opened.json": {"type": "Open", "recipient": "pelanggan@contoh.example", "event_at": "2026-11-05T17:00:00.0000000Z", "opened": true, "clicked": false, "delivered": false, "first_open": true, "details": null, "bounce_type": null, "bounce_code": null, "inactive": null, "subject": null, "link": null},
+ "email_event_clicked.json": {"type": "Click", "recipient": "pelanggan@contoh.example", "clicked": true, "opened": false, "link": "https://toko-contoh.example/bayar/INV-2026-00007", "details": null, "bounce_type": null, "bounce_code": null, "inactive": null, "subject": null, "first_open": null},
+ "email_received.json": {"message_ref": "883953f4-6105-42a2-a16a-77a8eac79404", "from": "pelanggan@contoh.example", "to_email": "hash+INV-2026-00007@inbound.postmarkapp.com", "subject": "Re: Faktur INV-2026-00007", "reply_text": "Sudah saya transfer.", "mailbox_hash": "INV-2026-00007"}
+}

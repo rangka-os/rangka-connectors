@@ -1,0 +1,13 @@
+{
+ "send_email.json": {"message_ref": "<202611051633.1234567890@smtp-relay.example>"},
+ "send_template_email.json": {"message_ref": "<202611051633.1234567890@smtp-relay.example>"},
+ "email_event_delivered.json": {"event": "delivered", "message_ref": "<202611051633.1234567890@smtp-relay.example>", "recipient": "pelanggan@contoh.example", "event_at": 1793896434, "delivered": true, "bounced": false, "complained": false, "opened": false, "clicked": false, "reason": null, "link": null},
+ "email_event_bounced.json": {"event": "hard_bounce", "delivered": false, "bounced": true, "hard_bounce": true, "reason": "contoh: mailbox not found"},
+ "email_event_soft_bounced.json": {"event": "soft_bounce", "bounced": true, "hard_bounce": false, "reason": "contoh: mailbox full"},
+ "email_event_complained.json": {"event": "spam", "complained": true, "bounced": false, "delivered": false},
+ "email_event_opened.json": {"event": "opened", "opened": true, "first_open": false, "clicked": false},
+ "email_event_first_opened.json": {"event": "unique_opened", "opened": true, "first_open": true},
+ "email_event_proxy_opened.json": {"event": "proxy_open", "opened": false, "first_open": false},
+ "email_event_clicked.json": {"event": "click", "clicked": true, "opened": false, "link": "https://toko-contoh.example/bayar/INV-2026-00007"},
+ "email_received.json": {"message_ref": "<contoh-inbound-1@mail.contoh.example>", "from": "pelanggan@contoh.example", "to": "balas@masuk.toko-contoh.example", "subject": "Re: Faktur INV-2026-00007", "reply_text": "Sudah saya transfer.", "spam_score": 0.2}
+}

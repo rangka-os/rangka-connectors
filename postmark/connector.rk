@@ -1,0 +1,193 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Postmark: send transactional email (plain or from a Postmark template), follow delivery, bounce, spam complaint, open and
+# click events, and receive inbound email (Postmark posts it as JSON).
+# Docs: https://postmarkapp.com/developer/api/email-api (POST /email),
+# https://postmarkapp.com/developer/api/templates-api (POST /email/withTemplate),
+# https://postmarkapp.com/developer/webhooks/webhooks-overview (authentication, retries, event list),
+# https://postmarkapp.com/developer/webhooks/delivery-webhook, .../bounce-webhook, .../spam-complaint-webhook,
+# .../open-tracking-webhook, .../click-webhook, https://postmarkapp.com/developer/webhooks/inbound-webhook.
+#
+# Auth: the Server API token goes in the X-Postmark-Server-Token header (type token applies nothing by itself, so each action
+# puts {auth.server_token} in its headers). The From address must be a confirmed Sender Signature or on a verified domain.
+# Webhook authentication: Postmark has NO HMAC signature. Its documented protections are HTTP basic auth written into the webhook
+# URL (https://user:password@host/hooks/...) and an IP allow-list. Basic auth arrives as the header
+# `Authorization: Basic base64(user:password)`, and verify.header/equals compares that header to the owner's value in
+# webhook_authorization (rule 11 clarification: a webhook basic-auth header counts as verification). Fails closed: a request
+# without the header is refused. So the delivery, bounce, complaint, open and click flags are real.
+# Rule 12: in Postmark one webhook URL gets any mix of the five event types (RecordType tells them apart), so ONE trigger
+# (email_event) emits every shape. Inbound email has its own URL (Server > Settings > Inbound), so it is a second trigger.
+# message_ref is Postmark's MessageID: the send action returns the same id, and every event carries it. One message gives many
+# events (per recipient and per type), so flows key on message_ref + type (+ recipient), not on message_ref alone.
+# Postmark has no idempotency key for sending: the optional idempotency_key is honoured by the kernel only. Retry on 429 only.
+name: postmark
+label: {id: Postmark}
+summary:
+  id: Kirim email transaksional lewat Postmark dan pantau terkirim, pental, keluhan spam, dibuka dan diklik, serta terima email masuk.
+  en: Send transactional email through Postmark, follow delivered, bounced, complaint, open and click events, and receive inbound email.
+category: messaging
+icon: mail-send-line
+version: 0.1.0
+vendor: Postmark
+docs: https://postmarkapp.com/developer/api/email-api
+hosts: [api.postmarkapp.com]
+auth:
+  type: token
+  fields:
+    - name: server_token
+      label: {id: Server API token}
+      secret: true
+      required: true
+      help: {id: 'Postmark > Server > API Tokens. Token server, bukan Account token'}
+    - name: webhook_authorization
+      label: {id: Nilai header Authorization webhook}
+      secret: true
+      required: true
+      help: {id: 'Tulis "Basic " lalu base64 dari user:password yang ada di URL webhook (lihat README)'}
+triggers:
+  - name: email_event
+    label: {id: Event email Postmark}
+    via: webhook
+    # https://postmarkapp.com/developer/webhooks/webhooks-overview#webhook-authentication
+    verify:
+      header: Authorization
+      equals: auth.webhook_authorization
+    emit:
+      # Delivery, Bounce, SpamComplaint, Open, Click
+      type: RecordType
+      message_ref: MessageID
+      message_stream: MessageStream
+      # Delivery, Open and Click name the address Recipient; Bounce and SpamComplaint name it Email
+      recipient: "RecordType == 'Bounce' || RecordType == 'SpamComplaint' ? Email : Recipient"
+      tag: Tag
+      metadata: Metadata
+      event_at: "RecordType == 'Delivery' ? DeliveredAt : RecordType == 'Bounce' || RecordType == 'SpamComplaint' ? BouncedAt : ReceivedAt"
+      delivered: "RecordType == 'Delivery'"
+      bounced: "RecordType == 'Bounce'"
+      complained: "RecordType == 'SpamComplaint'"
+      opened: "RecordType == 'Open'"
+      clicked: "RecordType == 'Click'"
+      # Delivery: the receiving server's reply; Bounce and SpamComplaint: Postmark's details text
+      details: "RecordType == 'Delivery' || RecordType == 'Bounce' || RecordType == 'SpamComplaint' ? Details : null"
+      # Bounce only: HardBounce, SoftBounce, Transient ... (TypeCode 1 hard, 4096 soft, 2 transient)
+      bounce_type: "RecordType == 'Bounce' || RecordType == 'SpamComplaint' ? Type : null"
+      bounce_code: "RecordType == 'Bounce' || RecordType == 'SpamComplaint' ? TypeCode : null"
+      # Bounce and SpamComplaint only: true when Postmark stopped sending to this address
+      inactive: "RecordType == 'Bounce' || RecordType == 'SpamComplaint' ? Inactive : null"
+      subject: "RecordType == 'Bounce' || RecordType == 'SpamComplaint' ? Subject : null"
+      # Open only
+      first_open: "RecordType == 'Open' ? FirstOpen : null"
+      # Click only
+      link: "RecordType == 'Click' ? OriginalLink : null"
+  # https://postmarkapp.com/developer/webhooks/inbound-webhook (the URL is set in the inbound stream's settings)
+  - name: email_received
+    label: {id: Email masuk Postmark}
+    via: webhook
+    verify:
+      header: Authorization
+      equals: auth.webhook_authorization
+    emit:
+      message_ref: MessageID
+      from: From
+      from_name: FromName
+      to: To
+      to_email: ToFull[0].Email
+      cc: Cc
+      original_recipient: OriginalRecipient
+      mailbox_hash: MailboxHash
+      subject: Subject
+      text: TextBody
+      html: HtmlBody
+      # the new text of a reply, without the quoted thread
+      reply_text: StrippedTextReply
+      reply_to: ReplyTo
+      tag: Tag
+      date: Date
+      # [{Name, Content (base64), ContentType, ContentLength}]
+      attachments: Attachments
+actions:
+  # https://postmarkapp.com/developer/api/email-api
+  - name: send_email
+    label: {id: Kirim email}
+    request:
+      method: POST
+      url: https://api.postmarkapp.com/email
+      headers: {X-Postmark-Server-Token: '{auth.server_token}', Accept: application/json}
+      body:
+        From: '{input.from}'
+        To: '{input.to}'
+        Cc: '{input.cc}'
+        Bcc: '{input.bcc}'
+        ReplyTo: '{input.reply_to}'
+        Subject: '{input.subject}'
+        HtmlBody: '{input.html}'
+        TextBody: '{input.text}'
+        Tag: '{input.tag}'
+        Metadata: '{input.metadata}'
+        MessageStream: '{input.message_stream}'
+        TrackOpens: '{input.track_opens}'
+        TrackLinks: '{input.track_links}'
+    input:
+      - {name: from, type: data, required: true, help: {id: 'Alamat pengirim yang sudah terverifikasi, boleh "Nama <alamat@domain>"'}}
+      - {name: to, type: data, required: true, help: {id: 'Penerima, dipisah koma, maksimal 50 (To + Cc + Bcc)'}}
+      - {name: cc, type: data}
+      - {name: bcc, type: data}
+      - {name: reply_to, type: data}
+      - {name: subject, type: data, required: true}
+      - {name: html, type: text, help: {id: 'Isi HTML. Wajib bila text kosong'}}
+      - {name: text, type: text, help: {id: 'Isi teks biasa. Wajib bila html kosong'}}
+      - {name: tag, type: data}
+      - {name: metadata, type: json, help: {id: 'Pasangan kunci-nilai yang kembali di setiap event'}}
+      - {name: message_stream, type: data, help: {id: 'Kosong = stream transaksional "outbound"'}}
+      - {name: track_opens, type: bool}
+      - {name: track_links, type: data, help: {id: 'None, HtmlAndText, HtmlOnly atau TextOnly'}}
+      - {name: idempotency_key, type: data}
+    output:
+      message_ref: MessageID
+      to: To
+      submitted_at: SubmittedAt
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.idempotency_key
+  # https://postmarkapp.com/developer/api/templates-api (Send email with template)
+  - name: send_template_email
+    label: {id: Kirim email dari template}
+    request:
+      method: POST
+      url: https://api.postmarkapp.com/email/withTemplate
+      headers: {X-Postmark-Server-Token: '{auth.server_token}', Accept: application/json}
+      body:
+        TemplateId: '{input.template_id}'
+        TemplateAlias: '{input.template_alias}'
+        TemplateModel: '{input.model}'
+        InlineCss: '{input.inline_css}'
+        From: '{input.from}'
+        To: '{input.to}'
+        Cc: '{input.cc}'
+        Bcc: '{input.bcc}'
+        ReplyTo: '{input.reply_to}'
+        Tag: '{input.tag}'
+        Metadata: '{input.metadata}'
+        MessageStream: '{input.message_stream}'
+        TrackOpens: '{input.track_opens}'
+        TrackLinks: '{input.track_links}'
+    input:
+      - {name: template_id, type: int, help: {id: 'ID template; isi ini atau template_alias'}}
+      - {name: template_alias, type: data}
+      - {name: model, type: json, required: true, help: {id: 'Data untuk template, objek JSON'}}
+      - {name: inline_css, type: bool}
+      - {name: from, type: data, required: true}
+      - {name: to, type: data, required: true, help: {id: 'Penerima, dipisah koma, maksimal 50'}}
+      - {name: cc, type: data}
+      - {name: bcc, type: data}
+      - {name: reply_to, type: data}
+      - {name: tag, type: data}
+      - {name: metadata, type: json}
+      - {name: message_stream, type: data}
+      - {name: track_opens, type: bool}
+      - {name: track_links, type: data}
+      - {name: idempotency_key, type: data}
+    output:
+      message_ref: MessageID
+      to: To
+      submitted_at: SubmittedAt
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.idempotency_key

@@ -1,0 +1,168 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Brevo (ex Sendinblue): send transactional email (plain or from a Brevo template), follow delivery, bounce, spam complaint,
+# open and click events, and receive inbound email (inbound parsing posts JSON).
+# Docs: https://developers.brevo.com/docs/send-a-transactional-email (POST /v3/smtp/email, templateId, params),
+# https://developers.brevo.com/docs/transactional-webhooks (event names and payload fields),
+# https://developers.brevo.com/reference/create-webhook (webhook types, events, auth, headers),
+# https://developers.brevo.com/docs/secured-webhooks (bearer token, custom headers, URL credentials),
+# https://developers.brevo.com/docs/inbound-parse-webhooks (inbound payload).
+#
+# Auth: the API key goes in the `api-key` header (type token applies nothing by itself, so each action puts {auth.api_key}
+# in its headers). The sender address must be a verified sender or domain in Brevo.
+# Webhook authentication: Brevo does not sign webhooks. Creating a webhook (POST /v3/webhooks, or the dashboard) takes a list of
+# custom headers "sent with each webhook for authentication" (secured-webhooks page), so the owner registers the header
+# `x-brevo-secret: <webhook_secret>` and verify.header/equals compares it (rule 11 clarification: a static shared-secret header
+# counts as verification; same pattern as xendit and biteship). A bearer `auth` option also exists but the docs do not say in
+# which header the token arrives, so the connector uses the custom header. Fails closed: no header, no event.
+# Rule 12: one Brevo webhook (type transactional) takes any set of events on one URL, the payload's `event` field tells them
+# apart, so ONE trigger (email_event) emits every shape. Inbound parsing is a different webhook type (type inbound, own domain
+# and URL, items[] payload), so email_received is a second trigger with for_each items[].
+# message_ref is the SMTP `message-id` of the event: the send action returns the same value as `messageId`
+# (<...@smtp-relay.mailin.fr> style, angle brackets included). Brevo's own numeric `id` is not that id and is not emitted.
+# One message gives several events, so flows key on message_ref + event (+ recipient).
+# Brevo has no idempotency key for sending: the optional idempotency_key is honoured by the kernel only. Retry on 429 only.
+name: brevo
+label: {id: Brevo}
+summary:
+  id: Kirim email transaksional lewat Brevo dan pantau terkirim, pental, keluhan spam, dibuka dan diklik, serta terima email masuk.
+  en: Send transactional email through Brevo, follow delivered, bounced, complaint, open and click events, and receive inbound email.
+category: messaging
+icon: mail-send-line
+version: 0.1.0
+vendor: Brevo
+docs: https://developers.brevo.com/docs/send-a-transactional-email
+hosts: [api.brevo.com]
+auth:
+  type: token
+  fields:
+    - name: api_key
+      label: {id: API key}
+      secret: true
+      required: true
+      help: {id: 'Brevo > SMTP & API > API Keys (v3)'}
+    - name: webhook_secret
+      label: {id: Rahasia header webhook}
+      secret: true
+      generate: true
+      required: true
+      help: {id: 'Di webhook Brevo, tambahkan header x-brevo-secret dengan nilai ini (lihat README)'}
+triggers:
+  - name: email_event
+    label: {id: Event email Brevo}
+    via: webhook
+    # https://developers.brevo.com/docs/secured-webhooks
+    verify:
+      header: x-brevo-secret
+      equals: auth.webhook_secret
+    emit:
+      # request (sent), delivered, hard_bounce, soft_bounce, blocked, invalid_email, deferred, spam, opened, unique_opened,
+      # click, unsubscribed, error, proxy_open, unique_proxy_open
+      event: event
+      message_ref: "body['message-id']"
+      recipient: email
+      subject: subject
+      tags: tags
+      template_id: template_id
+      # UTC unix time of the event (`date` is Brevo's CET/CEST local time and is not emitted)
+      event_at: ts_event
+      delivered: "event == 'delivered'"
+      bounced: "event == 'hard_bounce' || event == 'soft_bounce'"
+      hard_bounce: "event == 'hard_bounce'"
+      complained: "event == 'spam'"
+      # proxy_open events (mail-privacy prefetch) are not counted as opens
+      opened: "event == 'opened' || event == 'unique_opened'"
+      first_open: "event == 'unique_opened'"
+      clicked: "event == 'click'"
+      # hard_bounce and soft_bounce only
+      reason: "event == 'hard_bounce' || event == 'soft_bounce' ? reason : null"
+      # click only
+      link: "event == 'click' ? link : null"
+  # https://developers.brevo.com/docs/inbound-parse-webhooks
+  - name: email_received
+    label: {id: Email masuk Brevo}
+    via: webhook
+    verify:
+      header: x-brevo-secret
+      equals: auth.webhook_secret
+    for_each: items[]
+    emit:
+      message_ref: item.MessageId
+      from: item.From.Address
+      from_name: item.From.Name
+      to: item.To[0].Address
+      subject: item.Subject
+      sent_at: item.SentAtDate
+      in_reply_to: item.InReplyTo
+      text: item.RawTextBody
+      html: item.RawHtmlBody
+      # the new text of a reply, in Markdown, without the quoted thread and the signature
+      reply_text: item.ExtractedMarkdownMessage
+      spam_score: item.Spam.Score
+      # [{Name, ContentType, ContentLength, ContentID, DownloadToken}]; the file itself comes from Brevo's inbound
+      # attachment endpoint with the DownloadToken
+      attachments: item.Attachments
+actions:
+  # https://developers.brevo.com/docs/send-a-transactional-email
+  - name: send_email
+    label: {id: Kirim email}
+    request:
+      method: POST
+      url: https://api.brevo.com/v3/smtp/email
+      headers: {api-key: '{auth.api_key}', Accept: application/json}
+      body:
+        sender:
+          email: '{input.from_email}'
+          name: '{input.from_name}'
+        to:
+          - email: '{input.to_email}'
+            name: '{input.to_name}'
+        subject: '{input.subject}'
+        htmlContent: '{input.html}'
+        textContent: '{input.text}'
+        tags: '{input.tags}'
+    input:
+      - {name: from_email, type: data, required: true, help: {id: 'Pengirim yang sudah terverifikasi di Brevo'}}
+      - {name: from_name, type: data}
+      - {name: to_email, type: data, required: true}
+      - {name: to_name, type: data}
+      - {name: subject, type: data, required: true}
+      - {name: html, type: text, help: {id: 'Isi HTML. Isi html atau text'}}
+      - {name: text, type: text}
+      - {name: tags, type: json, help: {id: 'Daftar teks; ikut kembali di setiap event'}}
+      - {name: idempotency_key, type: data}
+    output:
+      message_ref: messageId
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.idempotency_key
+  # https://developers.brevo.com/docs/send-a-transactional-email (templateId and params)
+  - name: send_template_email
+    label: {id: Kirim email dari template}
+    request:
+      method: POST
+      url: https://api.brevo.com/v3/smtp/email
+      headers: {api-key: '{auth.api_key}', Accept: application/json}
+      body:
+        to:
+          - email: '{input.to_email}'
+            name: '{input.to_name}'
+        templateId: '{input.template_id}'
+        params: '{input.params}'
+        sender:
+          email: '{input.from_email}'
+          name: '{input.from_name}'
+        subject: '{input.subject}'
+        tags: '{input.tags}'
+    input:
+      - {name: template_id, type: int, required: true, help: {id: 'ID template transaksional di Brevo'}}
+      - {name: params, type: json, help: {id: 'Variabel template, dipakai sebagai {{params.nama}}'}}
+      - {name: to_email, type: data, required: true}
+      - {name: to_name, type: data}
+      - {name: from_email, type: data, help: {id: 'Kosong memakai pengirim yang tersimpan di template'}}
+      - {name: from_name, type: data}
+      - {name: subject, type: data, help: {id: 'Kosong memakai subjek template'}}
+      - {name: tags, type: json}
+      - {name: idempotency_key, type: data}
+    output:
+      message_ref: messageId
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.idempotency_key
