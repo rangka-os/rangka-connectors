@@ -1,0 +1,269 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# ShopeePay Indonesia (direct merchant API, "Checkout with ShopeePay"): the merchant makes a checkout order, the buyer is
+# sent to webRedirectUrl (or scans the QR in additionalInfo.qrContent) and pays with the ShopeePay balance, SPayLater or
+# SeaBank direct debit; ShopeePay sends one notification when the status changes. Money is the SNAP shape: amount.value
+# is a text with two decimals ("10000.00"), currency IDR only. Callers pass whole rupiah (`amount`) and the spec appends ".00".
+# Docs (public, read 26 Nov 2026): https://product.shopeepay.co.id/integration/api/checkout-with-shopeepay/ (create 54,
+# status 55, invalidate 57, refund 58, notify 56), .../integration/api/notify-transaction-status/,
+# .../integration/api/refund-a-payment/, .../integration/api/access-token/, .../integration/get-started/go/ (hosts,
+# headers, signatures), .../integration/common-objects/ (status values).
+# Hosts: sandbox api.snap.uat.airpay.co.id, live api.snap.airpay.co.id (Indonesia). The doc pages show paths as
+# ".../v1.1/debit/payment-host-to-host" with the prefix left out; this spec uses the path as shown, no prefix. To confirm in the
+# sandbox with the first merchant account.
+# Auth (SNAP, three signatures): the kernel supports none of them yet, see experimental.sign below and README "Needs from the
+# kernel". Nothing here is faked with a supported key.
+#   token:        POST /v1.0/access-token/b2b, X-SIGNATURE = base64 SHA256withRSA(private key, client_id|X-TIMESTAMP), body
+#                 {"grantType":"client_credentials"}, token lives 900 s
+#   transactions: X-SIGNATURE = base64 HMAC-SHA512(client secret, METHOD:path+query:accessToken:lowercase hex SHA-256(body):X-TIMESTAMP)
+#   notification: ShopeePay signs with RSA, the merchant verifies SHA256withRSA with ShopeePay's public key over
+#                 METHOD:full callback URL:lowercase hex SHA-256(raw body):X-TIMESTAMP
+# Webhook: register https://<site>/hooks/<org>/shopeepay/payment_notified as the notify URL in the ShopeePay merchant
+# portal. ShopeePay sends once, no retries, and wants {"responseCode":"2005600","responseMessage":"Successful"} after the
+# signature checked out. Until the kernel verifies RSA it refuses every notification (fails closed); get_status is the way to
+# read the money in the meantime (polling after create: 5 s, 10 s, 15 s ... up to 100 s, then every 5 min until expiry).
+# Idempotency: partnerReferenceNo is unique per order. A second page for the same invoice after the first expired uses
+# <invoice>~<attempt> (attempt 2 to 9, as midtrans); external_id drops the ending. gateway_ref is that partnerReferenceNo.
+# Paid only for latestTransactionStatus "00". The redirect back to the site is never proof of payment (ShopeePay says so).
+name: shopeepay
+label: {id: ShopeePay}
+summary:
+  id: Terima pembayaran saldo ShopeePay langsung dari ShopeePay (Checkout with ShopeePay).
+  en: Take ShopeePay payments directly from ShopeePay (Checkout with ShopeePay).
+category: payments
+icon: wallet-3-line
+version: 0.1.0
+vendor: ShopeePay Indonesia
+docs: https://product.shopeepay.co.id/integration/api/checkout-with-shopeepay/
+hosts: [api.snap.uat.airpay.co.id, api.snap.airpay.co.id]
+auth:
+  type: hmac
+  fields:
+    - name: client_id
+      label: {id: Client ID}
+      required: true
+      help: {id: 'Portal merchant ShopeePay > Integration (dikirim sebagai X-PARTNER-ID dan X-CLIENT-KEY)'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+      required: true
+      help: {id: 'Kunci HMAC-SHA512 untuk tanda tangan transaksi, dari ShopeePay'}
+    - name: private_key
+      label: {id: Kunci privat RSA}
+      secret: true
+      required: true
+      help: {id: 'Kunci privat milik merchant (PEM). Kunci publiknya didaftarkan ke ShopeePay. Dipakai untuk meminta token'}
+    - name: shopeepay_public_key
+      label: {id: Kunci publik ShopeePay}
+      required: true
+      help: {id: 'Kunci publik (PKIX) dari ShopeePay untuk memeriksa notifikasi'}
+    - name: merchant_id
+      label: {id: Merchant ID}
+      required: true
+    - name: store_id
+      label: {id: External store ID}
+      required: true
+      help: {id: 'ID toko di sistem merchant, terdaftar di ShopeePay'}
+    - name: api_host
+      label: {id: Server ShopeePay}
+      required: true
+      help: {id: 'api.snap.uat.airpay.co.id untuk uji, api.snap.airpay.co.id untuk transaksi nyata'}
+experimental:
+  # Not read by the kernel. What it must do for ShopeePay (all from product.shopeepay.co.id/integration/get-started/go/).
+  sign:
+    token:
+      request: {method: POST, url: 'https://{auth.api_host}/v1.0/access-token/b2b', body: {grantType: client_credentials}}
+      alg: rsa-sha256
+      key: private_key
+      string_to_sign: '{auth.client_id}|{request.timestamp}'
+      headers: {X-CLIENT-KEY: '{auth.client_id}', X-TIMESTAMP: '{request.timestamp}', X-SIGNATURE: '{signature}'}
+      output: {access_token: accessToken, expires_in: expiresIn}
+      lifetime: 900s
+    transaction:
+      alg: hmac-sha512
+      key: client_secret
+      encoding: base64
+      string_to_sign: '{request.method}:{request.target_with_query}:{token.access_token}:{request.body_sha256_hex}:{request.timestamp}'
+      headers:
+        Authorization: 'Bearer {token.access_token}'
+        X-TIMESTAMP: '{request.timestamp}'
+        X-SIGNATURE: '{signature}'
+        X-PARTNER-ID: '{auth.client_id}'
+        X-EXTERNAL-ID: '{request.numeric_id}'
+    notification:
+      alg: rsa-sha256
+      public_key: shopeepay_public_key
+      header: X-SIGNATURE
+      string_to_sign: '{request.method}:{request.url}:{request.body_sha256_hex}:{header.X-TIMESTAMP}'
+  # What payment_notified would emit once the kernel verifies the RSA signature
+  emit:
+    paid: "latestTransactionStatus == '00'"
+    refunded: "latestTransactionStatus == '04'"
+    failed: "latestTransactionStatus == '06'"
+triggers:
+  # Notify Transaction Status (service 56, POST .../v1.0/debit/notify), checkout flow. Body: originalReferenceNo (ShopeePay id),
+  # originalPartnerReferenceNo (our order id), merchantId, externalStoreId, amount{value,currency}, latestTransactionStatus,
+  # additionalInfo{productType, transactionType, userIdHash, terminalId, paymentChannel}. Status: 00 success is in the
+  # notify and status docs; 01 initiated, 03 pending, 04 refunded (reserved), 05 canceled (reserved), 06 failed, 07 not found are
+  # from the Common Objects page as read through a page summary (UNVERIFIED against the page itself).
+  # https://product.shopeepay.co.id/integration/api/notify-transaction-status/
+  - name: payment_notified
+    label: {id: Notifikasi pembayaran ShopeePay}
+    via: webhook
+    verify:
+      # SHA256withRSA with ShopeePay's public key: the kernel ignores public_key, has no key, and so answers 401 (fails closed)
+      # until RSA verification lands (README, Needs from the kernel)
+      signature:
+        header: X-SIGNATURE
+        alg: rsa-sha256
+        public_key: shopeepay_public_key
+        timestamp_header: X-TIMESTAMP
+        payload: '{request.method}:{request.url}:{request.body_sha256_hex}:{header.X-TIMESTAMP}'
+    emit:
+      gateway_ref: originalPartnerReferenceNo
+      external_id: >-
+        originalPartnerReferenceNo.endsWith('~2') ? originalPartnerReferenceNo.replace('~2', '') : originalPartnerReferenceNo.endsWith('~3') ? originalPartnerReferenceNo.replace('~3', '')
+        : originalPartnerReferenceNo.endsWith('~4') ? originalPartnerReferenceNo.replace('~4', '') : originalPartnerReferenceNo.endsWith('~5') ? originalPartnerReferenceNo.replace('~5', '')
+        : originalPartnerReferenceNo.endsWith('~6') ? originalPartnerReferenceNo.replace('~6', '') : originalPartnerReferenceNo.endsWith('~7') ? originalPartnerReferenceNo.replace('~7', '')
+        : originalPartnerReferenceNo.endsWith('~8') ? originalPartnerReferenceNo.replace('~8', '') : originalPartnerReferenceNo.endsWith('~9') ? originalPartnerReferenceNo.replace('~9', '')
+        : originalPartnerReferenceNo
+      transaction_id: originalReferenceNo
+      # text with two decimals ("10000.00"); a flow checks it against the invoice before booking
+      # whole rupiah, and the raw text of ShopeePay
+      paid_amount: "amount.value.replace('.00', '')"
+      paid_amount_raw: amount.value
+      status: latestTransactionStatus
+      # rule 11: unverifiable until the kernel checks ShopeePay's RSA signature, so never a money flag; the real
+      # expressions are under experimental.emit
+      paid: "false == true"
+      refunded: "false == true"
+      failed: "false == true"
+      channel: additionalInfo.paymentChannel
+      product_type: additionalInfo.productType
+actions:
+  # https://product.shopeepay.co.id/integration/api/checkout-with-shopeepay/ (Create Checkout Order, service 54)
+  - name: create_checkout
+    label: {id: Buat pesanan ShopeePay}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v1.1/debit/payment-host-to-host
+      headers: {CHANNEL-ID: '{input.channel_id}', ORIGIN: '{input.origin}'}
+      body:
+        partnerReferenceNo: '{input.order_id}'
+        amount:
+          value: '{input.amount_text}'
+          currency: IDR
+        merchantId: '{auth.merchant_id}'
+        externalStoreId: '{auth.store_id}'
+        urlParams:
+          - {url: '{input.return_url}', type: PAY_RETURN, isDeepLink: 'N'}
+        validUpTo: '{input.valid_until}'
+        pointOfInitiation: '{input.point_of_initiation}'
+        additionalInfo:
+          preferredPaymentMethodType: '{input.payment_method}'
+          phone: '{input.customer_phone}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur (maks 64 huruf dan angka, tanpa ~)'}}
+      - {name: amount, type: currency, required: true, help: {id: Rupiah utuh}}
+      - {name: return_url, type: data, required: true, help: {id: 'Alamat kembali setelah bayar. Bukan bukti bayar'}}
+      - {name: valid_until, type: data, help: {id: 'Batas bayar ISO 8601, mis. 2026-11-26T12:00:00+07:00. Bawaan 20 menit, maks 5 hari'}}
+      - {name: point_of_initiation, type: data, default: "'mweb'", help: {id: 'app, pc atau mweb'}}
+      - {name: payment_method, type: data, help: {id: 'spp_wallet, spay_later atau seabank_direct_debit. Kosong: pembeli memilih'}}
+      - {name: customer_phone, type: data, help: {id: 'Dengan kode negara tanpa +, mis. 6281200000000'}}
+      - {name: channel_id, type: data, default: "'mweb'", help: {id: 'Header CHANNEL-ID: App, PC atau mweb (maks 5 huruf)'}}
+      - {name: origin, type: data}
+      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan (2 sampai 9) untuk pesanan baru setelah yang lama kedaluwarsa'}}
+      # derived, leave them out
+      - {name: order_id, type: data, default: "input.attempt > 1 ? input.external_id + '~' + string(input.attempt) : input.external_id"}
+      - {name: amount_text, type: data, default: "string(input.amount) + '.00'"}
+    output:
+      gateway_ref: partnerReferenceNo
+      transaction_id: referenceNo
+      payment_url: webRedirectUrl
+      qr_string: "'additionalInfo' in response && 'qrContent' in additionalInfo ? additionalInfo.qrContent : null"
+      qr_url: "'additionalInfo' in response && 'qrUrl' in additionalInfo ? additionalInfo.qrUrl : null"
+      response_code: responseCode
+    retry: {max: 3, backoff: exponential, on: [500, 504]}
+    idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
+  # https://product.shopeepay.co.id/integration/api/checkout-with-shopeepay/ (Check Checkout Transaction Status, service 55)
+  - name: get_status
+    label: {id: Cek status pembayaran}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v1.0/debit/status
+      headers: {CHANNEL-ID: '{input.channel_id}'}
+      body:
+        originalPartnerReferenceNo: '{input.gateway_ref}'
+        merchantId: '{auth.merchant_id}'
+        externalStoreId: '{auth.store_id}'
+        serviceCode: '{input.service_code}'
+        amount:
+          value: '{input.amount_text}'
+          currency: IDR
+    input:
+      - {name: gateway_ref, type: data, required: true, help: {id: 'partnerReferenceNo pesanan'}}
+      - {name: amount, type: currency, required: true, help: {id: 'Rupiah utuh, harus sama dengan pesanan'}}
+      - {name: service_code, type: data, default: "'54'", help: {id: '54 untuk pembayaran checkout, 58 untuk refund (gateway_ref lalu refund_ref)'}}
+      - {name: channel_id, type: data, default: "'mweb'"}
+      - {name: amount_text, type: data, default: "string(input.amount) + '.00'"}
+    output:
+      gateway_ref: "'originalPartnerReferenceNo' in response ? originalPartnerReferenceNo : null"
+      transaction_id: "'originalReferenceNo' in response ? originalReferenceNo : null"
+      status: latestTransactionStatus
+      # the doc: paid only when responseCode is 2005500 and latestTransactionStatus is 00
+      paid: "responseCode == '2005500' && latestTransactionStatus == '00'"
+      paid_amount: "'transAmount' in response ? transAmount.value.replace('.00', '') : null"
+      response_code: responseCode
+    retry: {max: 3, backoff: exponential, on: [500, 504]}
+    idempotency: input.gateway_ref
+  # https://product.shopeepay.co.id/integration/api/checkout-with-shopeepay/ (Invalidate Order, service 57)
+  - name: cancel_order
+    label: {id: Batalkan pesanan ShopeePay}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v1.0/debit/cancel
+      headers: {CHANNEL-ID: '{input.channel_id}'}
+      body:
+        originalPartnerReferenceNo: '{input.gateway_ref}'
+        merchantId: '{auth.merchant_id}'
+        externalStoreId: '{auth.store_id}'
+    input:
+      - {name: gateway_ref, type: data, required: true}
+      - {name: channel_id, type: data, default: "'mweb'"}
+    output:
+      response_code: responseCode
+      cancelled_at: "'cancelTime' in response ? cancelTime : null"
+    idempotency: input.gateway_ref
+  # https://product.shopeepay.co.id/integration/api/refund-a-payment/ (service 58). additionalInfo.transactionType is
+  # mandatory in the doc; its value for a checkout payment is on the Transaction Types page (common-objects), so it is an input.
+  - name: refund_payment
+    label: {id: Refund pembayaran ShopeePay}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v1.0/debit/refund
+      headers: {CHANNEL-ID: '{input.channel_id}'}
+      body:
+        originalPartnerReferenceNo: '{input.gateway_ref}'
+        partnerRefundNo: '{input.refund_ref}'
+        merchantId: '{auth.merchant_id}'
+        externalStoreId: '{auth.store_id}'
+        refundAmount:
+          value: '{input.amount_text}'
+          currency: IDR
+        additionalInfo:
+          transactionType: '{input.transaction_type}'
+    input:
+      - {name: gateway_ref, type: data, required: true, help: {id: 'partnerReferenceNo pesanan yang dibayar'}}
+      - {name: refund_ref, type: data, required: true, help: {id: 'ID refund kita sendiri, unik, maks 64'}}
+      - {name: amount, type: currency, required: true, help: {id: Rupiah utuh}}
+      - {name: transaction_type, type: int, required: true, help: {id: 'Kode jenis transaksi (Payment atau Payment captured), lihat Common Objects ShopeePay'}}
+      - {name: channel_id, type: data, default: "'mweb'"}
+      - {name: amount_text, type: data, default: "string(input.amount) + '.00'"}
+    output:
+      refund_ref: "'partnerRefundNo' in response ? partnerRefundNo : null"
+      refund_no: "'refundNo' in response ? refundNo : null"
+      refunded_at: refundTime
+      response_code: responseCode
+    # 409, 500 and 504 leave the refund pending: poll its status (get_status with serviceCode 58) before sending again
+    idempotency: input.refund_ref
+limits:
+  note: {id: 'Notifikasi dikirim sekali, tanpa pengulangan. Cek status berkala setelah pesanan dibuat'}

@@ -1,0 +1,31 @@
+# shopeepay
+
+Direct ShopeePay Indonesia merchant API, "Checkout with ShopeePay" (SNAP-style). Status: Spec, no account used, fixtures are synthetic.
+
+Covers: `create_checkout` (webRedirectUrl, QR string and QR image), `get_status`, `cancel_order` (invalidate), `refund_payment`, and the
+`payment_notified` webhook. Money is whole rupiah in, "150000.00" on the wire; `paid` only for `latestTransactionStatus` "00" from `get_status`. The webhook is unverifiable today (rule 11): its `paid`, `refunded` and `failed` are the constant `false == true`, real expressions under `experimental.emit`; `get_status` takes `service_code` (54 payment, 58 refund).
+Midtrans also offers ShopeePay; use `midtrans/` if the business is already on Midtrans. This connector is for a merchant with its own ShopeePay contract.
+
+## Setup for the owner
+1. Apply for a ShopeePay merchant account and ask for Checkout with ShopeePay API access (https://product.shopeepay.co.id).
+2. Make an RSA key pair, keep the private key, register the public key with ShopeePay. ShopeePay gives you Client ID, Client secret, Merchant ID and its own public key.
+3. Register your store (External store ID) with ShopeePay.
+4. Fill the connector fields. Use `api.snap.uat.airpay.co.id` first, `api.snap.airpay.co.id` after go-live.
+5. Webhook: register `https://<site>/hooks/<org>/shopeepay/payment_notified` as the notify URL. The path is signed, so a proxy must not rewrite it.
+
+## Needs from the kernel
+The 0.5 kernel cannot yet do any of the three ShopeePay signatures; `experimental:` in `connector.rk` describes them:
+- access token: `POST /v1.0/access-token/b2b`, X-SIGNATURE = SHA256withRSA over `client_id|timestamp` with the merchant private key (RSA signing), token lives 15 minutes;
+- every call: X-SIGNATURE = base64 HMAC-SHA512 over `METHOD:path:accessToken:hex(SHA-256(body)):timestamp`, plus X-PARTNER-ID, X-EXTERNAL-ID (numeric, unique per day), Authorization Bearer (needs the token from the previous point);
+- notification: SHA256withRSA verification with ShopeePay's public key (asymmetric verify). The kernel fails closed (refuses every notification). `confirm:` cannot stand in, it takes a GET action and the status call is a POST.
+
+Also to confirm in the sandbox: the doc pages elide the path prefix (`.../v1.1/debit/payment-host-to-host`); the spec uses no prefix. The value of
+`additionalInfo.transactionType` for a refund is in ShopeePay's Common Objects (transaction types), so it is an input.
+
+## Sources (read 26 Nov 2026)
+- https://product.shopeepay.co.id/integration/api/checkout-with-shopeepay/
+- https://product.shopeepay.co.id/integration/api/notify-transaction-status/
+- https://product.shopeepay.co.id/integration/api/refund-a-payment/
+- https://product.shopeepay.co.id/integration/api/access-token/
+- https://product.shopeepay.co.id/integration/get-started/go/
+- https://product.shopeepay.co.id/integration/common-objects/

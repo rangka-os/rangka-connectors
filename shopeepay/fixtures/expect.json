@@ -1,0 +1,56 @@
+{
+ "payment_notified.json": {
+  "gateway_ref": "INV-2026-00021",
+  "external_id": "INV-2026-00021",
+  "transaction_id": "2026112600000000001",
+  "paid_amount": "150000",
+  "status": "00",
+  "paid": false,
+  "refunded": false,
+  "failed": false,
+  "channel": 1,
+  "paid_amount_raw": "150000.00"
+ },
+ "payment_notified_pending.json": {
+  "gateway_ref": "INV-2026-00022~2",
+  "external_id": "INV-2026-00022",
+  "paid": false,
+  "refunded": false,
+  "failed": false
+ },
+ "payment_notified_failed.json": {
+  "paid": false,
+  "failed": false
+ },
+ "payment_notified_refunded.json": {
+  "paid": false,
+  "refunded": false
+ },
+ "create_checkout.json": {
+  "gateway_ref": "INV-2026-00021",
+  "transaction_id": "2026112600000000001",
+  "payment_url": "https://contoh.shopeepay.example/checkout/abc",
+  "qr_string": "00020101contoh",
+  "response_code": "2005400"
+ },
+ "get_status.json": {
+  "gateway_ref": "INV-2026-00021",
+  "status": "00",
+  "paid": true,
+  "paid_amount": "150000"
+ },
+ "get_status_pending.json": {
+  "status": "03",
+  "paid": false,
+  "paid_amount": null,
+  "transaction_id": null
+ },
+ "cancel_order.json": {
+  "response_code": "2005700"
+ },
+ "refund_payment.json": {
+  "refund_ref": "RF-2026-00001",
+  "refund_no": "2026112600000000099",
+  "response_code": "2005800"
+ }
+}

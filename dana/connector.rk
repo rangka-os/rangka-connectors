@@ -1,0 +1,246 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# DANA Open API (Indonesia), Payment Gateway "Gapura" hosted checkout (drop-in, scenario REDIRECT): the merchant creates an
+# order, sends the buyer to webRedirectUrl, DANA notifies the merchant when the order finishes ("Finish Notify"). Money is the
+# SNAP shape: amount.value is a text with two decimals ("150000.00"), currency IDR. Callers pass whole rupiah (`amount`) and
+# the spec appends ".00".
+# Sources (read 26 Nov 2026). The doc site dashboard.dana.id/api-docs-v2 times out to direct fetch, so field tables come from
+# DANA's official SDK documentation (github.com/dana-id/dana-node, docs/payment_gateway/v1 and docs/webhook/v1, generated from
+# the same API) and from search extracts of the doc pages:
+#   https://dashboard.dana.id/api-docs-v2/api/payment-gateway/create-order-hosted   (Create Order, service code 54)
+#   https://dashboard.dana.id/api-docs-v2/guide/payment-gateway/hosted-checkout
+#   https://dashboard.dana.id/api-docs-v2/api/payment-gateway/overview
+#   https://github.com/dana-id/dana-node/blob/main/docs/payment_gateway/v1/Apis/PaymentGatewayApi.md  (paths, models)
+# Anything not read in those places is marked UNVERIFIED below and in README.
+# Hosts: the doc pages name the sandbox host gateway-mp-sit.dana.id; the SDK README says production https://api.saas.dana.id
+# (and a sandbox http://api.sandbox.dana.id, UNVERIFIED and not listed here). api_host is an auth field.
+# Auth (SNAP): DANA's SDK takes the partner id, an RSA private key and an origin, no client secret, so requests are RSA signed;
+# the notification is signed by DANA (X-SIGNATURE, asymmetric, verified with DANA's public key over the relative path
+# /v1.0/debit/notify, X-TIMESTAMP and the raw body). The 0.5 kernel can sign or verify neither: experimental.sign below.
+# Webhook (rule 11): register https://<site>/hooks/<org>/dana/payment_notified as the order's urlParams NOTIFICATION url. DANA
+# only sends it when the order has that url param. The kernel cannot verify the RSA signature and a confirm: needs a GET
+# action while DANA's status call is a POST, so the trigger is unverifiable and its money flags are the constant
+# "false == true"; flows take money from get_status only. The real flag expressions are under experimental.emit.
+# Idempotency: partnerReferenceNo is the order id (DANA: reuse the same one when retrying after a timeout). A second page for
+# the same invoice after the first expired uses <invoice>~<attempt> (2 to 9); external_id drops the ending.
+name: dana
+label: {id: DANA}
+summary:
+  id: Terima pembayaran DANA langsung dari DANA (Gapura, halaman bayar hosted).
+  en: Take DANA payments directly from DANA (Gapura hosted checkout).
+category: payments
+icon: wallet-3-line
+version: 0.1.0
+vendor: DANA Indonesia
+docs: https://dashboard.dana.id/api-docs-v2/
+hosts: [gateway-mp-sit.dana.id, api.saas.dana.id]
+auth:
+  type: hmac
+  fields:
+    - name: client_id
+      label: {id: Partner ID (Client ID)}
+      required: true
+      help: {id: 'Dari DANA setelah disetujui, dikirim sebagai X-PARTNER-ID'}
+    - name: private_key
+      label: {id: Kunci privat RSA}
+      secret: true
+      required: true
+      help: {id: 'Kunci privat merchant (PEM); kunci publiknya didaftarkan ke DANA'}
+    - name: dana_public_key
+      label: {id: Kunci publik DANA}
+      required: true
+      help: {id: 'Dari DANA, untuk memeriksa notifikasi'}
+    - name: merchant_id
+      label: {id: Merchant ID}
+      required: true
+    - name: store_id
+      label: {id: External store ID}
+      help: {id: 'Opsional, ID toko di sistem merchant'}
+    - name: origin
+      label: {id: Origin}
+      required: true
+      help: {id: 'Domain merchant yang didaftarkan ke DANA'}
+    - name: api_host
+      label: {id: Server DANA}
+      required: true
+      help: {id: 'gateway-mp-sit.dana.id untuk uji, api.saas.dana.id untuk transaksi nyata'}
+experimental:
+  sign:
+    # UNVERIFIED: the string to sign is the SNAP standard (the DANA pages were not readable); to confirm in the sandbox
+    transaction:
+      alg: rsa-sha256
+      key: private_key
+      encoding: base64
+      string_to_sign: '{request.method}:{request.target}:{request.body_sha256_hex}:{request.timestamp}'
+      headers:
+        X-TIMESTAMP: '{request.timestamp}'
+        X-SIGNATURE: '{signature}'
+        X-PARTNER-ID: '{auth.client_id}'
+        X-EXTERNAL-ID: '{request.numeric_id}'
+        CHANNEL-ID: UNVERIFIED
+        ORIGIN: '{auth.origin}'
+    notification:
+      alg: rsa-sha256
+      public_key: dana_public_key
+      header: X-SIGNATURE
+      relative_path: /v1.0/debit/notify
+      timestamp_header: X-TIMESTAMP
+      # UNVERIFIED: string to sign (SNAP standard)
+      string_to_sign: '{request.method}:{request.target}:{request.body_sha256_hex}:{header.X-TIMESTAMP}'
+  # What payment_notified would emit once the kernel verifies the RSA signature
+  emit:
+    paid: "latestTransactionStatus == '00'"
+    cancelled: "latestTransactionStatus == '05'"
+triggers:
+  # Finish Notify: POST /v1.0/debit/notify. Body (SDK FinishNotifyRequest): originalPartnerReferenceNo, originalReferenceNo,
+  # originalExternalId, merchantId, amount{value,currency}, latestTransactionStatus (00 paid, 05 cancelled: closed because it
+  # expired), transactionStatusDesc, createdTime, finishedTime, externalStoreId, additionalInfo{paymentInfo, shopInfo,
+  # extendInfo, closedReason}. The SDK's field descriptions of the two reference numbers are swapped; by name,
+  # originalPartnerReferenceNo is ours. Statuses other than 00 and 05 in a notification: UNVERIFIED.
+  - name: payment_notified
+    label: {id: Notifikasi pembayaran DANA}
+    via: webhook
+    verify:
+      # DANA's X-SIGNATURE is asymmetric: the kernel ignores public_key, has no key, so it answers 401 (fails closed)
+      # until RSA verification lands
+      signature:
+        header: X-SIGNATURE
+        alg: rsa-sha256
+        public_key: dana_public_key
+        timestamp_header: X-TIMESTAMP
+        payload: '{request.method}:{request.url}:{request.body_sha256_hex}:{header.X-TIMESTAMP}'
+    emit:
+      gateway_ref: originalPartnerReferenceNo
+      external_id: >-
+        originalPartnerReferenceNo.endsWith('~2') ? originalPartnerReferenceNo.replace('~2', '') : originalPartnerReferenceNo.endsWith('~3') ? originalPartnerReferenceNo.replace('~3', '')
+        : originalPartnerReferenceNo.endsWith('~4') ? originalPartnerReferenceNo.replace('~4', '') : originalPartnerReferenceNo.endsWith('~5') ? originalPartnerReferenceNo.replace('~5', '')
+        : originalPartnerReferenceNo.endsWith('~6') ? originalPartnerReferenceNo.replace('~6', '') : originalPartnerReferenceNo.endsWith('~7') ? originalPartnerReferenceNo.replace('~7', '')
+        : originalPartnerReferenceNo.endsWith('~8') ? originalPartnerReferenceNo.replace('~8', '') : originalPartnerReferenceNo.endsWith('~9') ? originalPartnerReferenceNo.replace('~9', '')
+        : originalPartnerReferenceNo
+      transaction_id: originalReferenceNo
+      # whole rupiah ("150000.00" without its cents; IDR always has two decimals) and the raw text
+      paid_amount: "amount.value.replace('.00', '')"
+      paid_amount_raw: amount.value
+      status: latestTransactionStatus
+      # rule 11: unverifiable until the kernel checks DANA's RSA signature, so never a money flag; see experimental.emit
+      paid: "false == true"
+      cancelled: "false == true"
+      finished_at: finishedTime
+actions:
+  # https://dashboard.dana.id/api-docs-v2/api/payment-gateway/create-order-hosted (service 54). Fields: SDK
+  # CreateOrderByRedirectRequest. additionalInfo.mcc and envInfo.terminalType are required in the SDK model; the doc says the
+  # redirect drop-in needs order.scenario REDIRECT and envInfo.sourcePlatform IPG.
+  - name: create_order
+    label: {id: Buat pesanan DANA}
+    request:
+      method: POST
+      url: https://{auth.api_host}/payment-gateway/v1.0/debit/payment-host-to-host.htm
+      body:
+        partnerReferenceNo: '{input.order_id}'
+        merchantId: '{auth.merchant_id}'
+        externalStoreId: '{auth.store_id}'
+        amount:
+          value: '{input.amount_text}'
+          currency: IDR
+        validUpTo: '{input.valid_until}'
+        urlParams:
+          - {url: '{input.return_url}', type: PAY_RETURN, isDeeplink: 'N'}
+          - {url: '{input.notify_url}', type: NOTIFICATION, isDeeplink: 'N'}
+        additionalInfo:
+          mcc: '{input.mcc}'
+          envInfo:
+            sourcePlatform: IPG
+            terminalType: '{input.terminal_type}'
+          order:
+            orderTitle: '{input.title}'
+            scenario: REDIRECT
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur (tanpa ~)'}}
+      - {name: amount, type: currency, required: true, help: {id: Rupiah utuh}}
+      - {name: title, type: data, required: true, help: {id: 'Judul pesanan yang tampil di DANA'}}
+      - {name: return_url, type: data, required: true, help: {id: 'Alamat kembali setelah bayar. Bukan bukti bayar'}}
+      - {name: notify_url, type: data, required: true, help: {id: 'Alamat webhook payment_notified. Tanpa ini DANA tidak mengirim notifikasi'}}
+      - {name: valid_until, type: data, required: true, help: {id: 'Batas bayar YYYY-MM-DDTHH:mm:ss+07:00 (WIB), paling lama 1 minggu; di sandbox maks 30 menit'}}
+      - {name: mcc, type: data, required: true, help: {id: 'Merchant category code (lihat dokumentasi DANA)'}}
+      - {name: terminal_type, type: data, default: "'WEB'", help: {id: 'APP, WEB, WAP atau SYSTEM'}}
+      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan (2 sampai 9) untuk pesanan baru setelah yang lama kedaluwarsa'}}
+      # derived, leave them out
+      - {name: order_id, type: data, default: "input.attempt > 1 ? input.external_id + '~' + string(input.attempt) : input.external_id"}
+      - {name: amount_text, type: data, default: "string(input.amount) + '.00'"}
+    output:
+      gateway_ref: partnerReferenceNo
+      transaction_id: "'referenceNo' in response ? referenceNo : null"
+      payment_url: "'webRedirectUrl' in response ? webRedirectUrl : null"
+      response_code: responseCode
+    retry: {max: 3, backoff: exponential, on: [500, 504]}
+    idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
+  # https://github.com/dana-id/dana-node (QueryPaymentRequest/Response). latestTransactionStatus: 00 paid and final, 01
+  # initiated (not paid), 02 paying, 05 cancelled/closed, 07 not found.
+  - name: get_status
+    label: {id: Cek status pembayaran}
+    request:
+      method: POST
+      url: https://{auth.api_host}/payment-gateway/v1.0/debit/status.htm
+      body:
+        originalPartnerReferenceNo: '{input.gateway_ref}'
+        serviceCode: '{input.service_code}'
+        merchantId: '{auth.merchant_id}'
+        amount:
+          value: '{input.amount_text}'
+          currency: IDR
+    input:
+      - {name: gateway_ref, type: data, required: true, help: {id: 'partnerReferenceNo pesanan'}}
+      - {name: amount, type: currency, required: true, help: {id: Rupiah utuh}}
+      - {name: service_code, type: data, default: "'54'", help: {id: 'Kode layanan transaksi asal: 54 untuk bayar'}}
+      - {name: amount_text, type: data, default: "string(input.amount) + '.00'"}
+    output:
+      gateway_ref: "'originalPartnerReferenceNo' in response ? originalPartnerReferenceNo : null"
+      transaction_id: "'originalReferenceNo' in response ? originalReferenceNo : null"
+      status: latestTransactionStatus
+      paid: "latestTransactionStatus == '00'"
+      paid_amount: "'transAmount' in response ? transAmount.value.replace('.00', '') : null"
+      paid_at: "'paidTime' in response ? paidTime : null"
+      response_code: responseCode
+    retry: {max: 3, backoff: exponential, on: [500, 504]}
+    idempotency: input.gateway_ref
+  - name: cancel_order
+    label: {id: Batalkan pesanan DANA}
+    request:
+      method: POST
+      url: https://{auth.api_host}/payment-gateway/v1.0/debit/cancel.htm
+      body:
+        originalPartnerReferenceNo: '{input.gateway_ref}'
+        merchantId: '{auth.merchant_id}'
+        reason: '{input.reason}'
+    input:
+      - {name: gateway_ref, type: data, required: true}
+      - {name: reason, type: data}
+    output:
+      gateway_ref: originalPartnerReferenceNo
+      cancelled_at: "'cancelTime' in response ? cancelTime : null"
+      response_code: responseCode
+    idempotency: input.gateway_ref
+  - name: refund_order
+    label: {id: Refund pembayaran DANA}
+    request:
+      method: POST
+      url: https://{auth.api_host}/payment-gateway/v1.0/debit/refund.htm
+      body:
+        originalPartnerReferenceNo: '{input.gateway_ref}'
+        merchantId: '{auth.merchant_id}'
+        partnerRefundNo: '{input.refund_ref}'
+        refundAmount:
+          value: '{input.amount_text}'
+          currency: IDR
+        reason: '{input.reason}'
+    input:
+      - {name: gateway_ref, type: data, required: true, help: {id: 'partnerReferenceNo pesanan yang dibayar'}}
+      - {name: refund_ref, type: data, required: true, help: {id: 'ID refund kita sendiri, unik'}}
+      - {name: amount, type: currency, required: true, help: {id: Rupiah utuh}}
+      - {name: reason, type: data}
+      - {name: amount_text, type: data, default: "string(input.amount) + '.00'"}
+    output:
+      refund_ref: partnerRefundNo
+      refund_no: "'refundNo' in response ? refundNo : null"
+      refunded_at: "'refundTime' in response ? refundTime : null"
+      response_code: responseCode
+    idempotency: input.refund_ref
