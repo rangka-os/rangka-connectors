@@ -1,0 +1,156 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# WatZap (Indonesia), WA UNOFFICIAL numbers (the "API" tab): an UNOFFICIAL WhatsApp gateway. It drives a WhatsApp session
+# linked to a phone number (QR scan), it is not the Meta WhatsApp Business Platform, and WhatsApp can ban the number.
+# experimental.risk below says so; use whatsapp_business or rangka_whatsapp for business-critical messages.
+# (WatZap also resells the official WABA, with endpoints starting waba_; this connector does not cover them.)
+# Docs (official, read 26 Nov 2026; WatZap publishes its REST reference inside the dashboard, INTEGRATIONS > API Key >
+# Legacy, and the help centre pages below):
+#   base URL, API key  https://docs.watzap.id/help/integrations/mendapatkan-api-key-di-member-area  (https://api.watzap.id/v1/)
+#   number key         https://docs.watzap.id/help/integrations/mendapatkan-number-key-untuk-api
+#   endpoints, params, response codes, send limits
+#                      https://docs.watzap.id/help/integrations/solusi-kendala-kirim-pesan-via-api
+#   ban avoidance      https://docs.watzap.id/help/connect-to-whatsapp/tips-anti-banned-whatsapp
+# Auth: api_key (the account) and number_key (the sending number, or ALL for a random online number, text only) are
+# fields of the JSON body of every POST. The HTTP status is always 200: the `status` field of the answer is the result
+# ("200" ok; "1001" wrong parameters, "1002" invalid key, "1003" number key or package problem, "1004" access denied,
+# "1005" the number failed to send, "3001" package upgrade; the boolean false for a rate limit), so `ok` below is
+# `status == '200'`. A 200 answer means the request reached the number, not that it was delivered.
+# Needs a Plus or Premium package and an Online API number.
+#
+# NO EXECUTABLE ACTIONS YET (kernel gap): see experimental.pending_actions and README "Needs from the kernel".
+#
+# NO TRIGGERS: the documented REST API has no webhook for incoming messages, message status or device status. The only
+# webhook calls (set_webhook, get_webhook, unset_webhook) belong to WABA Official, and the n8n webhook events the help
+# centre lists have no payload documentation. Nothing is guessed: no trigger, and no device status action (the number's
+# Online or Offline state is shown in the dashboard; sending from an Offline number answers 1005).
+name: watzap
+label: {id: WatZap}
+summary:
+  id: Spesifikasi nomor API tidak resmi WatZap (teks, gambar, berkas); belum bisa dijalankan sampai kernel mengizinkan secret di body.
+  en: Spec for WatZap unofficial API numbers (text, images, files); not runnable until the kernel allows a secret in a request body.
+category: messaging
+icon: whatsapp-line
+version: 0.1.0
+vendor: WatZap
+docs: https://docs.watzap.id/help/integrations/solusi-kendala-kirim-pesan-via-api
+hosts: [api.watzap.id]
+auth:
+  type: token
+  fields:
+    - name: api_key
+      label: {id: API Key, en: API key}
+      secret: true
+      required: true
+      help: {id: 'WatZap > INTEGRATIONS > API Key. Perlakukan seperti kata sandi'}
+    - name: number_key
+      label: {id: Number Key, en: Number key}
+      secret: true
+      required: true
+      help: {id: 'WatZap > WhatsApp > tab API > Number Key nomor pengirim. ALL memilih nomor online secara acak (hanya teks)'}
+limits:
+  rate: 'vendor ceiling 30 messages per minute per Number Key and 5000 to 10000 per 24 hours; keep to about 6 per minute (one every 10 s)'
+  note:
+    id: 'WatZap membatasi 30 pesan/menit per nomor. Jangan kirim massal ke orang yang belum setuju.'
+    en: 'WatZap caps 30 messages a minute per number. Never blast people who did not opt in.'
+experimental:
+  risk:
+    level: unofficial
+    reason: {id: 'API WhatsApp tidak resmi, bukan dari Meta; nomor bisa diblokir WhatsApp', en: 'Unofficial WhatsApp API, not approved by Meta; the number can be banned by WhatsApp'}
+  not_mapped: send_message_group and send_file_group (group_id), the WABA Official endpoints, and any webhook (none documented for these numbers)
+  # The four calls WatZap documents, NOT executable today: the kernel refuses a secret in a request body (validator
+  # secret_misplaced, contract 0017 §5) and WatZap takes api_key and number_key only in the JSON body. Same shape as an action:
+  # needs `allow_secret_in: [body]` (a warning, like the query form) before they move to actions:.
+  pending_actions:
+    # POST https://api.watzap.id/v1/send_message  (api_key, number_key, phone_no, message)
+    - name: send_text
+      label: {id: Kirim pesan teks, en: Send a text message}
+      request:
+        method: POST
+        url: https://api.watzap.id/v1/send_message
+        headers:
+          Content-Type: application/json
+        body:
+          api_key: '{auth.api_key}'
+          number_key: '{auth.number_key}'
+          phone_no: '{input.to}'
+          message: '{input.text}'
+      input:
+        - {name: to, type: phone, required: true, help: {id: 'Boleh 08... atau 628...; WatZap mengubahnya ke 62...'}}
+        - {name: text, type: text, required: true}
+        - {name: message_ref, type: data, required: true, help: {id: 'ID unik pesan dari kita, kunci idempotensi kernel (WatZap tidak punya)'}}
+      output:
+        ok: "status == '200'"
+        status_code: status
+        ack: ack
+        note: message
+        sender_number: sender_number
+      idempotency: input.message_ref
+    # POST https://api.watzap.id/v1/send_image_url  (api_key, number_key, phone_no, url; message is the caption).
+    # number_key ALL does not work for media: use a specific Number Key.
+    - name: send_image
+      label: {id: Kirim gambar (URL), en: Send an image (URL)}
+      request:
+        method: POST
+        url: https://api.watzap.id/v1/send_image_url
+        headers:
+          Content-Type: application/json
+        body:
+          api_key: '{auth.api_key}'
+          number_key: '{auth.number_key}'
+          phone_no: '{input.to}'
+          url: '{input.file_url}'
+          message: '{input.caption}'
+      input:
+        - {name: to, type: phone, required: true}
+        - {name: file_url, type: data, required: true, help: {id: 'URL publik gambar'}}
+        - {name: caption, type: text}
+        - {name: message_ref, type: data, required: true}
+      output:
+        ok: "status == '200'"
+        status_code: status
+        ack: ack
+        note: message
+      idempotency: input.message_ref
+    # POST https://api.watzap.id/v1/send_file_url  (api_key, number_key, phone_no, url)
+    - name: send_file
+      label: {id: Kirim berkas (URL), en: Send a file (URL)}
+      request:
+        method: POST
+        url: https://api.watzap.id/v1/send_file_url
+        headers:
+          Content-Type: application/json
+        body:
+          api_key: '{auth.api_key}'
+          number_key: '{auth.number_key}'
+          phone_no: '{input.to}'
+          url: '{input.file_url}'
+      input:
+        - {name: to, type: phone, required: true}
+        - {name: file_url, type: data, required: true, help: {id: 'URL publik berkas'}}
+        - {name: message_ref, type: data, required: true}
+      output:
+        ok: "status == '200'"
+        status_code: status
+        ack: ack
+        note: message
+      idempotency: input.message_ref
+    # POST https://api.watzap.id/v1/validate_number  (api_key, number_key, phone_no); Plus and Premium, 50 calls a minute.
+    # The docs give no answer example: only the common status, ack and message are mapped; read the verdict in `note`.
+    - name: validate_number
+      label: {id: Cek nomor ada di WhatsApp, en: Check a number is on WhatsApp}
+      request:
+        method: POST
+        url: https://api.watzap.id/v1/validate_number
+        headers:
+          Content-Type: application/json
+        body:
+          api_key: '{auth.api_key}'
+          number_key: '{auth.number_key}'
+          phone_no: '{input.to}'
+      input:
+        - {name: to, type: phone, required: true}
+      output:
+        ok: "status == '200'"
+        status_code: status
+        ack: ack
+        note: message

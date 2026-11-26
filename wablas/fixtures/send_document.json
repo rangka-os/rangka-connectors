@@ -1,0 +1,1 @@
+{"status": true, "message": null, "data": {"device_id": "CONTOH", "quota": 96, "messages": [{"id": "5be46e84-0000-4000-8000-contoh0002", "phone": "6281200000002", "caption": "Contoh", "document": "contoh-berkas", "status": "pending", "ref_id": "INV-CONTOH-0001:2"}]}}

@@ -1,0 +1,12 @@
+{
+  "event_message.json": {"kind": "message", "message_ref": "90001", "from": "6281200000002", "text": "Halo, pesanan contoh saya sudah sampai?", "sender_name": "Pelanggan Contoh", "status": null, "state": null, "file_url": null, "delivered": false, "read": false, "failed": false},
+  "event_message_image.json": {"kind": "message", "message_ref": "90002", "file_url": "https://contoh.example/berkas/foto.jpg", "file_extension": "jpg", "file_name": "foto"},
+  "event_message_group.json": {"kind": "message", "group_member": "6281200000002", "from": "120363000000000001@g.us", "message_ref": "90003"},
+  "event_status.json": {"kind": "status", "message_ref": "80367170", "status": "sent", "state": "delivered", "state_id": "state-contoh-1", "from": null, "text": null, "delivered": false, "read": false, "failed": false},
+  "event_status_invalid.json": {"kind": "status", "message_ref": "80367171", "status": "invalid", "state": null, "state_id": null, "failed": false},
+  "event_device.json": {"kind": "device", "device": "6281200000001", "status": "connect", "message_ref": null, "reason": null, "at": "1764200300", "failed": false},
+  "event_device_disconnect.json": {"kind": "device", "status": "disconnect", "reason": "logout from phone"},
+  "send_text.json": {"ok": true, "message_ref": "80367170", "request_ref": 2937124, "process": "pending", "reason": null},
+  "send_media.json": {"ok": true, "message_ref": "80367170", "reason": null},
+  "get_device.json": {"ok": true, "device_status": "connect", "quota": "78", "package": "Reguler", "reason": null}
+}

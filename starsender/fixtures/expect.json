@@ -1,0 +1,10 @@
+{
+  "message_in.json": {"message_ref": "6281200000002:2026-11-26T02:15:45Z", "from": "6281200000002", "text": "Halo, ada stok?", "device": "Perangkat Contoh - 6281200000001", "is_group": false, "from_me": false, "file_url": null, "device_id": null},
+  "message_in_premium.json": {"message_ref": "CONTOH0001", "push_name": "Pelanggan Contoh", "chat_type": "personal", "device_id": "12345", "from_me": false},
+  "message_in_group.json": {"group_name": "Grup Contoh", "file_url": "https://contoh.example/berkas/foto.jpg", "is_group": false, "message_ref": "120363000000000001:2026-11-26T02:17:00Z"},
+  "send_text.json": {"ok": true, "note": "Success sent message"},
+  "send_media.json": {"ok": true},
+  "get_message.json": {"ok": true, "note": "Success to get message detail"},
+  "get_device.json": {"ok": true, "note": "Success to get device detail"},
+  "list_devices.json": {"ok": true, "note": "Success to get devices"}
+}

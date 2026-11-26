@@ -1,0 +1,167 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Starsender (Indonesia): an UNOFFICIAL WhatsApp gateway. It drives a WhatsApp session linked to a phone (QR scan, a phone or
+# an Android emulator), it is not the Meta WhatsApp Business Platform, and WhatsApp can ban the number. experimental.risk
+# below says so; use whatsapp_business or rangka_whatsapp for business-critical messages.
+# Docs (official, read 26 Nov 2026; Docusaurus site https://docs.starsender.online/docs/home):
+#   send message    https://docs.starsender.online/docs/message-api/kirim-pesan     (POST https://api.starsender.online/api/send)
+#   message detail  https://docs.starsender.online/docs/message-api/detail-pesan    (GET /api/messages/{id})
+#   device detail   https://docs.starsender.online/docs/device-api/detail-device    (GET /api/devices/{id})
+#   device list     https://docs.starsender.online/docs/device-api/list-device      (GET /api/devices)
+#   webhook         https://docs.starsender.online/docs/webhook/ and webhook2, webhook3 (media), webhook_group, webhook_premium
+# Two keys: the DEVICE API key (device menu) authorises sending; the ACCOUNT API key (profile menu) authorises device
+# and message reads. The key goes in the Authorization header as is. Requests and answers are JSON:
+# {success, data, message}. The docs leave `data` empty in every example, so only success and message are mapped and
+# `data` is passed through untouched; Starsender documents no message id in the send answer.
+#
+# WEBHOOK VERIFICATION: Starsender documents no signature, secret or header, so message_in cannot be verified. It
+# carries no money or outcome flag, so rule 11 has nothing to neutralise; treat every field as unauthenticated input.
+# Starsender documents webhooks for incoming messages only (the premium add-on also sends outgoing ones, is_me true): no
+# message-status webhook exists, so no delivered, read or failed flag is offered. Read a sent message with get_message.
+# ONE URL (rule 12): all webhook variants post the same kind of event to one URL; one trigger emits the union of their
+# fields (the base variant has message, from, timestamp, plus device in the +device variant); fields a variant lacks are null.
+name: starsender
+label: {id: Starsender}
+summary:
+  id: Kirim pesan teks dan media WhatsApp lewat gateway tidak resmi Starsender, terima pesan masuk dan baca status perangkat.
+  en: Send WhatsApp text and media through the unofficial Starsender gateway, receive incoming messages and read device status.
+category: messaging
+icon: whatsapp-line
+version: 0.1.0
+vendor: Starsender
+docs: https://docs.starsender.online/docs/home
+hosts: [api.starsender.online]
+auth:
+  type: token
+  fields:
+    - name: device_key
+      label: {id: API key perangkat, en: Device API key}
+      secret: true
+      required: true
+      help: {id: 'Dashboard Starsender > menu Device. Dipakai untuk mengirim pesan'}
+    - name: account_key
+      label: {id: API key akun, en: Account API key}
+      secret: true
+      help: {id: 'Dashboard Starsender > menu Profile. Dipakai untuk membaca perangkat dan detail pesan'}
+triggers:
+  # https://docs.starsender.online/docs/webhook/ (+ webhook2, webhook3, webhook_group, webhook_premium)
+  # Without the premium add-on there is no message_id: message_ref falls back to from + timestamp.
+  - name: message_in
+    label: {id: Pesan masuk (Starsender), en: Incoming message (Starsender)}
+    via: webhook
+    emit:
+      message_ref: "'message_id' in body ? message_id : from + ':' + timestamp"
+      from: from
+      text: message
+      file_url: "'file' in body ? file : null"
+      push_name: "'push_name' in body ? push_name : null"
+      chat_type: "'chat_type' in body ? chat_type : null"
+      is_group: "'is_group' in body ? is_group : false"
+      from_me: "'is_me' in body ? is_me : false"
+      is_mentioned: "'is_mentioned' in body ? is_mentioned : false"
+      quoted_message: "'quoted_message' in body ? quoted_message : null"
+      group_name: "'group_name' in body ? group_name : null"
+      device: "'device' in body ? device : null"
+      device_id: "'device_id' in body ? device_id : null"
+      device_name: "'device_name' in body ? device_name : null"
+      at: timestamp
+actions:
+  # https://docs.starsender.online/docs/message-api/kirim-pesan (messageType text; to may start with 0 or the country code)
+  - name: send_text
+    label: {id: Kirim pesan teks, en: Send a text message}
+    request:
+      method: POST
+      url: https://api.starsender.online/api/send
+      headers:
+        Authorization: '{auth.device_key}'
+        Content-Type: application/json
+      body:
+        messageType: text
+        to: '{input.to}'
+        body: '{input.text}'
+    input:
+      - {name: to, type: phone, required: true, help: {id: 'Boleh diawali 0 atau kode negara'}}
+      - {name: text, type: text, required: true}
+      - {name: message_ref, type: data, required: true, help: {id: 'ID unik pesan dari kita, kunci idempotensi kernel (Starsender tidak punya)'}}
+    output:
+      ok: success
+      note: message
+    retry: {max: 2, backoff: exponential, on: [429]}
+    idempotency: input.message_ref
+  # Same endpoint, messageType media with a file URL (https://docs.starsender.online/docs/message-api/kirim-pesan)
+  - name: send_media
+    label: {id: Kirim media, en: Send media}
+    request:
+      method: POST
+      url: https://api.starsender.online/api/send
+      headers:
+        Authorization: '{auth.device_key}'
+        Content-Type: application/json
+      body:
+        messageType: media
+        to: '{input.to}'
+        body: '{input.caption}'
+        file: '{input.file_url}'
+    input:
+      - {name: to, type: phone, required: true}
+      - {name: file_url, type: data, required: true, help: {id: 'URL berkas'}}
+      - {name: caption, type: text, help: {id: 'Teks pendamping'}}
+      - {name: message_ref, type: data, required: true}
+    output:
+      ok: success
+      note: message
+    retry: {max: 2, backoff: exponential, on: [429]}
+    idempotency: input.message_ref
+  # https://docs.starsender.online/docs/message-api/detail-pesan (account key)
+  - name: get_message
+    label: {id: Detail pesan, en: Message detail}
+    request:
+      method: GET
+      url: https://api.starsender.online/api/messages/{input.id}
+      headers:
+        Authorization: '{auth.account_key}'
+    input:
+      - {name: id, type: data, required: true, help: {id: 'ID pesan Starsender'}}
+    output:
+      ok: success
+      note: message
+      data: data
+    retry: {max: 2, backoff: exponential, on: [429]}
+  # https://docs.starsender.online/docs/device-api/detail-device (account key); the connection status is in data
+  - name: get_device
+    label: {id: Detail dan status perangkat, en: Device detail and status}
+    request:
+      method: GET
+      url: https://api.starsender.online/api/devices/{input.id}
+      headers:
+        Authorization: '{auth.account_key}'
+    input:
+      - {name: id, type: data, required: true, help: {id: 'ID perangkat di Starsender'}}
+    output:
+      ok: success
+      note: message
+      data: data
+    retry: {max: 2, backoff: exponential, on: [429]}
+  # https://docs.starsender.online/docs/device-api/list-device (account key)
+  - name: list_devices
+    label: {id: Daftar perangkat, en: List devices}
+    request:
+      method: GET
+      url: https://api.starsender.online/api/devices
+      headers:
+        Authorization: '{auth.account_key}'
+    output:
+      ok: success
+      note: message
+      data: data
+    retry: {max: 2, backoff: exponential, on: [429]}
+limits:
+  rate: 'not published by Starsender; keep to about 6 messages per minute per device (one every 10 s), with the delay parameter for bursts'
+  note:
+    id: 'Tidak ada batas resmi: beri jeda antar pesan dan jangan kirim massal ke orang yang belum setuju.'
+    en: 'No published limit: space messages out and never blast people who did not opt in.'
+experimental:
+  risk:
+    level: unofficial
+    reason: {id: 'API WhatsApp tidak resmi, bukan dari Meta; nomor bisa diblokir WhatsApp', en: 'Unofficial WhatsApp API, not approved by Meta; the number can be banned by WhatsApp'}
+  needs_verification: a shared secret header or an HMAC signature on the webhook, which Starsender does not offer
+  not_mapped: delay and schedule (unix milliseconds) of the send endpoint, the rotator endpoint, group send and the contact, campaign and agency APIs

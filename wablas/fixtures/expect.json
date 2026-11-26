@@ -1,0 +1,15 @@
+{
+  "message_in.json": {"message_ref": "CONTOH0001", "from": "6281200000002", "text": "Halo, ada stok?", "message_type": "text", "is_group": false, "from_me": false, "device_number": "6281200000001", "group_subject": ""},
+  "message_in_group.json": {"is_group": true, "group_subject": "Grup Contoh", "from": "120363000000000001"},
+  "message_in_image.json": {"message_type": "image", "file_url": "https://contoh.example/berkas/contoh.jpeg", "mime_type": "image/jpeg", "file_name": "contoh.jpeg"},
+  "message_status.json": {"message_ref": "5be46e84-0000-4000-8000-contoh0001", "status": "delivered", "delivered": false, "read": false, "failed": false},
+  "message_status_read.json": {"status": "read", "note": null, "delivered": false, "read": false, "failed": false},
+  "message_status_rejected.json": {"status": "rejected", "note": "number not registered", "failed": false, "delivered": false},
+  "device_status.json": {"device_ref": "CONTOH:2026-11-26T04:56:02.41114184Z", "status": "connected", "device_number": "6281200000001"},
+  "device_status_disconnected.json": {"status": "disconnected", "note": "device disconnected"},
+  "send_text.json": {"ok": true, "message_ref": "5be46e84-0000-4000-8000-contoh0001", "message_status": "pending", "ref_id": "INV-CONTOH-0001:1", "quota": 97, "device_id": "CONTOH"},
+  "send_image.json": {"ok": true, "message_status": "pending", "note": null},
+  "send_document.json": {"ok": true, "message_ref": "5be46e84-0000-4000-8000-contoh0002"},
+  "send_video.json": {"ok": true, "message_status": "pending"},
+  "get_device_info.json": {"ok": true, "device_status": "connected", "active": true, "quota": 91, "device_number": "6281200000001"}
+}

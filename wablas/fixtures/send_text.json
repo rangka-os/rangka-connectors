@@ -1,0 +1,1 @@
+{"status": true, "message": "Message is pending and waiting to be processed", "data": {"device_id": "CONTOH", "quota": 97, "messages": [{"id": "5be46e84-0000-4000-8000-contoh0001", "phone": "6281200000002", "message": "Halo dari contoh", "status": "pending", "ref_id": "INV-CONTOH-0001:1"}]}}

@@ -1,0 +1,170 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Fonnte (Indonesia): an UNOFFICIAL WhatsApp gateway. It drives a WhatsApp session linked to a phone number (QR scan), it
+# is not the Meta WhatsApp Business Platform, and WhatsApp can ban the number. experimental.risk below says so; use
+# whatsapp_business or rangka_whatsapp for business-critical messages.
+# Docs (official, read 26 Nov 2026; index https://docs.fonnte.com/):
+#   send message     https://docs.fonnte.com/api-send-message/        (POST https://api.fonnte.com/send)
+#   device profile   https://docs.fonnte.com/api-device-profile/      (POST https://api.fonnte.com/device)
+#   incoming message https://docs.fonnte.com/webhook-reply-message/
+#   message status   https://docs.fonnte.com/webhook-update-message-status/ and https://docs.fonnte.com/message-status/
+#   device status    https://docs.fonnte.com/webhook-device-status/
+#   webhook setup    https://docs.fonnte.com/webhook-url/              (Device > Edit; auto read must be On)
+#   file limits      https://docs.fonnte.com/file-limitation/
+# Auth: the device token goes in the Authorization header, without "Bearer" (https://docs.fonnte.com/token-api-key/).
+# Requests are form fields (the documented examples use multipart/form-data and form posts); answers are JSON. A failed
+# request is still an answer with `status: false` and a `reason`, so a flow checks `ok` of the answer.
+# Acceptance is not delivery: a send answers "success! message in queue" with the message id (id[0]).
+#
+# WEBHOOK VERIFICATION: Fonnte documents none (no signature, no secret, no custom header), so no trigger can be
+# verified (rule 11): delivered, read and failed are the constant false and the raw status / state fields are emitted;
+# the real expressions are under experimental.flags. A flow takes the outcome of a send only from a status read it
+# controls, never from these flags. Keep the hook URL hard to guess (the path token is the org's own).
+#
+# ONE URL, ONE TRIGGER (rule 12): the device has one Webhook field (Device > Edit); the docs show incoming messages,
+# message status and device status as payloads of that webhook, with no per-type URL. So ONE trigger `event` emits every
+# shape (`kind` = message | status | device, other shapes' fields null) and a flow filters on kind. The per-type split is
+# under experimental.webhook_split.
+#
+# Idempotency: Fonnte has no idempotency key; the kernel's key is input.message_ref. The send answer's id is the
+# vendor's message id, and the status webhook carries it back as `id`, so it is the stable reference of a sent message.
+# An incoming message has only `inboxid` (kept 3 days) as an id.
+name: fonnte
+label: {id: Fonnte}
+summary:
+  id: Kirim pesan teks dan media WhatsApp lewat gateway tidak resmi Fonnte, terima pesan masuk, status pesan dan status perangkat.
+  en: Send WhatsApp text and media through the unofficial Fonnte gateway, receive incoming messages, message status and device status.
+category: messaging
+icon: whatsapp-line
+version: 0.1.0
+vendor: Fonnte
+docs: https://docs.fonnte.com/
+hosts: [api.fonnte.com]
+auth:
+  type: token
+  fields:
+    - name: token
+      label: {id: Token perangkat, en: Device token}
+      secret: true
+      required: true
+      help: {id: 'Dashboard Fonnte > Device > Token (tombol Token menyalin token perangkat). Tanpa kata Bearer'}
+triggers:
+  - name: event
+    label: {id: 'Pesan masuk, status pesan dan status perangkat (Fonnte)', en: 'Incoming message, message status and device status (Fonnte)'}
+    via: webhook
+    emit:
+      kind: "'sender' in body ? 'message' : 'id' in body ? 'status' : 'device'"
+      device: device
+      # message: inboxid (to reply with); status: the id the send answer returned; device: none
+      message_ref: "'sender' in body ? ('inboxid' in body ? inboxid : null) : 'id' in body ? id : null"
+      from: "'sender' in body ? sender : null"
+      sender_name: "'sender' in body && 'name' in body ? name : null"
+      text: "'sender' in body && 'message' in body ? message : null"
+      group_member: "'sender' in body && 'member' in body ? member : null"
+      location: "'sender' in body && 'location' in body ? location : null"
+      file_url: "'sender' in body && 'url' in body ? url : null"
+      file_name: "'sender' in body && 'filename' in body ? filename : null"
+      file_extension: "'sender' in body && 'extension' in body ? extension : null"
+      # status: the status of the message (sent, pending, ...); device: connect | disconnect
+      status: "'sender' in body ? null : status"
+      state: "'state' in body ? state : null"
+      state_id: "'stateid' in body ? stateid : null"
+      reason: "'reason' in body ? reason : null"
+      at: "'timestamp' in body ? timestamp : null"
+      delivered: 'false == true'
+      read: 'false == true'
+      failed: 'false == true'
+actions:
+  # https://docs.fonnte.com/api-send-message/
+  # HTTP 200 with status false is a failure (token invalid, input invalid, insufficient quota, target invalid, ...).
+  - name: send_text
+    label: {id: Kirim pesan teks, en: Send a text message}
+    request:
+      method: POST
+      url: https://api.fonnte.com/send
+      headers:
+        Authorization: '{auth.token}'
+        Content-Type: application/x-www-form-urlencoded
+      body:
+        target: '{input.to}'
+        message: '{input.text}'
+    input:
+      - {name: to, type: phone, required: true, help: {id: 'Nomor tujuan; 08... diubah ke 62... oleh Fonnte. Kirim satu nomor per panggilan'}}
+      - {name: text, type: text, required: true, help: {id: 'Maksimal 60.000 karakter'}}
+      - {name: message_ref, type: data, required: true, help: {id: 'ID unik pesan dari kita, kunci idempotensi kernel (Fonnte tidak punya)'}}
+    output:
+      ok: status
+      message_ref: id[0]
+      request_ref: requestid
+      process: process
+      detail: detail
+      reason: reason
+    retry: {max: 2, backoff: exponential, on: [429]}
+    idempotency: input.message_ref
+  # https://docs.fonnte.com/api-send-message/ (url, message as caption) and https://docs.fonnte.com/file-limitation/
+  # url must be a public direct link to the file (not a web page, not localhost); sending by url needs the super,
+  # advanced or ultra package. Allowed: png jpg jpeg webp, mp4, pdf doc docx xls xlsx csv txt, mp3; 10 MB by the
+  # file-limitation page (the send page says 4 MB: keep files small).
+  - name: send_media
+    label: {id: 'Kirim media (gambar, video, dokumen, audio)', en: 'Send media (image, video, document, audio)'}
+    request:
+      method: POST
+      url: https://api.fonnte.com/send
+      headers:
+        Authorization: '{auth.token}'
+        Content-Type: application/x-www-form-urlencoded
+      body:
+        target: '{input.to}'
+        url: '{input.file_url}'
+        message: '{input.caption}'
+    input:
+      - {name: to, type: phone, required: true}
+      - {name: file_url, type: data, required: true, help: {id: 'Link langsung ke berkas, bukan halaman web. Maksimal 4 MB'}}
+      - {name: caption, type: text, help: {id: 'Teks pendamping'}}
+      - {name: message_ref, type: data, required: true}
+    output:
+      ok: status
+      message_ref: id[0]
+      request_ref: requestid
+      process: process
+      detail: detail
+      reason: reason
+    retry: {max: 2, backoff: exponential, on: [429]}
+    idempotency: input.message_ref
+  # https://docs.fonnte.com/api-device-profile/ (the page says the call is rate-limited: prefer the device status webhook)
+  - name: get_device
+    label: {id: Status perangkat, en: Device status}
+    request:
+      method: POST
+      url: https://api.fonnte.com/device
+      headers:
+        Authorization: '{auth.token}'
+    output:
+      ok: status
+      device: device
+      device_status: device_status
+      name: name
+      package: package
+      quota: quota
+      messages: messages
+      expired: expired
+      reason: reason
+limits:
+  rate: 'not published by Fonnte; keep to about 6 messages per minute per device (one every 10 s), with delay between targets'
+  note:
+    id: 'Tidak ada batas resmi: beri jeda antar pesan dan jangan kirim massal ke orang yang belum setuju.'
+    en: 'No published limit: space messages out and never blast people who did not opt in.'
+experimental:
+  risk:
+    level: unofficial
+    reason: {id: 'API WhatsApp tidak resmi, bukan dari Meta; nomor bisa diblokir WhatsApp', en: 'Unofficial WhatsApp API, not approved by Meta; the number can be banned by WhatsApp'}
+  # Not read by the kernel: what the flags would be once a Fonnte webhook can be verified.
+  flags:
+    failed: "'id' in body && (status == 'invalid' || status == 'failed' || status == 'expired' || status == 'url unreachable')"
+    delivered: not documented. Fonnte lists no delivered or read status (https://docs.fonnte.com/message-status/) and does not list the values of `state`
+    read: not documented, same reason
+  needs_verification: a shared secret header or an HMAC signature on the webhook, which Fonnte does not offer
+  webhook_split:
+    message: payload has sender (incoming message)
+    status: payload has id and no sender (message status)
+    device: payload has neither (device status)
+    note: one URL per kind, if Fonnte documents several webhook URLs per device (or a per-type route in the kernel)
