@@ -1,0 +1,169 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# DocuSign eSignature REST API v2.1: send a document for signature (an envelope), read its status, download the signed
+# PDF, and receive DocuSign Connect notifications when an envelope is sent, completed, declined or voided.
+# Docs: https://developers.docusign.com/docs/esign-rest-api/ (reference per action below).
+# Auth: OAuth 2.0 authorization code grant, scope "signature" (access token lives 8 hours by default, refreshed with the
+# refresh token): https://developers.docusign.com/platform/auth/authcode/. Production token endpoint
+# account.docusign.com; the developer sandbox uses account-d.docusign.com and demo.docusign.net (see README).
+# Every call goes to the account's base URI, {auth.base_host}, with the account id in the path.
+# Webhook: DocuSign Connect signs the raw body with HMAC-SHA256 (key from the Connect configuration), base64, in
+# X-DocuSign-Signature-1 (-2, -3 ... for more keys): https://developers.docusign.com/platform/webhooks/connect/validate/
+# Connect lets the owner register one URL per configuration, so one trigger emits every event (rule 12). The signature
+# covers the whole body, so the outcome flags are verified and may carry meaning.
+# Body fields are those of the OpenAPI spec (github.com/docusign/OpenAPI-Specifications, esignature.rest.swagger-v2.1.json):
+# definitions envelopeDefinition, document, signer (email, name, recipientId, routingOrder, tabs), EnvelopeRecipientTabs
+# (signHereTabs) and signHere (anchorString; anchorUnits defaults to pixels, so it is left out).
+# Idempotency: DocuSign has no idempotency key; create_envelope carries one for the kernel (external_id + document).
+# Needs from the kernel: a binary (PDF) answer for download_document, see README.
+name: docusign
+label: {id: DocuSign}
+summary:
+  id: Kirim dokumen untuk ditandatangani, pantau statusnya dan unduh hasilnya lewat DocuSign.
+  en: Send documents for signature, track their status and download the signed result through DocuSign.
+category: other
+icon: quill-pen-line
+version: 0.1.0
+vendor: DocuSign
+docs: https://developers.docusign.com/docs/esign-rest-api/
+hosts: [demo.docusign.net, www.docusign.net, na2.docusign.net, na3.docusign.net, na4.docusign.net, eu.docusign.net, au.docusign.net, ca.docusign.net]
+auth:
+  type: oauth2
+  token_url: https://account.docusign.com/oauth/token
+  fields:
+    - name: client_id
+      label: {id: Integration key}
+      required: true
+      help: {id: 'DocuSign Admin > Apps and Keys > integration key'}
+    - name: client_secret
+      label: {id: Secret key}
+      secret: true
+      required: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: Diisi setelah pemilik menyetujui akses (scope signature)}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+    - name: account_id
+      label: {id: API account ID}
+      required: true
+      help: {id: 'GUID akun di Apps and Keys'}
+    - name: base_host
+      label: {id: Server akun}
+      required: true
+      help: {id: 'Host base URI akun, mis. demo.docusign.net untuk uji, www.docusign.net atau na2.docusign.net (lihat /oauth/userinfo)'}
+    - name: connect_hmac_key
+      label: {id: Kunci HMAC Connect}
+      secret: true
+      required: true
+      help: {id: 'Dibuat di Connect > konfigurasi > HMAC. Dipakai memeriksa tanda tangan notifikasi'}
+triggers:
+  # https://developers.docusign.com/platform/webhooks/connect/json-sim-event-model/ (JSON SIM event model)
+  # Register /hooks/<org>/docusign/envelope_event as the Connect configuration URL, JSON SIM, events envelope-sent,
+  # envelope-completed, envelope-declined, envelope-voided (and recipient events if wanted), with "Include data" for
+  # envelope summary and HMAC on.
+  - name: envelope_event
+    label: {id: Perubahan status amplop DocuSign}
+    via: webhook
+    verify:
+      signature:
+        # header names match case-insensitively: the kernel reads it with Go's http.Header.Get (webhook.go verify)
+        header: X-DocuSign-Signature-1
+        alg: hmac-sha256
+        key: connect_hmac_key
+        encoding: base64
+    emit:
+      # event name as DocuSign sends it: envelope-sent, envelope-completed, envelope-declined, envelope-voided, recipient-completed ...
+      kind: event
+      # the envelope id: stable per envelope, with the event name it is the idempotency reference
+      envelope_ref: data.envelopeId
+      # one event name is sent once per change, retries repeat the same generatedDateTime
+      event_ref: data.envelopeId + ':' + event + ':' + generatedDateTime
+      account_id: data.accountId
+      recipient_id: "'recipientId' in data ? data.recipientId : null"
+      # envelopeSummary is present only when the configuration includes envelope data
+      status: "'envelopeSummary' in data ? data.envelopeSummary.status : null"
+      email_subject: "'envelopeSummary' in data ? data.envelopeSummary.emailSubject : null"
+      status_changed_at: "'envelopeSummary' in data ? data.envelopeSummary.statusChangedDateTime : null"
+      # completed means every signer has signed
+      signed: event == 'envelope-completed'
+      declined: event == 'envelope-declined' || event == 'recipient-declined'
+      voided: event == 'envelope-voided'
+      generated_at: generatedDateTime
+actions:
+  # https://developers.docusign.com/docs/esign-rest-api/reference/envelopes/envelopes/create/
+  - name: create_envelope
+    label: {id: Kirim dokumen untuk ditandatangani}
+    request:
+      method: POST
+      url: https://{auth.base_host}/restapi/v2.1/accounts/{auth.account_id}/envelopes
+      body:
+        emailSubject: '{input.email_subject}'
+        status: '{input.status}'
+        documents:
+          - documentBase64: '{input.document_base64}'
+            name: '{input.document_name}'
+            fileExtension: '{input.file_extension}'
+            documentId: '1'
+        recipients:
+          signers:
+            - email: '{input.signer_email}'
+              name: '{input.signer_name}'
+              recipientId: '1'
+              routingOrder: '1'
+              tabs:
+                signHereTabs:
+                  - anchorString: '{input.anchor}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor dokumen kita, hanya untuk kunci idempoten'}}
+      - {name: email_subject, type: data, required: true, help: {id: 'Maks 100 huruf'}}
+      - {name: document_base64, type: data, required: true, help: {id: 'Isi dokumen dalam base64'}}
+      - {name: document_name, type: data, required: true}
+      - {name: file_extension, type: data, default: "'pdf'", help: {id: Wajib bila bukan PDF}}
+      - {name: signer_email, type: data, required: true}
+      - {name: signer_name, type: data, required: true}
+      - {name: anchor, type: data, default: "'/sig1/'", help: {id: 'Teks di dokumen tempat kotak tanda tangan diletakkan'}}
+      - {name: status, type: data, default: "'sent'", help: {id: 'sent mengirim, created menyimpan draf'}}
+    output:
+      envelope_ref: envelopeId
+      status: status
+      status_changed_at: statusDateTime
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id + ':' + input.document_name
+  # https://developers.docusign.com/docs/esign-rest-api/reference/envelopes/envelopes/get/
+  - name: get_envelope
+    label: {id: Cek status amplop}
+    request:
+      method: GET
+      url: https://{auth.base_host}/restapi/v2.1/accounts/{auth.account_id}/envelopes/{input.envelope_ref}
+    input:
+      - {name: envelope_ref, type: data, required: true, help: {id: envelopeId dari create_envelope}}
+    output:
+      envelope_ref: envelopeId
+      status: status
+      signed: status == 'completed'
+      declined: status == 'declined'
+      voided: status == 'voided'
+      completed_at: "'completedDateTime' in response ? completedDateTime : null"
+      declined_at: "'declinedDateTime' in response ? declinedDateTime : null"
+      voided_at: "'voidedDateTime' in response ? voidedDateTime : null"
+      voided_reason: "'voidedReason' in response ? voidedReason : null"
+      expires_at: "'expireDateTime' in response ? expireDateTime : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.envelope_ref
+  # https://developers.docusign.com/docs/esign-rest-api/reference/envelopes/envelopedocuments/get/
+  # documentId "combined" is one PDF of all documents (with the certificate of completion by default). The answer is
+  # a PDF byte stream, not JSON: no output is mapped until the kernel can keep a binary answer (README).
+  - name: download_document
+    label: {id: Unduh dokumen bertanda tangan}
+    request:
+      method: GET
+      url: https://{auth.base_host}/restapi/v2.1/accounts/{auth.account_id}/envelopes/{input.envelope_ref}/documents/{input.document_id}
+    input:
+      - {name: envelope_ref, type: data, required: true}
+      - {name: document_id, type: data, default: "'combined'", help: {id: 'combined, archive (ZIP), certificate atau nomor dokumen'}}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  rate: per DocuSign account and integration key
+  note: {id: 'Polling status dibatasi satu kali per 15 menit per amplop; pakai Connect untuk kabar langsung'}

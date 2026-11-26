@@ -1,0 +1,8 @@
+{
+  "envelopeId": "contoh-amplop-1",
+  "status": "completed",
+  "sentDateTime": "2026-11-26T03:15:56Z",
+  "completedDateTime": "2026-11-26T04:00:00Z",
+  "expireDateTime": "2027-03-26T03:15:56Z",
+  "emailSubject": "Perjanjian contoh"
+}

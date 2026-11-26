@@ -1,0 +1,120 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Verihubs (Indonesia): e-KYC checks. verify_nik asks the authoritative partner (Dukcapil data) whether a NIK, a name
+# and a birth date match; compare_faces compares a selfie with the KTP photo; check_liveness tells a live face from a
+# spoof. Docs: https://docs.verihubs.com/ (pages per action below).
+# Auth: two headers on every call, App-ID and API-Key from the Verihubs Client Dashboard > Application. A Sandbox
+# App-ID answers verify_nik with a dummy all-true result and a Testing mode account has a call quota (403).
+# No webhooks: these calls answer synchronously, and the public docs show no callback, so there is no trigger.
+# Idempotency: verify_nik takes a reference_id that must be unique per transaction; it is the kernel's idempotency key.
+# `type: token` below applies nothing by itself (Verihubs has no bearer or basic scheme): the secrets reach Verihubs only
+# through the App-ID and API-Key headers each action carries, so every new action MUST carry both headers.
+# The flag `verified` is read from Verihubs's own answer to our call, never from a webhook.
+# Personal data: a NIK, a name and face images go to Verihubs; nothing here stores them, outputs carry results only.
+name: verihubs
+label: {id: Verihubs}
+summary:
+  id: Cek NIK, bandingkan wajah dengan KTP dan uji liveness lewat Verihubs.
+  en: Check a NIK, compare a face with the ID card and test liveness through Verihubs.
+category: other
+icon: shield-user-line
+version: 0.1.0
+vendor: Verihubs
+docs: https://docs.verihubs.com/
+hosts: [api.verihubs.com]
+auth:
+  type: token
+  fields:
+    - name: app_id
+      label: {id: App-ID}
+      required: true
+      help: {id: 'Client Dashboard Verihubs > Application. ID sandbox untuk uji (hasil contoh), ID produksi untuk data asli'}
+    - name: api_key
+      label: {id: API-Key}
+      secret: true
+      required: true
+      help: {id: 'Pasangan dari App-ID yang sama; mencampur sandbox dan produksi memberi 401'}
+actions:
+  # https://docs.verihubs.com/docs/id-verification-request-response
+  - name: verify_nik
+    label: {id: Cek kecocokan NIK}
+    request:
+      method: POST
+      url: https://api.verihubs.com/data-verification/id-verification/verify
+      headers:
+        App-ID: '{auth.app_id}'
+        API-Key: '{auth.api_key}'
+      body:
+        nik: '{input.nik}'
+        name: '{input.name}'
+        birth_date: '{input.birth_date}'
+        reference_id: '{input.reference_id}'
+    input:
+      - {name: reference_id, type: data, required: true, help: {id: 'Unik per transaksi (mis. nomor pengajuan)'}}
+      - {name: nik, type: data, required: true, help: {id: '16 angka sesuai KTP'}}
+      - {name: name, type: data, required: true, help: {id: 'Nama lengkap sesuai KTP, huruf saja'}}
+      - {name: birth_date, type: data, required: true, help: {id: 'DD-MM-YYYY'}}
+    output:
+      verification_ref: data.id
+      reference_id: data.reference_id
+      nik_match: data.nik == true
+      name_match: data.name == true
+      birth_date_match: data.birth_date == true
+      # all three fields matched at the authoritative partner; null (not checked, e.g. NIK not found) is not a match
+      verified: data.nik == true && data.name == true && data.birth_date == true
+    retry: {max: 2, backoff: exponential, on: [500, 502, 503]}
+    idempotency: input.reference_id
+  # https://docs.verihubs.com/docs/compare
+  - name: compare_faces
+    label: {id: Bandingkan wajah}
+    request:
+      method: POST
+      url: https://api.verihubs.com/v1/face/compare
+      headers:
+        App-ID: '{auth.app_id}'
+        API-Key: '{auth.api_key}'
+      body:
+        image_1: '{input.image_1}'
+        image_2: '{input.image_2}'
+        is_liveness: '{input.check_liveness}'
+        threshold: '{input.threshold}'
+        image_1_id: '{input.image_1_is_id}'
+        image_2_id: '{input.image_2_is_id}'
+    input:
+      - {name: reference_id, type: data, required: true, help: {id: 'Hanya untuk kunci idempoten kernel'}}
+      - {name: image_1, type: data, required: true, help: {id: 'Base64 atau URL, JPEG/PNG maks 5MB'}}
+      - {name: image_2, type: data, required: true}
+      - {name: threshold, type: data, default: "'moderate'", help: {id: 'basic, moderate atau high'}}
+      - {name: check_liveness, type: check, default: 'true'}
+      - {name: image_1_is_id, type: check, default: 'false', help: {id: 'Gambar 1 adalah KTP, ambil wajahnya saja'}}
+      - {name: image_2_is_id, type: check, default: 'false'}
+    output:
+      session_ref: session_id
+      status_code: status_code
+      verified: similarity_status == true
+    retry: {max: 2, backoff: exponential, on: [500, 502, 503]}
+    idempotency: input.reference_id
+  # https://docs.verihubs.com/docs/liveness
+  - name: check_liveness
+    label: {id: Uji liveness wajah}
+    request:
+      method: POST
+      url: https://api.verihubs.com/v1/face/liveness
+      headers:
+        App-ID: '{auth.app_id}'
+        API-Key: '{auth.api_key}'
+      body:
+        image: '{input.image}'
+        validate_liveness: true
+    input:
+      - {name: reference_id, type: data, required: true, help: {id: 'Hanya untuk kunci idempoten kernel'}}
+      - {name: image, type: data, required: true, help: {id: 'Base64 atau URL, JPEG/PNG maks 5MB'}}
+    output:
+      session_ref: session_id
+      status_code: status_code
+      faces: nface
+      # liveness.status is true in the docs' sample and described as real or spoof: both spellings count as live
+      verified: liveness.status == true || liveness.status == 'real'
+    retry: {max: 2, backoff: exponential, on: [500, 502, 503]}
+    idempotency: input.reference_id
+limits:
+  note: {id: 'Mode uji punya kuota; lewat kuota dijawab 403. 429 berarti identitas sama dikirim terlalu cepat, tunggu 10 detik'}

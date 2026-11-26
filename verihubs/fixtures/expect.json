@@ -1,0 +1,8 @@
+{
+  "verify_nik.json": {"verification_ref": "00000000-0000-4000-8000-000000000001", "reference_id": "contoh-ref-1", "nik_match": true, "name_match": true, "birth_date_match": true, "verified": true},
+  "verify_nik_mismatch.json": {"nik_match": true, "name_match": false, "birth_date_match": false, "verified": false},
+  "compare_faces.json": {"session_ref": "contoh-sesi-1", "status_code": "FACE-3", "verified": true},
+  "compare_faces_mismatch.json": {"verified": false},
+  "check_liveness.json": {"session_ref": "contoh-sesi-3", "faces": 1, "verified": true},
+  "check_liveness_spoof.json": {"faces": 1, "verified": false}
+}

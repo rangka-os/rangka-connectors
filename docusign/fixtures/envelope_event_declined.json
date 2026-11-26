@@ -1,0 +1,19 @@
+{
+  "event": "envelope-declined",
+  "apiVersion": "v2.1",
+  "uri": "/restapi/v2.1/accounts/contoh-akun/envelopes/contoh-amplop-1",
+  "retryCount": 0,
+  "configurationId": 10000001,
+  "generatedDateTime": "2026-11-26T03:15:56.3570000Z",
+  "data": {
+    "accountId": "contoh-akun",
+    "userId": "contoh-pengguna",
+    "envelopeId": "contoh-amplop-1",
+    "envelopeSummary": {
+      "status": "declined",
+      "emailSubject": "Perjanjian contoh",
+      "statusChangedDateTime": "2026-11-26T03:15:56.3000000Z",
+      "recipients": {}
+    }
+  }
+}

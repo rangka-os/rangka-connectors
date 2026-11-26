@@ -1,0 +1,1 @@
+{"message": "Face liveness is successful", "session_id": "contoh-sesi-3", "status_code": "FACE-14", "timestamp": 1790000000.3, "nface": 1, "liveness": {"status": true, "probability": "100"}}

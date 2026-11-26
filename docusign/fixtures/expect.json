@@ -1,0 +1,56 @@
+{
+  "envelope_event.json": {
+    "kind": "envelope-sent",
+    "envelope_ref": "contoh-amplop-1",
+    "status": "sent",
+    "signed": false,
+    "declined": false,
+    "voided": false,
+    "recipient_id": null
+  },
+  "envelope_event_completed.json": {
+    "kind": "envelope-completed",
+    "status": "completed",
+    "signed": true,
+    "declined": false,
+    "voided": false
+  },
+  "envelope_event_declined.json": {
+    "kind": "envelope-declined",
+    "status": "declined",
+    "signed": false,
+    "declined": true,
+    "voided": false
+  },
+  "envelope_event_voided.json": {
+    "kind": "envelope-voided",
+    "status": "voided",
+    "signed": false,
+    "declined": false,
+    "voided": true
+  },
+  "envelope_event_recipient.json": {
+    "kind": "recipient-completed",
+    "status": null,
+    "signed": false,
+    "recipient_id": "1"
+  },
+  "create_envelope.json": {
+    "envelope_ref": "contoh-amplop-1",
+    "status": "sent"
+  },
+  "get_envelope.json": {
+    "status": "completed",
+    "signed": true,
+    "declined": false,
+    "voided": false,
+    "completed_at": "2026-11-26T04:00:00Z",
+    "declined_at": null
+  },
+  "get_envelope_declined.json": {
+    "status": "declined",
+    "signed": false,
+    "declined": true,
+    "completed_at": null
+  }
+}
