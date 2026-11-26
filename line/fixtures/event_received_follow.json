@@ -1,0 +1,4 @@
+{"destination": "Ucontoh00000000000000000000000bot",
+ "item": {"type": "follow", "mode": "active", "timestamp": 1790000003000, "webhookEventId": "01CONTOH0000000000000EVT04",
+          "deliveryContext": {"isRedelivery": false}, "replyToken": "contohreplytoken0000000000000004",
+          "source": {"type": "user", "userId": "Ucontoh0000000000000000000000003"}}}

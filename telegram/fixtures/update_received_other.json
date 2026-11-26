@@ -1,0 +1,1 @@
+{"update_id": 900000006, "my_chat_member": {"chat": {"id": 7000001, "type": "private"}, "from": {"id": 7000001, "is_bot": false, "first_name": "Contoh"}, "date": 1790000300, "old_chat_member": {"status": "member"}, "new_chat_member": {"status": "kicked"}}}

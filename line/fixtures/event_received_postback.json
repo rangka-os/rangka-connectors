@@ -1,0 +1,5 @@
+{"destination": "Ucontoh00000000000000000000000bot",
+ "item": {"type": "postback", "mode": "active", "timestamp": 1790000002000, "webhookEventId": "01CONTOH0000000000000EVT03",
+          "deliveryContext": {"isRedelivery": false}, "replyToken": "contohreplytoken0000000000000003",
+          "source": {"type": "user", "userId": "Ucontoh0000000000000000000000001"},
+          "postback": {"data": "aksi=konfirmasi&faktur=INV-2026-00007"}}}

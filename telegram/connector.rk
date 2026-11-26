@@ -1,0 +1,94 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Telegram Bot API: receive the updates of a bot (messages, edited messages, channel posts, button presses) on a webhook.
+# Docs: https://core.telegram.org/bots/api (setWebhook, Update, Message, CallbackQuery), https://core.telegram.org/bots/webhooks
+# Webhook: when the owner registers the URL with setWebhook and a `secret_token`, Telegram sends that token in the header
+# X-Telegram-Bot-Api-Secret-Token with every update. It is a static shared secret, not an HMAC: the kernel compares it
+# (verify.header + equals, as xendit does) and refuses an update without it.
+# Routing (rule 12): one webhook URL per bot, every update type on it, so ONE trigger, update_received. An Update holds at most
+# one of message, edited_message, channel_post, callback_query, ...; `kind` names which one (other update types, for
+# example my_chat_member, give kind 'other') and flows filter on it.
+# Idempotency: update_id is emitted as update_ref (it only grows; Telegram resends an update until the webhook answers 2xx).
+# No money flags: the connector carries no payments.
+#
+# BLOCKED, actions (sendMessage, sendPhoto, sendDocument, setWebhook): the Bot API takes the bot token in the URL PATH,
+# https://api.telegram.org/bot<token>/<method>, and accepts no header or query form of it. The 0.5 validator refuses an
+# action that puts a secret in the URL (secret_misplaced; allow_secret_in covers only the query string) and the renderer
+# would not scrub a path secret, so the actions are NOT declared as `actions:` here. They are written out under
+# `experimental.actions` and the connector stays trigger-only until the kernel allows a path secret
+# (see README, "Needs from the kernel"). Never fake it with a non-secret field: the token would be stored in clear, shown
+# in logs and not scrubbed.
+name: telegram
+label: {id: Telegram Bot}
+summary:
+  id: Terima pesan dan klik tombol dari bot Telegram lewat webhook.
+  en: Receive messages and button presses of a Telegram bot through a webhook.
+category: messaging
+icon: telegram-line
+version: 0.1.0
+vendor: Telegram
+docs: https://core.telegram.org/bots/api
+hosts: [api.telegram.org]
+auth:
+  type: token
+  fields:
+    - name: webhook_secret
+      label: {id: Secret token webhook}
+      secret: true
+      required: true
+      help: {id: '1 sampai 256 karakter A-Z a-z 0-9 _ -; isi yang sama dengan secret_token di setWebhook'}
+    - name: bot_token
+      label: {id: Bot token}
+      secret: true
+      help: {id: 'Dari @BotFather. Belum dipakai: aksi Telegram menunggu kernel mengizinkan secret di path URL'}
+triggers:
+  # https://core.telegram.org/bots/api#update, #message, #callbackquery
+  - name: update_received
+    label: {id: Update masuk dari Telegram}
+    via: webhook
+    verify:
+      header: X-Telegram-Bot-Api-Secret-Token
+      equals: auth.webhook_secret
+    emit:
+      update_ref: update_id
+      kind: "'message' in body ? 'message' : 'edited_message' in body ? 'edited_message' : 'channel_post' in body ? 'channel_post' : 'callback_query' in body ? 'callback_query' : 'other'"
+      chat_id: "'message' in body ? message.chat.id : 'edited_message' in body ? edited_message.chat.id : 'channel_post' in body ? channel_post.chat.id : 'callback_query' in body && 'message' in callback_query ? callback_query.message.chat.id : null"
+      chat_type: "'message' in body ? message.chat.type : 'edited_message' in body ? edited_message.chat.type : 'channel_post' in body ? channel_post.chat.type : 'callback_query' in body && 'message' in callback_query ? callback_query.message.chat.type : null"
+      from_id: "'message' in body && 'from' in message ? message.from.id : 'edited_message' in body && 'from' in edited_message ? edited_message.from.id : 'callback_query' in body ? callback_query.from.id : null"
+      message_id: "'message' in body ? message.message_id : 'edited_message' in body ? edited_message.message_id : 'channel_post' in body ? channel_post.message_id : 'callback_query' in body && 'message' in callback_query ? callback_query.message.message_id : null"
+      text: "'message' in body && 'text' in message ? message.text : 'edited_message' in body && 'text' in edited_message ? edited_message.text : 'channel_post' in body && 'text' in channel_post ? channel_post.text : null"
+      callback_id: "'callback_query' in body ? callback_query.id : null"
+      callback_data: "'callback_query' in body && 'data' in callback_query ? callback_query.data : null"
+# Not read by the kernel. The actions the connector would have once a secret may sit in the URL path. Every call is
+# POST https://api.telegram.org/bot{auth.bot_token}/<method> with a JSON body; the answer is {ok, result} and result is the
+# sent Message (message_id, chat.id, date). Rate limit: about 30 messages per second overall, and no more than one per second
+# to one chat (https://core.telegram.org/bots/faq#my-bot-is-hitting-limits-how-do-i-avoid-this); a 429 answer carries
+# parameters.retry_after seconds.
+experimental:
+  needs: secret allowed in the URL path (render.go scrubs and host-checks it; validate_secrets.go must accept it for these actions)
+  actions:
+    # https://core.telegram.org/bots/api#sendmessage
+    - name: send_message
+      request:
+        url: https://api.telegram.org/bot{auth.bot_token}/sendMessage
+        body: {chat_id: '{input.chat_id}', text: '{input.text}', parse_mode: '{input.parse_mode}', reply_markup: '{input.reply_markup}', disable_notification: '{input.silent}'}
+      output: {message_id: result.message_id, chat_id: result.chat.id}
+    # https://core.telegram.org/bots/api#sendphoto (photo: an HTTP URL Telegram fetches, at most 10 MB)
+    - name: send_photo
+      request:
+        url: https://api.telegram.org/bot{auth.bot_token}/sendPhoto
+        body: {chat_id: '{input.chat_id}', photo: '{input.photo_url}', caption: '{input.caption}'}
+      output: {message_id: result.message_id, chat_id: result.chat.id}
+    # https://core.telegram.org/bots/api#senddocument (document: an HTTP URL, at most 50 MB for a bot)
+    - name: send_document
+      request:
+        url: https://api.telegram.org/bot{auth.bot_token}/sendDocument
+        body: {chat_id: '{input.chat_id}', document: '{input.document_url}', caption: '{input.caption}'}
+      output: {message_id: result.message_id, chat_id: result.chat.id}
+    # https://core.telegram.org/bots/api#setwebhook (secret_token: 1-256 chars of A-Z a-z 0-9 _ -; url must be https)
+    - name: set_webhook
+      request:
+        url: https://api.telegram.org/bot{auth.bot_token}/setWebhook
+        body: {url: '{input.url}', secret_token: '{auth.webhook_secret}', allowed_updates: '{input.allowed_updates}'}
+      output: {ok: ok}
+limits:
+  note: {id: 'Telegram: sekitar 30 pesan per detik per bot dan satu pesan per detik ke satu chat. Webhook hanya di port 443, 80, 88 atau 8443.'}

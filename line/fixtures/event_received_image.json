@@ -1,0 +1,5 @@
+{"destination": "Ucontoh00000000000000000000000bot",
+ "item": {"type": "message", "mode": "active", "timestamp": 1790000004000, "webhookEventId": "01CONTOH0000000000000EVT05",
+          "deliveryContext": {"isRedelivery": false}, "replyToken": "contohreplytoken0000000000000005",
+          "source": {"type": "room", "roomId": "Rcontoh0000000000000000000000001", "userId": "Ucontoh0000000000000000000000001"},
+          "message": {"id": "100000000000005", "type": "image", "contentProvider": {"type": "line"}}}}

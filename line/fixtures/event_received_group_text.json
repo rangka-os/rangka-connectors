@@ -1,0 +1,5 @@
+{"destination": "Ucontoh00000000000000000000000bot",
+ "item": {"type": "message", "mode": "active", "timestamp": 1790000001000, "webhookEventId": "01CONTOH0000000000000EVT02",
+          "deliveryContext": {"isRedelivery": true}, "replyToken": "contohreplytoken0000000000000002",
+          "source": {"type": "group", "groupId": "Ccontoh0000000000000000000000001", "userId": "Ucontoh0000000000000000000000002"},
+          "message": {"id": "100000000000002", "type": "text", "text": "Pesanan sudah sampai"}}}

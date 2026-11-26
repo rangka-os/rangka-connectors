@@ -1,0 +1,151 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# LINE Messaging API (LINE Official Account bot): push, reply and multicast messages, read a user's profile, and receive
+# the events of the account (messages, postbacks, follow, unfollow, join, ...).
+# Docs: https://developers.line.biz/en/reference/messaging-api/ (all calls go to api.line.me; api-data.line.me is only for
+# content and rich menu images, which this connector does not use).
+# Auth: a channel access token (long-lived or stateless, issued in LINE Developers Console > Messaging API) sent as
+# `Authorization: Bearer <token>`; the channel secret checks incoming webhooks.
+# Webhook: LINE signs the raw body with HMAC-SHA256 keyed by the channel secret and sends the base64 digest in the
+# x-line-signature header (https://developers.line.biz/en/docs/messaging-api/verify-webhook-signature/). The kernel checks it
+# (verify.signature, alg hmac-sha256, encoding base64) before any flow runs.
+# Routing (rule 12): LINE lets the owner register ONE webhook URL for every event type, so there is ONE trigger,
+# event_received. A request carries events[] (up to several events); for_each emits one event per element, with `type`
+# (message, postback, follow, unfollow, join, leave, memberJoined, memberLeft, ...) that flows filter on. The "Verify" button
+# of the console and some health checks send events: []: that emits nothing and answers 200.
+# Idempotency: every event has a webhookEventId (ULID, the same on a redelivery). It is emitted as event_ref: flows hold it
+# in a unique record. A redelivered event (deliveryContext.isRedelivery true, only if the owner enabled "Use webhook
+# redelivery") has the same event_ref but a NEW reply_token, so the kernel's own dedupe (a hash of every emitted value) cannot
+# catch it: key flows on event_ref, never on the whole event.
+# A field an event does not carry (no replyToken on unfollow, no groupId outside a group) is emitted as null.
+# reply_token is valid once, for about one minute (docs: do not rely on it): reply_message must run at once.
+# No money flags: the connector carries no payments.
+# Sending: push_message and multicast take X-Line-Retry-Key (a UUID the flow generates, kept across retries): LINE accepts the
+# same key only once for 24 hours, so a retried call cannot send twice. Without the key only 429 is retried.
+name: line
+label: {id: LINE Official Account}
+summary:
+  id: Kirim pesan push, balasan dan multicast lewat LINE Messaging API dan terima pesan pelanggan.
+  en: Send LINE push, reply and multicast messages and receive customer messages through the Messaging API.
+category: messaging
+icon: line-line
+version: 0.1.0
+vendor: LY Corporation (LINE)
+docs: https://developers.line.biz/en/reference/messaging-api/
+hosts: [api.line.me]
+auth:
+  type: token
+  fields:
+    - name: channel_access_token
+      label: {id: Channel access token}
+      secret: true
+      required: true
+      help: {id: 'LINE Developers Console > channel Messaging API > Channel access token (long-lived)'}
+    - name: channel_secret
+      label: {id: Channel secret}
+      secret: true
+      required: true
+      help: {id: 'LINE Developers Console > channel Basic settings > Channel secret. Dipakai memeriksa header x-line-signature'}
+triggers:
+  # https://developers.line.biz/en/reference/messaging-api/#webhook-event-objects (common properties, message event,
+  # postback event, source user / group chat / multi-person chat)
+  - name: event_received
+    label: {id: Event masuk dari LINE}
+    via: webhook
+    verify:
+      signature:
+        header: x-line-signature
+        alg: hmac-sha256
+        key: auth.channel_secret
+        encoding: base64
+    for_each: events[]
+    emit:
+      event_ref: item.webhookEventId
+      type: item.type
+      destination: destination
+      mode: item.mode
+      at: item.timestamp
+      reply_token: "'replyToken' in item ? item.replyToken : null"
+      source_type: item.source.type
+      user_id: "'userId' in item.source ? item.source.userId : null"
+      group_id: "'groupId' in item.source ? item.source.groupId : null"
+      room_id: "'roomId' in item.source ? item.source.roomId : null"
+      message_id: item.message.id
+      message_type: item.message.type
+      text: item.message.text
+      postback_data: item.postback.data
+actions:
+  # https://developers.line.biz/en/reference/messaging-api/#send-push-message
+  - name: push_message
+    label: {id: Kirim pesan push}
+    request:
+      method: POST
+      url: https://api.line.me/v2/bot/message/push
+      headers:
+        Authorization: 'Bearer {auth.channel_access_token}'
+        X-Line-Retry-Key: '{input.retry_key}'
+      body:
+        to: '{input.to}'
+        messages: '{input.messages}'
+        notificationDisabled: '{input.silent}'
+    input:
+      - {name: to, type: data, required: true, help: {id: 'userId, groupId atau roomId dari event webhook (bukan LINE ID)'}}
+      - {name: messages, type: json, required: true, help: {id: "Maksimal 5 objek pesan, contoh: [{type: text, text: Halo}]"}}
+      - {name: silent, type: check, help: {id: Kirim tanpa notifikasi}}
+      - {name: retry_key, type: data, help: {id: 'UUID buatan flow, sama untuk setiap percobaan ulang (X-Line-Retry-Key)'}}
+    output:
+      message_id: sentMessages[0].id
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://developers.line.biz/en/reference/messaging-api/#send-reply-message
+  - name: reply_message
+    label: {id: Balas pesan}
+    request:
+      method: POST
+      url: https://api.line.me/v2/bot/message/reply
+      headers: {Authorization: 'Bearer {auth.channel_access_token}'}
+      body:
+        replyToken: '{input.reply_token}'
+        messages: '{input.messages}'
+        notificationDisabled: '{input.silent}'
+    input:
+      - {name: reply_token, type: data, required: true, help: {id: 'reply_token dari event; berlaku sekali, kira-kira satu menit'}}
+      - {name: messages, type: json, required: true, help: {id: "Maksimal 5 objek pesan, contoh: [{type: text, text: Halo}]"}}
+      - {name: silent, type: check}
+    output:
+      message_id: sentMessages[0].id
+  # https://developers.line.biz/en/reference/messaging-api/#send-multicast-message
+  - name: multicast_message
+    label: {id: Kirim pesan ke banyak pengguna}
+    request:
+      method: POST
+      url: https://api.line.me/v2/bot/message/multicast
+      headers:
+        Authorization: 'Bearer {auth.channel_access_token}'
+        X-Line-Retry-Key: '{input.retry_key}'
+      body:
+        to: '{input.to}'
+        messages: '{input.messages}'
+        notificationDisabled: '{input.silent}'
+    input:
+      - {name: to, type: json, required: true, help: {id: 'Daftar userId, maksimal 500'}}
+      - {name: messages, type: json, required: true, help: {id: Maksimal 5 objek pesan}}
+      - {name: silent, type: check}
+      - {name: retry_key, type: data, help: {id: 'UUID buatan flow, sama untuk setiap percobaan ulang (X-Line-Retry-Key)'}}
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://developers.line.biz/en/reference/messaging-api/#get-profile
+  - name: get_profile
+    label: {id: Ambil profil pengguna}
+    request:
+      method: GET
+      url: https://api.line.me/v2/bot/profile/{input.user_id}
+      headers: {Authorization: 'Bearer {auth.channel_access_token}'}
+    input:
+      - {name: user_id, type: data, required: true, help: {id: 'userId dari event webhook (bukan LINE ID)'}}
+    output:
+      user_id: userId
+      display_name: displayName
+      picture_url: pictureUrl
+      status_message: statusMessage
+      language: language
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  note: {id: 'Maks 5 pesan per permintaan dan 500 penerima per multicast; multicast 200 permintaan per detik.'}

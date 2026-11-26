@@ -1,0 +1,63 @@
+{
+ "event_received.json": {
+  "event_ref": "01CONTOH0000000000000EVT01",
+  "type": "message",
+  "destination": "Ucontoh00000000000000000000000bot",
+  "mode": "active",
+  "reply_token": "contohreplytoken0000000000000001",
+  "source_type": "user",
+  "user_id": "Ucontoh0000000000000000000000001",
+  "group_id": null,
+  "room_id": null,
+  "message_id": "100000000000001",
+  "message_type": "text",
+  "text": "Halo, mau tanya stok",
+  "postback_data": null
+ },
+ "event_received_group_text.json": {
+  "event_ref": "01CONTOH0000000000000EVT02",
+  "source_type": "group",
+  "group_id": "Ccontoh0000000000000000000000001",
+  "user_id": "Ucontoh0000000000000000000000002",
+  "room_id": null,
+  "postback_data": null
+ },
+ "event_received_postback.json": {
+  "type": "postback",
+  "postback_data": "aksi=konfirmasi&faktur=INV-2026-00007",
+  "message_id": null,
+  "message_type": null,
+  "text": null,
+  "group_id": null,
+  "room_id": null
+ },
+ "event_received_follow.json": {
+  "type": "follow",
+  "user_id": "Ucontoh0000000000000000000000003",
+  "message_id": null,
+  "message_type": null,
+  "text": null,
+  "postback_data": null,
+  "group_id": null,
+  "room_id": null
+ },
+ "event_received_image.json": {
+  "message_type": "image",
+  "text": null,
+  "source_type": "room",
+  "room_id": "Rcontoh0000000000000000000000001",
+  "group_id": null,
+  "postback_data": null
+ },
+ "push_message.json": {
+  "message_id": "461230966842064897"
+ },
+ "reply_message.json": {
+  "message_id": "461230966842064898"
+ },
+ "get_profile.json": {
+  "user_id": "Ucontoh0000000000000000000000001",
+  "display_name": "Contoh Pelanggan",
+  "language": "id"
+ }
+}

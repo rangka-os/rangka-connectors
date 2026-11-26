@@ -1,0 +1,8 @@
+{
+  "update_received.json": {"update_ref": 900000001, "kind": "message", "chat_id": 7000001, "chat_type": "private", "from_id": 7000001, "message_id": 11, "text": "Halo, mau tanya stok", "callback_id": null, "callback_data": null},
+  "update_received_callback_query.json": {"kind": "callback_query", "chat_id": 7000001, "from_id": 7000001, "message_id": 12, "text": null, "callback_id": "4382bfdwdsb323b2d9", "callback_data": "konfirmasi:INV-2026-00007"},
+  "update_received_edited_message.json": {"kind": "edited_message", "message_id": 11, "text": "Halo, mau tanya stok barang", "callback_data": null},
+  "update_received_channel_post.json": {"kind": "channel_post", "chat_id": -1000000000001, "chat_type": "channel", "from_id": null, "text": "Pengumuman contoh"},
+  "update_received_group_photo.json": {"kind": "message", "chat_id": -1000000000002, "chat_type": "supergroup", "from_id": 7000002, "text": null},
+  "update_received_other.json": {"update_ref": 900000006, "kind": "other", "chat_id": null, "chat_type": null, "from_id": null, "message_id": null, "text": null, "callback_id": null, "callback_data": null}
+}

@@ -1,0 +1,1 @@
+{"update_id": 900000005, "message": {"message_id": 14, "from": {"id": 7000002, "is_bot": false, "first_name": "Contoh"}, "chat": {"id": -1000000000002, "type": "supergroup", "title": "Grup Contoh"}, "date": 1790000200, "photo": [{"file_id": "contoh-file", "file_unique_id": "contoh-uniq", "width": 90, "height": 90}], "caption": "foto contoh"}}
