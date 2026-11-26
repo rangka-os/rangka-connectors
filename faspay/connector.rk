@@ -1,0 +1,208 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Faspay Business (Indonesia), debit transaction API, JSON flavour: Post Data Transaction registers a bill for one payment
+# channel (virtual account, e-wallet, retail, internet banking) and returns a redirect URL to Faspay's payment page;
+# Inquiry Payment Status checks it; Faspay POSTs a Payment Notification to the merchant's notification URL.
+# Docs (read 26 Nov 2026): https://docs.faspay.co.id/merchant-integration/api-reference-1/debit-transaction
+#   post-data-transaction, inquiry-payment-status, payment-notification (relative to that URL).
+# Hosts (hosts: lists only the sandbox; no official page read names a production host): the docs list only the sandbox, https://debit-sandbox.faspay.co.id (JSON paths /cvr/300011/10 post data and
+# /cvr/100004/10 status inquiry). The production host comes with the merchant's live credentials from Faspay: auth.api_host.
+# Faspay also has a SNAP API (Bank Indonesia standard, asymmetric signatures), Xpress and SendMe: not covered here.
+# Signature: sha1(md5(user_id + password + bill_no)) in the body of post data and inquiry; the notification carries
+# sha1(md5(user_id + password + bill_no + payment_status_code)), hex, in its `signature` field. user_id and password are
+# the merchant's Faspay credentials (auth.user_id, auth.password). The kernel (0.5) cannot do it: a body-field signature is
+# one plain hash (a hash of a hash is not expressible) and request signing in the body does not exist. Only bill_no and
+# payment_status_code are signed, so trx_id, the amounts and the date can be changed in transit: the notification must be
+# confirmed with the inquiry (a signed POST: the kernel's `confirm` takes a GET action). experimental: below says what the
+# kernel must do; README.md lists it under "Needs from the kernel". Until then the trigger emits paid and refunded as false
+# (rule 11 of the catalogue) and a flow takes money from get_status (its paid and refunded), keyed on gateway_ref.
+# Amounts carry two implied decimals ("Rp 10.000,00 is written 1000000"): create_payment takes whole rupiah and sends x100;
+# the notification's amounts are emitted as paid_amount_raw and bill_total_raw, in that x100 unit (no division in the expression language).
+# NO AMOUNT IS SIGNED OR CONFIRMED: the notification signature covers only bill_no and payment_status_code, and the inquiry
+# (get_status) answer has no amount field. A paid status therefore proves that the bill was paid, not for how much. Mitigation:
+# Faspay's IP whitelist for the notification source, and a flow that compares the bill with Rangka's own invoice total (the
+# amount sent at create_payment) instead of trusting any amount in the notification.
+# gateway_ref is bill_no + ':' + trx_id: Faspay's trx_id is unique only for one day or until paid or expired, and the bill_no
+# (our order number, unique per bill) completes it. external_id is our invoice number read from bill_no. A bill_no is used
+# once: the first bill for an invoice uses the invoice number, a later one (the first expired) uses <number>~<attempt>,
+# attempt 2 to 9, and external_id drops that ending again (as with midtrans).
+# Faspay sends a notification up to 3 times until it gets an answer body (response_code 00); see README.md.
+name: faspay
+label: {id: Faspay}
+summary:
+  id: Terima pembayaran virtual account, e-wallet dan ritel lewat Faspay Business.
+  en: Take virtual account, e-wallet and retail payments through Faspay Business.
+category: payments
+icon: secure-payment-line
+version: 0.1.0
+vendor: Faspay (PT Media Indonusa)
+docs: https://docs.faspay.co.id/merchant-integration/api-reference-1/debit-transaction
+hosts: [debit-sandbox.faspay.co.id]
+auth:
+  type: none
+  fields:
+    - name: merchant_id
+      label: {id: Kode merchant}
+      required: true
+      help: {id: 'Kode merchant Faspay (5 angka), dari email aktivasi Faspay'}
+    - name: merchant_name
+      label: {id: Nama merchant}
+      required: true
+      help: {id: 'Nama toko seperti terdaftar di Faspay'}
+    - name: user_id
+      label: {id: User ID Faspay}
+      required: true
+      help: {id: 'User ID merchant (mis. bot31001) dari Faspay. Bagian dari signature'}
+    - name: password
+      label: {id: Password Faspay}
+      secret: true
+      required: true
+      help: {id: 'Password merchant dari Faspay. Bagian dari signature'}
+    - name: api_host
+      label: {id: Server Faspay}
+      required: true
+      help: {id: 'debit-sandbox.faspay.co.id untuk uji; untuk produksi pakai alamat dari Faspay'}
+triggers:
+  - name: payment_notified
+    label: {id: Notifikasi pembayaran Faspay}
+    via: webhook
+    emit:
+      # bill_no is unique per bill, trx_id only for a day or until paid: together stable per payment
+      gateway_ref: bill_no + ':' + trx_id
+      trx_id: trx_id
+      # our invoice number: bill_no without the ~<attempt> ending of a second or later bill
+      external_id: >-
+        bill_no.endsWith('~2') ? bill_no.replace('~2', '') : bill_no.endsWith('~3') ? bill_no.replace('~3', '')
+        : bill_no.endsWith('~4') ? bill_no.replace('~4', '') : bill_no.endsWith('~5') ? bill_no.replace('~5', '')
+        : bill_no.endsWith('~6') ? bill_no.replace('~6', '') : bill_no.endsWith('~7') ? bill_no.replace('~7', '')
+        : bill_no.endsWith('~8') ? bill_no.replace('~8', '') : bill_no.endsWith('~9') ? bill_no.replace('~9', '')
+        : bill_no
+      # raw Faspay units: two implied decimals (Rp 10.000 is 1000000). The expression language has no division, so no
+      # whole-rupiah field; get_status does not return an amount at all.
+      paid_amount_raw: payment_total
+      bill_total_raw: bill_total
+      # 0 unprocessed, 1 in process, 2 success, 3 failed, 4 reversal, 5 no bill, 7 expired, 8 cancelled, 9 unknown
+      status_code: payment_status_code
+      status: payment_status_desc
+      # the notification is not verifiable by the kernel yet (rule 11): no money flag. Flows take money from get_status.
+      # The real expressions are in experimental.flags below.
+      paid: "false == true"
+      refunded: "false == true"
+      # Faspay's payment_channel_uid (402 Permata VA, 801 BNI VA, ...) and its name; flows map them to payment.method
+      channel: payment_channel_uid
+      channel_name: payment_channel
+      payment_reff: payment_reff
+      paid_at: payment_date
+actions:
+  - name: create_payment
+    label: {id: Buat tagihan Faspay}
+    # https://docs.faspay.co.id/merchant-integration/api-reference-1/debit-transaction/post-data-transaction
+    request:
+      method: POST
+      url: https://{auth.api_host}/cvr/300011/10
+      body:
+        request: Post Data Transaction
+        merchant_id: '{auth.merchant_id}'
+        merchant: '{auth.merchant_name}'
+        bill_no: '{input.bill_no}'
+        bill_reff: '{input.bill_no}'
+        bill_date: '{input.bill_date}'
+        bill_expired: '{input.bill_expired}'
+        bill_desc: '{input.description}'
+        bill_currency: IDR
+        bill_gross: '0'
+        bill_miscfee: '0'
+        bill_total: '{input.bill_total}'
+        cust_no: '{input.customer_no}'
+        cust_name: '{input.customer_name}'
+        payment_channel: '{input.channel}'
+        pay_type: '1'
+        msisdn: '{input.customer_phone}'
+        email: '{input.customer_email}'
+        terminal: '10'
+        item: '{input.items}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur penjualan (maks 32), kembali sebagai external_id'}}
+      - {name: amount, type: currency, required: true, help: {id: Rupiah utuh}}
+      - {name: channel, type: data, required: true, help: {id: 'Kode channel Faspay, mis. 402 Permata VA, 800 BRI VA, 801 BNI VA, 802 Mandiri VA, 708 Danamon VA. Daftar lengkap: Payment Channel Inquiry'}}
+      - {name: bill_date, type: data, required: true, help: {id: 'Waktu tagihan, YYYY-MM-DD HH:MM:SS'}}
+      - {name: bill_expired, type: data, required: true, help: {id: 'Batas bayar, YYYY-MM-DD HH:MM:SS (maks 30 hari)'}}
+      - {name: description, type: data, required: true}
+      - {name: customer_no, type: data, required: true}
+      - {name: customer_name, type: data, required: true}
+      - {name: customer_phone, type: data, required: true, help: {id: 'Format 628...'}}
+      - {name: customer_email, type: data, required: true}
+      - {name: items, type: json, required: true, help: {id: 'Daftar [{product, qty, amount, payment_plan, tenor, merchant_id}] dalam satuan Faspay (x100)'}}
+      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan (2 sampai 9) untuk tagihan baru setelah yang lama kedaluwarsa'}}
+      # derived, leave them out: the invoice number or <number>~<attempt>, and the amount in Faspay's unit (two implied decimals)
+      - {name: bill_no, type: data, default: "input.attempt > 1 ? input.external_id + '~' + string(input.attempt) : input.external_id"}
+      - {name: bill_total, type: data, default: "string(input.amount * 100)"}
+    output:
+      gateway_ref: bill_no + ':' + trx_id
+      trx_id: trx_id
+      bill_no: bill_no
+      response_code: response_code
+      response_desc: response_desc
+      # the customer pays on this Faspay page (it shows the VA number or code)
+      payment_url: "'redirect_url' in response ? redirect_url : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
+  - name: get_status
+    label: {id: Cek status pembayaran}
+    # https://docs.faspay.co.id/merchant-integration/api-reference-1/debit-transaction/inquiry-payment-status
+    request:
+      method: POST
+      url: https://{auth.api_host}/cvr/100004/10
+      body:
+        request: Inquiry Payment Status
+        trx_id: '{input.trx_id}'
+        merchant_id: '{auth.merchant_id}'
+        bill_no: '{input.bill_no}'
+    input:
+      - {name: trx_id, type: data, required: true, help: {id: 'trx_id Faspay dari pembuatan tagihan'}}
+      - {name: bill_no, type: data, required: true, help: {id: 'bill_no yang dikirim saat membuat tagihan (nomor faktur, atau <nomor>~<percobaan>)'}}
+    output:
+      gateway_ref: bill_no + ':' + trx_id
+      trx_id: trx_id
+      # 0 unprocessed, 1 in process, 2 success, 4 reversal, 5 no bill, 8 cancelled, 9 unknown
+      status_code: payment_status_code
+      status: payment_status_desc
+      paid: "payment_status_code == '2'"
+      refunded: "payment_status_code == '4'"
+      payment_reff: payment_reff
+      paid_at: payment_date
+      response_code: response_code
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.bill_no
+experimental:
+  # Not read by the kernel yet.
+  # The flags payment_notified will emit once verify below exists:
+  flags:
+    payment_notified:
+      paid: "payment_status_code == '2'"
+      refunded: "payment_status_code == '4'"
+  # Part A: signature in the JSON body of both calls: sha1(md5(user_id + password + bill_no)), hex. md5 and sha1 are
+  # hex text hashes: sha1 is taken over the md5 hex string.
+  sign:
+    in: body
+    field: signature
+    alg: sha1(md5(base))
+    encoding: hex
+    base: '{auth.user_id}{auth.password}{input.bill_no}'
+    applies_to: [create_payment, get_status]
+  # Part B: the notification. signature = sha1(md5(user_id + password + bill_no + payment_status_code)). Only these two body
+  # fields are signed, so confirm with get_status (a POST) and take paid, the status and the amount from its answer.
+  verify:
+    payment_notified:
+      signature:
+        field: signature
+        alg: sha1(md5(base))
+        encoding: hex
+        concat: ['{auth.user_id}', '{auth.password}', '{body.bill_no}', '{body.payment_status_code}']
+      confirm:
+        action: get_status
+        input: {trx_id: trx_id, bill_no: bill_no}
+      # Faspay needs an answer body: {response: Payment Notification, trx_id, merchant_id, bill_no, response_code: '00',
+      # response_desc: Success, response_date}
+      reply: faspay_payment_notification
+limits:
+  note: {id: 'Faspay mengirim notifikasi sampai 3 kali bila tidak dijawab. Biaya per kanal sesuai kontrak Faspay'}

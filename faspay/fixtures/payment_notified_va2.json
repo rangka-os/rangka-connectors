@@ -1,0 +1,16 @@
+{
+  "request": "Payment Notification",
+  "trx_id": "9999950000000052",
+  "merchant_id": "99999",
+  "merchant": "Toko Contoh",
+  "bill_no": "INV-2026-00052~2",
+  "payment_reff": "REFCONTOH52",
+  "payment_date": "2026-11-26 10:12:00",
+  "payment_status_code": "2",
+  "payment_status_desc": "Payment Success",
+  "bill_total": "40000000",
+  "payment_total": "40000000",
+  "payment_channel_uid": "801",
+  "payment_channel": "BNI Virtual Account",
+  "signature": "(hex sha1(md5(...)), see signature_vector.txt)"
+}

@@ -1,0 +1,47 @@
+{
+  "payment_notified.json": {
+    "gateway_ref": "DCONTOHCX0000000031",
+    "external_id": "INV-2026-00031",
+    "paid_amount": "750000",
+    "status_code": "00",
+    "paid": false,
+    "refunded": false,
+    "channel": "BC"
+  },
+  "payment_notified_qris.json": {
+    "gateway_ref": "DCONTOHCX0000000032",
+    "external_id": "INV-2026-00032",
+    "paid": false,
+    "channel": "SP",
+    "refunded": false
+  },
+  "payment_notified_failed.json": {
+    "status_code": "01",
+    "paid": false,
+    "refunded": false
+  },
+  "create_invoice.json": {
+    "gateway_ref": "DCONTOHCX0000000031",
+    "status_code": "00",
+    "account_number": "7007014000000031",
+    "qr_string": null,
+    "amount": "750000"
+  },
+  "create_invoice_qris.json": {
+    "gateway_ref": "DCONTOHCX0000000032",
+    "account_number": null,
+    "qr_string": "00020101021226660014ID.CONTOH.WWW0118936000000000000032"
+  },
+  "get_status.json": {
+    "gateway_ref": "DCONTOHCX0000000031",
+    "order_id": "INV-2026-00031",
+    "status_code": "00",
+    "status": "SUCCESS",
+    "paid": true,
+    "paid_amount": "750000"
+  },
+  "get_status_pending.json": {
+    "status_code": "01",
+    "paid": false
+  }
+}

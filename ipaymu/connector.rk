@@ -1,0 +1,175 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# iPaymu (Indonesia), API v2: Direct Payment creates a payment for one channel (virtual account, QRIS, e-wallet, convenience
+# store) and returns the pay number and payment page; a transaction call checks it; iPaymu POSTs a callback to notifyUrl
+# when the payment settles.
+# Docs: https://docs.ipaymu.com/en (Signature Generation /docs/signature, Direct Payment /docs/payment/direct-payment,
+# Callback /docs/callback, Check Transaction /docs/transaction/check-transaction), read 26 Nov 2026.
+# Hosts (hosts: lists only the sandbox, no official page read names the production host): https://sandbox.ipaymu.com/api/v2 (sandbox, own credentials from sandbox.ipaymu.com). The docs pages read show only
+# the sandbox base URL; the production host (auth.api_host) is the one in the iPaymu dashboard (Integration menu): to confirm.
+# Production also needs a static server IP and a registered domain (docs: Domain & IP).
+# Request signing: headers va, signature, timestamp (YYYYMMDDHHmmss). signature = hex(HMAC-SHA256(key = API key,
+#   METHOD + ":" + VA + ":" + lower-case hex SHA-256 of the JSON body + ":" + API key)); the body must be sent exactly as signed.
+# Callback signing: iPaymu sends X-Signature, X-Timestamp and X-External-ID; X-Signature is an HMAC-SHA256 (key: the merchant
+# VA) over the callback fields normalized, sorted A-Z by key and serialized as JSON with "/" escaped as "\/". The kernel
+# (0.5) cannot do either yet (its request signing covers lines with a base64 body digest, not a hex digest of the body, and
+# a body signature is a plain hash): experimental: below says what it must do and README.md lists it under "Needs from the
+# kernel". Until then no webhook check is possible: do not register the hook URL on a public site before it lands.
+# Every trigger emits gateway_ref (iPaymu's trx_id, unique per transaction: the idempotency key and payment.gateway_ref) and
+# external_id (our invoice number, read from reference_id). A referenceId is used once: the first request for an invoice uses
+# the invoice number, a later one (the first expired) uses <number>~<attempt>, attempt 2 to 9, and external_id drops that
+# ending again (as with midtrans).
+# status is berhasil (paid), pending or expired; status_code 1, 0 or -2. The callback has is_refund (0 or 1) and the check call
+# has Status 3 (Refund). Until the callback can be verified the trigger emits paid and refunded as false (rule 11 of the
+# catalogue): a flow takes money from check_transaction (its paid, refunded and paid_amount), keyed on gateway_ref.
+name: ipaymu
+label: {id: iPaymu}
+summary:
+  id: Terima pembayaran virtual account, QRIS dan e-wallet lewat iPaymu.
+  en: Take virtual account, QRIS and e-wallet payments through iPaymu.
+category: payments
+icon: secure-payment-line
+version: 0.1.0
+vendor: iPaymu
+docs: https://docs.ipaymu.com/en
+hosts: [sandbox.ipaymu.com]
+auth:
+  type: hmac
+  fields:
+    - name: va
+      label: {id: Nomor VA merchant}
+      required: true
+      help: {id: 'Dashboard iPaymu > Integrasi > VA. Sandbox dan produksi punya VA sendiri. Juga kunci pemeriksaan callback'}
+    - name: api_key
+      label: {id: API key}
+      secret: true
+      required: true
+      help: {id: 'Dashboard iPaymu > Integrasi > API Key, dari lingkungan yang sama dengan VA'}
+    - name: api_host
+      label: {id: Server iPaymu}
+      required: true
+      help: {id: 'sandbox.ipaymu.com untuk uji; untuk produksi pakai alamat di menu Integrasi dashboard iPaymu'}
+triggers:
+  - name: payment_notified
+    label: {id: Notifikasi pembayaran iPaymu}
+    via: webhook
+    emit:
+      # iPaymu's transaction id: unique per transaction, the idempotency key and payment.gateway_ref
+      gateway_ref: trx_id
+      # our invoice number: reference_id without the ~<attempt> ending of a second or later transaction
+      external_id: >-
+        reference_id.endsWith('~2') ? reference_id.replace('~2', '') : reference_id.endsWith('~3') ? reference_id.replace('~3', '')
+        : reference_id.endsWith('~4') ? reference_id.replace('~4', '') : reference_id.endsWith('~5') ? reference_id.replace('~5', '')
+        : reference_id.endsWith('~6') ? reference_id.replace('~6', '') : reference_id.endsWith('~7') ? reference_id.replace('~7', '')
+        : reference_id.endsWith('~8') ? reference_id.replace('~8', '') : reference_id.endsWith('~9') ? reference_id.replace('~9', '')
+        : reference_id
+      # what the customer paid, whole rupiah (total); paid_off is the merchant's net
+      paid_amount: total
+      net_amount: paid_off
+      fee_amount: fee
+      # berhasil, pending or expired
+      status: status
+      status_code: status_code
+      # the callback cannot be verified by the kernel yet (rule 11): no money flag. Flows take money from check_transaction.
+      # The real expressions are in experimental.flags below.
+      paid: "false == true"
+      refunded: "false == true"
+      is_refund: is_refund
+      # iPaymu's via (va, qris, cstore, ewallet ...) and channel (bca, mpm, alfamart, dana ...); flows map them to payment.method
+      method: via
+      channel: channel
+      paid_at: paid_at
+actions:
+  - name: create_payment
+    label: {id: Buat pembayaran iPaymu}
+    # https://docs.ipaymu.com/en/docs/payment/direct-payment : POST /api/v2/payment/direct
+    request:
+      method: POST
+      url: https://{auth.api_host}/api/v2/payment/direct
+      body:
+        name: '{input.customer_name}'
+        phone: '{input.customer_phone}'
+        email: '{input.customer_email}'
+        amount: '{input.amount}'
+        notifyUrl: '{input.notify_url}'
+        referenceId: '{input.reference_id}'
+        paymentMethod: '{input.method}'
+        paymentChannel: '{input.channel}'
+        expired: '{input.due_hours}'
+        expiredType: hours
+        comments: '{input.description}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur penjualan, kembali sebagai external_id'}}
+      - {name: amount, type: currency, required: true, help: {id: Rupiah utuh}}
+      - {name: method, type: data, required: true, help: {id: 'va, qris, cstore, ewallet, cc atau paylater'}}
+      - {name: channel, type: data, required: true, help: {id: 'va: bca, bni, bri, mandiri, bsi, permata, cimb; qris: mpm; cstore: alfamart, indomaret; ewallet: dana, shopeepay'}}
+      - {name: customer_name, type: data, required: true}
+      - {name: customer_phone, type: data, required: true}
+      - {name: customer_email, type: data, required: true}
+      - {name: notify_url, type: data, required: true, help: {id: 'https://<situs>/hooks/<org>/ipaymu/payment_notified'}}
+      - {name: description, type: data}
+      - {name: due_hours, type: int, default: '24', help: {id: 'Jam. BCA VA tetap 12 jam, Alfamart 24 jam, QRIS 5 menit'}}
+      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan (2 sampai 9) untuk pembayaran baru setelah yang lama kedaluwarsa'}}
+      # derived, leave it out: the invoice number, or <number>~<attempt> from the second attempt on
+      - {name: reference_id, type: data, default: "input.attempt > 1 ? input.external_id + '~' + string(input.attempt) : input.external_id"}
+    output:
+      gateway_ref: Data.TransactionId
+      reference_id: Data.ReferenceId
+      method: Data.Via
+      channel: Data.Channel
+      # the VA number or the payment code
+      account_number: Data.PaymentNo
+      payment_name: Data.PaymentName
+      total_amount: Data.Total
+      fee_amount: Data.Fee
+      expires_at: Data.Expired
+      payment_url: Data.Url
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
+  - name: check_transaction
+    label: {id: Cek status pembayaran}
+    # https://docs.ipaymu.com/en/docs/transaction/check-transaction : POST /api/v2/transaction
+    request:
+      method: POST
+      url: https://{auth.api_host}/api/v2/transaction
+      body:
+        transactionId: '{input.gateway_ref}'
+    input:
+      - {name: gateway_ref, type: data, required: true, help: {id: 'TransactionId iPaymu (gateway_ref pembayaran)'}}
+    output:
+      gateway_ref: Data.TransactionId
+      reference_id: Data.ReferenceId
+      # 0 pending, 1 success, 2 cancelled, 3 refund, 4 error, 5 failed, 6 success unsettled, 7 escrow, -2 expired
+      status_code: Data.Status
+      status: Data.StatusDesc
+      paid: "Data.Status == 1 || Data.Status == 6"
+      refunded: "Data.Status == 3"
+      paid_amount: Data.Amount
+      fee_amount: Data.Fee
+      paid_at: Data.SuccessDate
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.gateway_ref
+experimental:
+  # Not read by the kernel yet.
+  # The flags payment_notified will emit once the callback verification below exists (the kernel then replaces the false constants):
+  flags:
+    payment_notified:
+      paid: "status == 'berhasil' && !(is_refund == 1 || is_refund == '1')"
+      refunded: "is_refund == 1 || is_refund == '1'"
+  # Part A: request signing over a hex SHA-256 of the body, with the date in the timestamp header.
+  sign:
+    headers: {va: '{auth.va}', timestamp: '{request.timestamp:YYYYMMDDHHmmss}', signature: '{signature}'}
+    alg: hmac-sha256
+    key: api_key
+    encoding: hex
+    base: '{request.method}:{auth.va}:{request.body_sha256_hex}:{auth.api_key}'
+  # Part B: the callback. HMAC-SHA256 over the callback fields sorted A-Z by key and serialized as JSON with "/" escaped
+  # as "\/" (numbers and booleans normalized), key: the merchant VA; compared with the X-Signature header.
+  verify:
+    payment_notified:
+      signature:
+        header: X-Signature
+        alg: hmac-sha256
+        key: va
+        body: canonical_json_sorted
+limits:
+  note: {id: 'Biaya per transaksi ikut dibebankan (fee). Produksi butuh IP server tetap dan domain terdaftar'}

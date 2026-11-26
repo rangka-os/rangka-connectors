@@ -1,0 +1,20 @@
+{
+  "response": "Transmission Detail Info",
+  "trx_id": "9999950000000051",
+  "merchant_id": "99999",
+  "merchant": "Toko Contoh",
+  "bill_no": "INV-2026-00051",
+  "bill_items": [
+    {
+      "product": "Contoh",
+      "qty": "1",
+      "amount": "75000000",
+      "payment_plan": "01",
+      "merchant_id": "99999",
+      "tenor": "00"
+    }
+  ],
+  "response_code": "00",
+  "response_desc": "Success",
+  "redirect_url": "https://debit-sandbox.faspay.co.id/pws/100003/contoh/0000?trx_id=9999950000000051&merchant_id=99999&bill_no=INV-2026-00051"
+}

@@ -1,0 +1,15 @@
+{
+  "reference": "T0001000000000000022",
+  "merchant_ref": "INV-2026-00022~2",
+  "payment_method": "QRIS",
+  "payment_method_code": "QRIS",
+  "total_amount": 400000,
+  "fee_merchant": 2800,
+  "fee_customer": 0,
+  "total_fee": 2800,
+  "amount_received": 397200,
+  "is_closed_payment": 1,
+  "status": "PAID",
+  "paid_at": 1795000100,
+  "note": null
+}

@@ -1,0 +1,15 @@
+{
+  "reference": "T0001000000000000024",
+  "merchant_ref": "INV-2026-00024",
+  "payment_method": "Mandiri Virtual Account",
+  "payment_method_code": "MANDIRIVA",
+  "total_amount": 250000,
+  "fee_merchant": 4000,
+  "fee_customer": 0,
+  "total_fee": 4000,
+  "amount_received": 246000,
+  "is_closed_payment": 1,
+  "status": "FAILED",
+  "paid_at": null,
+  "note": "Pembayaran gagal"
+}

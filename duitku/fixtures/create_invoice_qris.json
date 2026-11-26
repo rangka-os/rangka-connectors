@@ -1,0 +1,9 @@
+{
+  "merchantCode": "DCONTOH",
+  "reference": "DCONTOHCX0000000032",
+  "paymentUrl": "https://sandbox.duitku.com/topup/topupdirectv2.aspx?ref=SPCONTOH0032",
+  "qrString": "00020101021226660014ID.CONTOH.WWW0118936000000000000032",
+  "amount": "400000",
+  "statusCode": "00",
+  "statusMessage": "SUCCESS"
+}

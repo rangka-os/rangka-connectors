@@ -1,0 +1,13 @@
+{
+  "response": "Payment Status Checking",
+  "trx_id": "9999950000000055",
+  "merchant_id": "99999",
+  "merchant": "Toko Contoh",
+  "bill_no": "INV-2026-00055",
+  "payment_reff": "",
+  "payment_date": "",
+  "payment_status_code": "0",
+  "payment_status_desc": "Unprocessed",
+  "response_code": "00",
+  "response_desc": "Success"
+}

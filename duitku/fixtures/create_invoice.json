@@ -1,0 +1,9 @@
+{
+  "merchantCode": "DCONTOH",
+  "reference": "DCONTOHCX0000000031",
+  "paymentUrl": "https://sandbox.duitku.com/topup/topupdirectv2.aspx?ref=BCACONTOH0031",
+  "vaNumber": "7007014000000031",
+  "amount": "750000",
+  "statusCode": "00",
+  "statusMessage": "SUCCESS"
+}

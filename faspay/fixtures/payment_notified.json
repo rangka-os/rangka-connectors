@@ -1,0 +1,16 @@
+{
+  "request": "Payment Notification",
+  "trx_id": "9999950000000051",
+  "merchant_id": "99999",
+  "merchant": "Toko Contoh",
+  "bill_no": "INV-2026-00051",
+  "payment_reff": "REFCONTOH51",
+  "payment_date": "2026-11-26 10:10:52",
+  "payment_status_code": "2",
+  "payment_status_desc": "Payment Success",
+  "bill_total": "75000000",
+  "payment_total": "75000000",
+  "payment_channel_uid": "402",
+  "payment_channel": "Permata Virtual Account",
+  "signature": "(hex sha1(md5(...)), see signature_vector.txt)"
+}

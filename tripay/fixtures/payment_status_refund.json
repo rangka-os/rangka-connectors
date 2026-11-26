@@ -1,0 +1,15 @@
+{
+  "reference": "T0001000000000000021",
+  "merchant_ref": "INV-2026-00021",
+  "payment_method": "BCA Virtual Account",
+  "payment_method_code": "BCAVA",
+  "total_amount": 750000,
+  "fee_merchant": 4000,
+  "fee_customer": 0,
+  "total_fee": 4000,
+  "amount_received": 746000,
+  "is_closed_payment": 1,
+  "status": "REFUND",
+  "paid_at": null,
+  "note": "Dana dikembalikan"
+}

@@ -1,0 +1,40 @@
+{
+  "success": true,
+  "message": "",
+  "data": {
+    "reference": "T0001000000000000021",
+    "merchant_ref": "INV-2026-00021",
+    "payment_selection_type": "static",
+    "payment_method": "BRIVA",
+    "payment_name": "BRI Virtual Account",
+    "customer_name": "Pelanggan Contoh",
+    "customer_email": "pelanggan@contoh.test",
+    "customer_phone": "081200000000",
+    "callback_url": "https://contoh.test/hooks/acme/tripay/payment_status",
+    "return_url": null,
+    "amount": 750000,
+    "fee_merchant": 4000,
+    "fee_customer": 0,
+    "total_fee": 4000,
+    "amount_received": 746000,
+    "pay_code": "8877000000000021",
+    "pay_url": null,
+    "checkout_url": "https://tripay.co.id/checkout/T0001000000000000021",
+    "status": "UNPAID",
+    "expired_time": 1795086400,
+    "order_items": [
+      {
+        "sku": "TH-ORI",
+        "name": "Contoh Produk",
+        "price": 750000,
+        "quantity": 1,
+        "subtotal": 750000,
+        "product_url": null,
+        "image_url": null
+      }
+    ],
+    "instructions": [],
+    "qr_string": null,
+    "qr_url": null
+  }
+}

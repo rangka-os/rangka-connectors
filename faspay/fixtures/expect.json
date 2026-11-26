@@ -1,0 +1,61 @@
+{
+  "payment_notified.json": {
+    "gateway_ref": "INV-2026-00051:9999950000000051",
+    "external_id": "INV-2026-00051",
+    "status_code": "2",
+    "status": "Payment Success",
+    "paid": false,
+    "refunded": false,
+    "channel": "402",
+    "channel_name": "Permata Virtual Account",
+    "paid_at": "2026-11-26 10:10:52",
+    "paid_amount_raw": "75000000"
+  },
+  "payment_notified_va2.json": {
+    "gateway_ref": "INV-2026-00052~2:9999950000000052",
+    "external_id": "INV-2026-00052",
+    "paid": false,
+    "channel": "801",
+    "refunded": false
+  },
+  "payment_notified_expired.json": {
+    "status_code": "7",
+    "paid": false,
+    "refunded": false
+  },
+  "payment_notified_failed.json": {
+    "status_code": "3",
+    "paid": false,
+    "refunded": false
+  },
+  "payment_notified_reversal.json": {
+    "gateway_ref": "INV-2026-00051:9999950000000051",
+    "status_code": "4",
+    "paid": false,
+    "refunded": false
+  },
+  "create_payment.json": {
+    "gateway_ref": "INV-2026-00051:9999950000000051",
+    "trx_id": "9999950000000051",
+    "response_code": "00",
+    "payment_url": "https://debit-sandbox.faspay.co.id/pws/100003/contoh/0000?trx_id=9999950000000051&merchant_id=99999&bill_no=INV-2026-00051"
+  },
+  "get_status.json": {
+    "gateway_ref": "INV-2026-00051:9999950000000051",
+    "status_code": "2",
+    "paid": true,
+    "refunded": false,
+    "payment_reff": "REFCONTOH51",
+    "paid_at": "2026-11-26 10:10:52"
+  },
+  "get_status_unpaid.json": {
+    "status_code": "0",
+    "paid": false,
+    "refunded": false
+  },
+  "get_status_reversal.json": {
+    "status_code": "4",
+    "paid": false,
+    "refunded": true
+  }
+}

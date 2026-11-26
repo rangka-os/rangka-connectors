@@ -1,0 +1,178 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Duitku (Indonesia): one inquiry call creates a payment for a channel (virtual account, QRIS, e-wallet, retail, card) and
+# returns the VA number, the QR string and the Duitku payment page; a status call checks one order; a callback tells
+# the merchant when the payment settled.
+# Docs: https://docs.duitku.com/api/en/ (Request Transaction, Callback, Check Transaction, Payment Method), read 26 Nov 2026.
+# Hosts: sandbox.duitku.com and passport.duitku.com (production), both under /webapi/api/merchant/ (auth.api_host).
+# Signatures (HMAC-SHA256 with the project's API key, lower-case hex; Duitku says the older MD5 and SHA-256 forms are obsolete):
+#   create (inquiry):   signature in the JSON body = HMAC(merchantCode + merchantOrderId + paymentAmount)
+#   status:             signature in the JSON body = HMAC(merchantCode + merchantOrderId)
+#   callback:           signature in the form body = HMAC(merchantCode + amount + merchantOrderId)
+# Callbacks are POSTed as application/x-www-form-urlencoded, not JSON, and answered with HTTP 200 (Duitku retries up to 5
+# times; the sender IPs are listed in the docs). Only merchantCode, amount and merchantOrderId are signed: resultCode
+# (00 success, 01 failed) is not, so a trigger must not book money from the callback alone. Duitku itself advises a
+# transaction check on every callback. The kernel (0.5) cannot do any of this yet: it signs requests in a header, verifies
+# body signatures only as a plain hash of a JSON body, and `confirm` takes a GET action while Duitku's status call is a
+# signed POST. experimental: below says what the kernel must do; "Needs from the kernel" in README.md lists it.
+# Until then the trigger emits paid and refunded as false (rule 11 of the catalogue) and a flow takes money from get_status
+# (its paid and paid_amount), keyed on gateway_ref.
+# Every trigger emits gateway_ref (Duitku's reference, unique per transaction: the idempotency key and payment.gateway_ref)
+# and external_id (our invoice number, read from merchantOrderId). Duitku wants a new merchantOrderId for every new
+# transaction: the first request for an invoice uses the invoice number, a later one (the first expired) uses
+# <number>~<attempt>, attempt 2 to 9, and external_id drops that ending again (as with midtrans).
+name: duitku
+label: {id: Duitku}
+summary:
+  id: Terima pembayaran virtual account, QRIS dan e-wallet lewat Duitku.
+  en: Take virtual account, QRIS and e-wallet payments through Duitku.
+category: payments
+icon: secure-payment-line
+version: 0.1.0
+vendor: Duitku
+docs: https://docs.duitku.com/api/en/
+hosts: [sandbox.duitku.com, passport.duitku.com]
+auth:
+  type: hmac
+  fields:
+    - name: merchant_code
+      label: {id: Kode merchant}
+      required: true
+      help: {id: 'Dashboard Duitku > Proyek > kode proyek (diawali D)'}
+    - name: api_key
+      label: {id: API key}
+      secret: true
+      required: true
+      help: {id: 'Dashboard Duitku > Proyek > API Key. Kunci sandbox dan produksi berbeda'}
+    - name: api_host
+      label: {id: Server Duitku}
+      required: true
+      help: {id: 'sandbox.duitku.com untuk uji, passport.duitku.com untuk transaksi nyata'}
+triggers:
+  - name: payment_notified
+    label: {id: Notifikasi pembayaran Duitku}
+    via: webhook
+    emit:
+      # Duitku's reference: unique per transaction, the idempotency key and payment.gateway_ref
+      gateway_ref: reference
+      # our invoice number: merchantOrderId without the ~<attempt> ending of a second or later transaction
+      external_id: >-
+        merchantOrderId.endsWith('~2') ? merchantOrderId.replace('~2', '') : merchantOrderId.endsWith('~3') ? merchantOrderId.replace('~3', '')
+        : merchantOrderId.endsWith('~4') ? merchantOrderId.replace('~4', '') : merchantOrderId.endsWith('~5') ? merchantOrderId.replace('~5', '')
+        : merchantOrderId.endsWith('~6') ? merchantOrderId.replace('~6', '') : merchantOrderId.endsWith('~7') ? merchantOrderId.replace('~7', '')
+        : merchantOrderId.endsWith('~8') ? merchantOrderId.replace('~8', '') : merchantOrderId.endsWith('~9') ? merchantOrderId.replace('~9', '')
+        : merchantOrderId
+      # amount is signed, a text of whole rupiah ("150000")
+      paid_amount: amount
+      # 00 success, 01 failed; resultCode is not signed (see the header)
+      status_code: resultCode
+      # the callback is not verifiable by the kernel yet (rule 11): no money flag. Flows take money from get_status.
+      # The real expression is in experimental.flags below.
+      paid: "false == true"
+      # constant too: the docs describe no refund callback at all
+      refunded: "false == true"
+      # Duitku's paymentCode (VA, BC, SP, ...); flows map it to payment.method
+      channel: paymentCode
+      publisher_ref: publisherOrderId
+      settlement_date: settlementDate
+actions:
+  - name: create_invoice
+    label: {id: Buat pembayaran Duitku}
+    # https://docs.duitku.com/api/en/ (Request Transaction): POST https://<host>/webapi/api/merchant/v2/inquiry
+    request:
+      method: POST
+      url: https://{auth.api_host}/webapi/api/merchant/v2/inquiry
+      body:
+        merchantCode: '{auth.merchant_code}'
+        paymentAmount: '{input.amount}'
+        paymentMethod: '{input.method}'
+        merchantOrderId: '{input.order_id}'
+        productDetails: '{input.description}'
+        customerVaName: '{input.customer_name}'
+        email: '{input.customer_email}'
+        phoneNumber: '{input.customer_phone}'
+        callbackUrl: '{input.callback_url}'
+        returnUrl: '{input.return_url}'
+        expiryPeriod: '{input.due_minutes}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur (maks 50), kembali sebagai external_id'}}
+      - {name: amount, type: currency, required: true, help: {id: Rupiah utuh}}
+      - {name: method, type: data, required: true, help: {id: 'Kode Duitku: BC, M2, I1, BR (VA), SP, NQ (QRIS), DA (DANA), IR (Indomaret)'}}
+      - {name: description, type: data, required: true, help: {id: Keterangan barang atau jasa}}
+      - {name: customer_name, type: data, required: true, help: {id: 'Nama yang tampil di bank (maks 20)'}}
+      - {name: customer_email, type: data, required: true}
+      - {name: customer_phone, type: data}
+      - {name: callback_url, type: data, required: true, help: {id: 'https://<situs>/hooks/<org>/duitku/payment_notified'}}
+      - {name: return_url, type: data, required: true}
+      - {name: due_minutes, type: int, default: '1440'}
+      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan (2 sampai 9) untuk pembayaran baru setelah yang lama kedaluwarsa'}}
+      # derived, leave it out: the invoice number, or <number>~<attempt> from the second attempt on
+      - {name: order_id, type: data, default: "input.attempt > 1 ? input.external_id + '~' + string(input.attempt) : input.external_id"}
+    output:
+      gateway_ref: reference
+      status_code: statusCode
+      # the virtual account number or payment code, when the channel has one
+      account_number: "'vaNumber' in response ? vaNumber : null"
+      payment_url: "'paymentUrl' in response ? paymentUrl : null"
+      # QRIS text, to draw as a QR code
+      qr_string: "'qrString' in response ? qrString : null"
+      app_url: "'AppUrl' in response ? AppUrl : null"
+      amount: amount
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
+  - name: get_status
+    label: {id: Cek status pembayaran}
+    # https://docs.duitku.com/api/en/ (Check Transaction): POST https://<host>/webapi/api/merchant/transactionStatus
+    # Duitku asks not to poll this call (a rate limit blocks the caller for about an hour): use it to confirm a callback.
+    request:
+      method: POST
+      url: https://{auth.api_host}/webapi/api/merchant/transactionStatus
+      body:
+        merchantCode: '{auth.merchant_code}'
+        merchantOrderId: '{input.order_id}'
+    input:
+      - {name: order_id, type: data, required: true, help: {id: 'merchantOrderId yang dikirim saat membuat pembayaran (nomor faktur, atau <nomor>~<percobaan>)'}}
+    output:
+      gateway_ref: reference
+      order_id: merchantOrderId
+      # 00 success, 01 process, 02 failed or expired
+      status_code: statusCode
+      status: statusMessage
+      paid: "statusCode == '00'"
+      paid_amount: amount
+      fee_amount: fee
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.order_id
+experimental:
+  # Not read by the kernel yet.
+  # The flag payment_notified will emit once verify below exists (paid from the confirmed answer, see verify.confirm.paid):
+  flags:
+    payment_notified:
+      paid: "resultCode == '00'"
+  # Request signing in the JSON body (the kernel's auth.sign signs a header): HMAC-SHA256 hex, key api_key.
+  sign:
+    in: body
+    field: signature
+    alg: hmac-sha256
+    key: api_key
+    encoding: hex
+    base:
+      create_invoice: '{auth.merchant_code}{input.order_id}{input.amount}'
+      get_status: '{auth.merchant_code}{input.order_id}'
+  # The callback is a form body and its signature an HMAC (the kernel's body-field signature is a plain hash of a JSON body).
+  verify:
+    payment_notified:
+      body_format: form
+      signature:
+        field: signature
+        alg: hmac-sha256
+        key: api_key
+        encoding: hex
+        concat: ['{body.merchantCode}', '{body.amount}', '{body.merchantOrderId}']
+      # resultCode is not signed: confirm with a POST action before any flow runs, paid from the answer
+      confirm:
+        action: get_status
+        input: {order_id: merchantOrderId}
+        paid: "confirmed.paid == true && confirmed.paid_amount == amount"
+limits:
+  rate: 'get_status: Duitku blocks a caller that polls it (about one hour)'
+  note: {id: 'Biaya per transaksi dipotong Duitku. Callback dikirim ulang sampai 5 kali bila tidak dijawab HTTP 200'}

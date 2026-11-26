@@ -1,0 +1,17 @@
+{
+  "merchantCode": "DCONTOH",
+  "amount": "750000",
+  "merchantOrderId": "INV-2026-00031",
+  "productDetail": "Pembayaran contoh",
+  "additionalParam": "",
+  "paymentCode": "BC",
+  "resultCode": "00",
+  "merchantUserId": "pelanggan@contoh.test",
+  "reference": "DCONTOHCX0000000031",
+  "signature": "(hex HMAC-SHA256, see signature_vector.txt)",
+  "publisherOrderId": "CONTOHPUB0031",
+  "spUserHash": "",
+  "settlementDate": "2026-11-27",
+  "issuerCode": "",
+  "customerName": ""
+}

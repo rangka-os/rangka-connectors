@@ -1,0 +1,15 @@
+{
+  "reference": "T0001000000000000023",
+  "merchant_ref": "INV-2026-00023",
+  "payment_method": "BRI Virtual Account",
+  "payment_method_code": "BRIVA",
+  "total_amount": 250000,
+  "fee_merchant": 4000,
+  "fee_customer": 0,
+  "total_fee": 4000,
+  "amount_received": 246000,
+  "is_closed_payment": 1,
+  "status": "EXPIRED",
+  "paid_at": null,
+  "note": "Transaksi kedaluwarsa"
+}

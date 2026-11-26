@@ -1,0 +1,18 @@
+{
+  "Status": 200,
+  "Success": true,
+  "Message": "Success",
+  "Data": {
+    "TransactionId": 50041,
+    "ReferenceId": "INV-2026-00041",
+    "Via": "va",
+    "Channel": "bca",
+    "PaymentNo": "900000050041",
+    "PaymentName": "BCA Virtual Account",
+    "Total": 750000,
+    "Fee": 1500,
+    "Expired": "2026-11-27 10:00:00",
+    "Note": null,
+    "Url": "https://sandbox.ipaymu.com/payment/contoh-50041"
+  }
+}

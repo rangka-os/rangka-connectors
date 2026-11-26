@@ -1,0 +1,162 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# TriPay (Indonesia): closed-payment transactions (virtual accounts, QRIS, convenience stores) with the payment page and
+# pay code TriPay returns, a detail call for the status, and a payment_status callback.
+# Docs: https://tripay.co.id/developer (API Developer Guide: Request Transaksi, Detail Transaksi, Callback), read 26 Nov 2026.
+# Every call carries the merchant's API key as Authorization: Bearer <api_key>. Sandbox base https://tripay.co.id/api-sandbox,
+# production https://tripay.co.id/api (auth.api_base holds the last path part).
+# Callbacks are signed on the whole body: header X-Callback-Signature = hex(HMAC-SHA256(raw JSON body, private key)), and
+# X-Callback-Event is payment_status. The kernel checks the signature (verify.signature, raw body) before any flow runs. As
+# the whole body is signed, no confirm call is needed: status, amount and merchant_ref are all covered.
+# gateway_ref is TriPay's reference (unique per transaction, Txxxx...), the idempotency key of a callback and
+# payment.gateway_ref. external_id is our invoice number read from merchant_ref. A merchant_ref is sent once per
+# transaction here: the first request for an invoice uses the invoice number, a later one (the first expired) uses
+# <number>~<attempt>, attempt 2 to 9, and external_id drops that ending again (as with midtrans). TriPay's docs do not
+# say whether a merchant_ref may repeat; this keeps it unique either way.
+# The trigger fires for every status change (PAID, FAILED, EXPIRED, REFUND): a flow that records money starts with
+# `if: event.paid` and holds gateway_ref in gateway_ref_claim, as with midtrans and xendit. refunded is true for REFUND.
+# Needs from the kernel (see README.md): the create call carries a body field `signature` = hex(HMAC-SHA256(
+# merchant_code + merchant_ref + amount, private key)) and the docs send it form-encoded. experimental.sign says it.
+name: tripay
+label: {id: TriPay}
+summary:
+  id: Terima pembayaran virtual account, QRIS dan minimarket lewat TriPay.
+  en: Take virtual account, QRIS and convenience store payments through TriPay.
+category: payments
+icon: secure-payment-line
+version: 0.1.0
+vendor: TriPay (PT Trijaya Digital Grup)
+docs: https://tripay.co.id/developer
+hosts: [tripay.co.id]
+auth:
+  type: token
+  fields:
+    - name: api_key
+      label: {id: API key}
+      secret: true
+      required: true
+      help: {id: 'Dashboard TriPay > Merchant > Opsi > API. Kredensial sandbox dan produksi terpisah'}
+    - name: private_key
+      label: {id: Private key}
+      secret: true
+      required: true
+      help: {id: 'Pasangan API key di halaman yang sama. Dipakai membuat signature transaksi dan memeriksa callback'}
+    - name: merchant_code
+      label: {id: Kode merchant}
+      required: true
+      help: {id: 'Kode merchant (diawali T) di halaman Merchant TriPay'}
+    - name: api_base
+      label: {id: Bagian alamat API}
+      required: true
+      help: {id: 'api-sandbox untuk uji, api untuk transaksi nyata (tripay.co.id/<nilai ini>/...)'}
+triggers:
+  - name: payment_status
+    label: {id: Status pembayaran TriPay berubah}
+    via: webhook
+    verify:
+      signature:
+        header: X-Callback-Signature
+        alg: hmac-sha256
+        key: private_key
+    emit:
+      # TriPay's own reference: stable per transaction, the idempotency key and payment.gateway_ref
+      gateway_ref: reference
+      # our invoice number: merchant_ref without the ~<attempt> ending of a second or later transaction
+      external_id: >-
+        merchant_ref.endsWith('~2') ? merchant_ref.replace('~2', '') : merchant_ref.endsWith('~3') ? merchant_ref.replace('~3', '')
+        : merchant_ref.endsWith('~4') ? merchant_ref.replace('~4', '') : merchant_ref.endsWith('~5') ? merchant_ref.replace('~5', '')
+        : merchant_ref.endsWith('~6') ? merchant_ref.replace('~6', '') : merchant_ref.endsWith('~7') ? merchant_ref.replace('~7', '')
+        : merchant_ref.endsWith('~8') ? merchant_ref.replace('~8', '') : merchant_ref.endsWith('~9') ? merchant_ref.replace('~9', '')
+        : merchant_ref
+      # what the customer paid, whole rupiah (total_amount); the merchant's net is amount_received
+      paid_amount: total_amount
+      net_amount: amount_received
+      fee_amount: total_fee
+      # PAID, FAILED, EXPIRED or REFUND
+      status: status
+      paid: "status == 'PAID'"
+      refunded: "status == 'REFUND'"
+      # TriPay's channel code (BRIVA, BCAVA, QRIS, ALFAMART ...); flows map it to payment.method
+      channel: payment_method_code
+      # unix seconds, null until paid
+      paid_at: paid_at
+actions:
+  - name: create_transaction
+    label: {id: Buat transaksi TriPay}
+    # https://tripay.co.id/developer (Closed Payment > Request Transaksi): POST /transaction/create
+    request:
+      method: POST
+      url: https://tripay.co.id/{auth.api_base}/transaction/create
+      headers: {Authorization: 'Bearer {auth.api_key}'}
+      body:
+        method: '{input.channel}'
+        merchant_ref: '{input.merchant_ref}'
+        amount: '{input.amount}'
+        customer_name: '{input.customer_name}'
+        customer_email: '{input.customer_email}'
+        customer_phone: '{input.customer_phone}'
+        order_items: '{input.order_items}'
+        callback_url: '{input.callback_url}'
+        return_url: '{input.return_url}'
+        expired_time: '{input.expired_at}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur penjualan, kembali sebagai external_id'}}
+      - {name: amount, type: currency, required: true, help: {id: Rupiah utuh}}
+      - {name: channel, type: data, required: true, help: {id: 'Kode channel TriPay, mis. BRIVA, BCAVA, MANDIRIVA, QRIS, ALFAMART'}}
+      - {name: customer_name, type: data, required: true}
+      - {name: customer_email, type: data, required: true}
+      - {name: customer_phone, type: data, help: {id: Wajib untuk sebagian channel}}
+      - {name: order_items, type: json, required: true, help: {id: 'Daftar [{name, price, quantity}]; jumlah price x quantity harus sama dengan amount'}}
+      - {name: callback_url, type: data, help: {id: 'Kosong: pakai URL callback bawaan di menu Merchant'}}
+      - {name: return_url, type: data}
+      - {name: expired_at, type: int, help: {id: 'Batas bayar, unix timestamp detik. Kosong: 24 jam'}}
+      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan (2 sampai 9) untuk transaksi baru setelah yang lama kedaluwarsa'}}
+      # derived, leave it out: the invoice number, or <number>~<attempt> from the second attempt on
+      - {name: merchant_ref, type: data, default: "input.attempt > 1 ? input.external_id + '~' + string(input.attempt) : input.external_id"}
+    output:
+      gateway_ref: data.reference
+      status: data.status
+      # the VA number or pay code; null for QRIS
+      account_number: "data.pay_code"
+      payment_url: data.checkout_url
+      qr_string: data.qr_string
+      qr_url: data.qr_url
+      fee_amount: data.total_fee
+      expires_at: data.expired_time
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
+  - name: get_detail
+    label: {id: Cek status pembayaran}
+    # https://tripay.co.id/developer (Closed Payment > Detail Transaksi): GET /transaction/detail?reference=
+    request:
+      method: GET
+      url: https://tripay.co.id/{auth.api_base}/transaction/detail
+      headers: {Authorization: 'Bearer {auth.api_key}'}
+      query: {reference: '{input.gateway_ref}'}
+    input:
+      - {name: gateway_ref, type: data, required: true, help: {id: 'Reference TriPay (gateway_ref pembayaran)'}}
+    output:
+      gateway_ref: data.reference
+      status: data.status
+      paid: "data.status == 'PAID'"
+      refunded: "data.status == 'REFUND'"
+      paid_amount: data.amount
+      fee_amount: data.total_fee
+      channel: data.payment_method
+      paid_at: "'paid_at' in data ? data.paid_at : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.gateway_ref
+experimental:
+  # Not read by the kernel yet. The create call needs a signature field inside the body, computed by the kernel.
+  sign:
+    in: body
+    field: signature
+    alg: hmac-sha256
+    key: private_key
+    encoding: hex
+    base: '{auth.merchant_code}{input.merchant_ref}{input.amount}'
+    applies_to: [create_transaction]
+  # TriPay's examples send the create call form-encoded (http_build_query); the docs show no JSON body.
+  body_format:
+    create_transaction: form
+limits:
+  note: {id: 'Biaya per transaksi dipotong TriPay (fee_merchant atau fee_customer). Refund diproses lewat TriPay'}

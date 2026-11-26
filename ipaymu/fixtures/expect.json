@@ -1,0 +1,74 @@
+{
+  "payment_notified.json": {
+    "gateway_ref": "50041",
+    "external_id": "INV-2026-00041",
+    "paid_amount": "750000",
+    "net_amount": "748500",
+    "fee_amount": "1500",
+    "status": "berhasil",
+    "status_code": "1",
+    "paid": false,
+    "refunded": false,
+    "method": "va",
+    "channel": "bca",
+    "paid_at": "2026-11-26 10:10:52",
+    "is_refund": "0"
+  },
+  "payment_notified_qris.json": {
+    "gateway_ref": "50042",
+    "external_id": "INV-2026-00042",
+    "paid": false,
+    "method": "qris",
+    "channel": "mpm",
+    "refunded": false
+  },
+  "payment_notified_pending.json": {
+    "status": "pending",
+    "status_code": "0",
+    "paid": false,
+    "refunded": false,
+    "paid_at": null
+  },
+  "payment_notified_expired.json": {
+    "status": "expired",
+    "status_code": "-2",
+    "paid": false,
+    "refunded": false
+  },
+  "payment_notified_refund.json": {
+    "gateway_ref": "50041",
+    "paid": false,
+    "refunded": false,
+    "is_refund": "1"
+  },
+  "create_payment.json": {
+    "gateway_ref": 50041,
+    "reference_id": "INV-2026-00041",
+    "method": "va",
+    "channel": "bca",
+    "account_number": "900000050041",
+    "total_amount": 750000,
+    "fee_amount": 1500,
+    "expires_at": "2026-11-27 10:00:00",
+    "payment_url": "https://sandbox.ipaymu.com/payment/contoh-50041"
+  },
+  "check_transaction.json": {
+    "gateway_ref": 50041,
+    "status_code": 1,
+    "status": "Berhasil",
+    "paid": true,
+    "refunded": false,
+    "paid_amount": 750000
+  },
+  "check_transaction_refund.json": {
+    "status_code": 3,
+    "paid": false,
+    "refunded": true
+  },
+  "check_transaction_pending.json": {
+    "status_code": 0,
+    "paid": false,
+    "refunded": false,
+    "paid_at": null
+  }
+}

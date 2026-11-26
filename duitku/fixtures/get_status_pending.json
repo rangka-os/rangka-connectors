@@ -1,0 +1,8 @@
+{
+  "merchantOrderId": "INV-2026-00034",
+  "reference": "DCONTOHCX0000000034",
+  "amount": "100000",
+  "fee": "0.00",
+  "statusCode": "01",
+  "statusMessage": "PROCESS"
+}

@@ -1,0 +1,13 @@
+{
+  "response": "Payment Status Checking",
+  "trx_id": "9999950000000051",
+  "merchant_id": "99999",
+  "merchant": "Toko Contoh",
+  "bill_no": "INV-2026-00051",
+  "payment_reff": "REFCONTOH51",
+  "payment_date": "2026-11-26 10:10:52",
+  "payment_status_code": "2",
+  "payment_status_desc": "Payment Success",
+  "response_code": "00",
+  "response_desc": "Success"
+}

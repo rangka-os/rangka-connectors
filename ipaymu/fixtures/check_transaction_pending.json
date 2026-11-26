@@ -1,0 +1,26 @@
+{
+  "Status": 200,
+  "Success": true,
+  "Message": "success",
+  "Data": {
+    "TransactionId": 50041,
+    "SessionId": "SESI-CONTOH-50041",
+    "ReferenceId": "INV-2026-00041",
+    "RelatedId": 0,
+    "Sender": "System",
+    "Receiver": "Toko Contoh",
+    "Amount": 750000,
+    "Fee": 1500,
+    "Status": 0,
+    "StatusDesc": "Pending",
+    "PaidStatus": "unpaid",
+    "IsLocked": false,
+    "Type": 11,
+    "TypeDesc": "Virtual Account",
+    "Notes": "BCA",
+    "CreatedDate": "2026-11-26 10:00:00",
+    "SuccessDate": null,
+    "ExpiredDate": "2026-11-27 10:00:00",
+    "SettlementDate": null
+  }
+}

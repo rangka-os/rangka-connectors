@@ -1,0 +1,56 @@
+{
+  "payment_status.json": {
+    "gateway_ref": "T0001000000000000021",
+    "external_id": "INV-2026-00021",
+    "paid_amount": 750000,
+    "net_amount": 746000,
+    "fee_amount": 4000,
+    "status": "PAID",
+    "paid": true,
+    "refunded": false,
+    "channel": "BCAVA",
+    "paid_at": 1795000000
+  },
+  "payment_status_qris.json": {
+    "gateway_ref": "T0001000000000000022",
+    "external_id": "INV-2026-00022",
+    "paid_amount": 400000,
+    "paid": true,
+    "channel": "QRIS"
+  },
+  "payment_status_expired.json": {
+    "status": "EXPIRED",
+    "paid": false,
+    "refunded": false,
+    "paid_at": null
+  },
+  "payment_status_failed.json": {
+    "status": "FAILED",
+    "paid": false,
+    "refunded": false
+  },
+  "payment_status_refund.json": {
+    "gateway_ref": "T0001000000000000021",
+    "status": "REFUND",
+    "paid": false,
+    "refunded": true
+  },
+  "create_transaction.json": {
+    "gateway_ref": "T0001000000000000021",
+    "status": "UNPAID",
+    "account_number": "8877000000000021",
+    "payment_url": "https://tripay.co.id/checkout/T0001000000000000021",
+    "qr_string": null,
+    "fee_amount": 4000,
+    "expires_at": 1795086400
+  },
+  "get_detail.json": {
+    "gateway_ref": "T0001000000000000021",
+    "status": "PAID",
+    "paid": true,
+    "refunded": false,
+    "paid_amount": 750000,
+    "channel": "BCA Virtual Account",
+    "paid_at": "1795000000"
+  }
+}
