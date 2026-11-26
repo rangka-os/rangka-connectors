@@ -132,6 +132,15 @@ Part of the Rangka family: [rangka-os](https://github.com/rangka-os/rangka-os) Â
 | [`permata`](permata/README.md) | PermataBank: no developer portal we could open | none | none | Research note |
 | [`bsi`](bsi/README.md) | BSI (Bank Syariah Indonesia): no public developer docs; SNAP vs proprietary unconfirmed | none | none | Research note |
 | [`bank_jago`](bank_jago/README.md) | Bank Jago: partner-only API, no public reference | none | none | Research note |
+| [`amazon_ses`](amazon_ses/connector.rk) | Amazon Web Services: Send email through Amazon SES. The v2 API and SNS events need kernel support; SES SMTP works through the email connector. | none | none | Spec (needs kernel features, see README) |
+| [`mailgun`](mailgun/connector.rk) | Mailgun: Send email through Mailgun and follow delivered, bounced, complaint and open events. | `email_event` | none | Spec (needs kernel features, see README) |
+| [`sendgrid`](sendgrid/connector.rk) | Twilio SendGrid: Send email through SendGrid; delivery, bounce, complaint and open events and inbound email need kernel support first. | none | `send_email` | Spec (needs kernel features, see README) |
+| [`postmark`](postmark/connector.rk) | Postmark: Send transactional email through Postmark, follow delivered, bounced, complaint, open and click events, and receive inbound email. | `email_event`, `email_received` | `send_email`, `send_template_email` | Spec |
+| [`brevo`](brevo/connector.rk) | Brevo: Send transactional email through Brevo, follow delivered, bounced, complaint, open and click events, and receive inbound email. | `email_event`, `email_received` | `send_email`, `send_template_email` | Spec |
+| [`resend`](resend/connector.rk) | Resend: Send transactional email through Resend, follow delivered, bounced, complaint, open and click events, and receive inbound email. | `email_event` | `send_email`, `send_template_email`, `get_received_email` | Spec (needs kernel features, see README) |
+| [`mailchimp`](mailchimp/connector.rk) | Mailchimp (Intuit): Add or update contacts in a Mailchimp audience (merge fields and tags), unsubscribe, send campaigns. | none | `audiences_list`, `member_upsert`, `member_get`, `member_unsubscribe`, `member_archive`, `campaign_send`, `automation_start` | Spec (needs kernel features, see README) |
+| [`kirim_email`](kirim_email/connector.rk) | Kirim.Email: Add, read and remove subscribers in Kirim.Email lists (tags and custom fields). | none | `lists_get`, `subscriber_get` | Spec (needs kernel features, see README) |
+| [`mailketing`](mailketing/connector.rk) | Mailketing: Add subscribers to Mailketing lists, send email, receive subscribe, unsubscribe and bounce webhooks. | `subscriber_added`, `subscriber_unsubscribed`, `email_bounced` | `lists_get`, `subscriber_add`, `send_email` | Spec (needs kernel features, see README) |
 
 Specs with a `fixtures/` folder are checked without network or account: `python3 tests/check_fixtures.py` (needs PyYAML) resolves
 every emit and output against the synthetic payloads and the values pinned in `fixtures/expect.json`.
