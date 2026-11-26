@@ -1,0 +1,9 @@
+{
+  "meta": [{"name": "invoice", "type": "String"}, {"name": "total_idr", "type": "Int64"}],
+  "data": [
+    {"invoice": "INV-2026-00001", "total_idr": "750000"},
+    {"invoice": "INV-2026-00002", "total_idr": "1500000"}
+  ],
+  "rows": 2,
+  "statistics": {"elapsed": 0.004, "rows_read": 2, "bytes_read": 64}
+}

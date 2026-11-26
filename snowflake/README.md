@@ -1,0 +1,44 @@
+# snowflake: Snowflake SQL API
+
+**BLOCKED until the kernel supports a per-account host (see Needs from the kernel).** Status: **Spec**, checked against nothing
+live (no Snowflake account). Every account has its own host, `<account>.snowflakecomputing.com`.
+
+## What it covers
+Export Rangka data (sales, invoices, stock moves) into Snowflake for BI, and run read queries.
+
+| | Name | Snowflake API |
+| --- | --- | --- |
+| Action | `run_statement {statement, bindings, request_id, async, retry, timeout}` | `POST /api/v2/statements`, 200 with the result or 202 with a `statement_handle` |
+| Action | `get_statement {statement_handle, partition}` | `GET /api/v2/statements/{handle}[?partition=n]` |
+| Action | `cancel_statement {statement_handle}` | `POST /api/v2/statements/{handle}/cancel` |
+| No trigger | | |
+
+**Never build SQL by joining input into the text** (SQL injection). Write `?` placeholders in `statement` and put every value in
+`bindings`: `{"1": {"type": "TEXT", "value": "INV-2026-00001"}, "2": {"type": "FIXED", "value": "750000"}}` (values are strings; DATE is
+epoch milliseconds, TIME/TIMESTAMP epoch nanoseconds). Bindings are not supported in multi-statement requests.
+
+Export pattern: one `INSERT INTO sales (invoice, total_idr) VALUES (?, ?)` per row, or `MERGE` on the invoice number so a replay does
+not duplicate. Money as `NUMBER(18,0)` whole rupiah, never REAL.
+
+Idempotency: `request_id` is a UUID. After a timeout, send the same `request_id` with `retry` checked: Snowflake does not run a
+statement that already succeeded. Results arrive as strings: convert with `columns` (`rowType`). Large results come in partitions:
+the first is in the answer, read the others with `get_statement partition=n`.
+
+## Setup (owner)
+1. Create a service user, a role limited to the export schema, and a warehouse.
+2. Programmatic access token: `ALTER USER <user> ADD PROGRAMMATIC ACCESS TOKEN <name> ROLE_RESTRICTION = '<role>' DAYS_TO_EXPIRY = 30;`
+   The secret appears once in `token_secret`. Per the docs a service user needs a network policy and a role restriction by default;
+   default expiry is 15 days (max 365), so renew it. Paste it as `access_token` and set `token_type` to `PROGRAMMATIC_ACCESS_TOKEN`.
+   An OAuth access token also works (`token_type` `OAUTH`) but is not refreshed by the kernel.
+3. Fill `account` (`myorg-myaccount`), and optionally `warehouse`, `database`, `schema`, `role` (case-sensitive, as in SHOW output).
+
+## Needs from the kernel
+- **Per-account host**: a wildcard (`*.snowflakecomputing.com`) or auth-derived host in `hosts:` (`experimental.hosts_needed`).
+- **Key-pair JWT** (RS256, `KEYPAIR_JWT`), the usual service-account route: an RSA signer (`experimental.key_pair_jwt`).
+- OAuth token refresh at a per-account token URL.
+
+## Sources
+- https://docs.snowflake.com/en/developer-guide/sql-api/submitting-requests
+- https://docs.snowflake.com/en/developer-guide/sql-api/handling-responses
+- https://docs.snowflake.com/en/developer-guide/sql-api/authenticating
+- https://docs.snowflake.com/en/user-guide/programmatic-access-tokens

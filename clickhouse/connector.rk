@@ -1,0 +1,138 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# ClickHouse (HTTP interface, ClickHouse Cloud or self-hosted over HTTPS): export Rangka business data (sales, invoices, stock
+# moves) into a ClickHouse table for BI, and run read queries. Values from Rangka go in as query parameters
+# ({name:Type} in the SQL, value in param_<name>), never joined into the SQL text.
+# Docs (read 27 Nov 2026):
+#   HTTP interface     https://clickhouse.com/docs/interfaces/http
+#   JSON output        https://clickhouse.com/docs/interfaces/formats/JSON
+#   insert retries     https://clickhouse.com/docs/guides/developer/deduplicating-inserts-on-retries
+#   Cloud API (other)  https://clickhouse.com/docs/cloud/manage/api/api-overview
+#
+# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-SERVICE HOST: a ClickHouse Cloud service has its own host,
+# <id>.<region>.<provider>.clickhouse.cloud, HTTPS on port 8443 (self-hosted: the owner's host, 8123 or 8443). The kernel
+# matches a request host exactly against hosts:, drops an auth-templated host and refuses to send a secret to it, so this
+# connector declares NO hosts: and the owner enters the host as the auth field host (rule 13). Nothing runs until hosts: accepts a
+# wildcard (*.clickhouse.cloud) or an auth-derived host (experimental.hosts_needed). Same gap as azure_blob.
+# The ClickHouse Cloud control-plane API (https://api.clickhouse.cloud/v1: organizations, services, API keys) is a fixed host and
+# would be a separate connector; it manages services and does not run SQL, so it is not used here.
+#
+# Auth: the headers X-ClickHouse-User and X-ClickHouse-Key (documented next to HTTP Basic and the user/password URL parameters,
+# which the docs advise against because URLs get logged). The kernel's basic auth sends the first secret with an EMPTY
+# password, so headers are used instead and both are expressible. Use a dedicated user: read-only for queries, insert-only on
+# the export table for loading.
+#
+# Why run_query is a GET: the docs say requests using GET are readonly, so a data-changing statement cannot be sent through it.
+# The SQL goes in the `query` URL parameter (URL length limits apply: keep it short and put values in params).
+# Parameter slots: the kernel renders only declared query keys, so a parameter name cannot be dynamic. run_query offers six
+# slots p1..p6, written in the SQL as {p1:String}, {p2:UInt64}, ... and sent as param_p1..param_p6.
+# Format: default_format=JSON gives {meta, data, rows, statistics}; values are JSON typed (64-bit integers arrive as strings by default).
+# Insert: POST with `query=INSERT INTO <table> FORMAT JSONEachRow` and the row as the body. The kernel JSON-marshals the body (rule
+# 14), so one row (a JSON object) is exactly one valid JSONEachRow line; a multi-row body (newline-separated objects) is not
+# expressible: experimental.insert_rows. A success answer is an empty body.
+# The table name is the one value that cannot be a parameter (an identifier): flows must pass a fixed name, never user input.
+# Idempotency: insert_deduplication_token. Retried inserts are skipped when the table keeps a deduplication log (ReplicatedMergeTree by
+# default; plain MergeTree only with non_replicated_deduplication_window above 0, default 0) and the token is the same;
+# the docs warn the window is finite. Use the document name as the token and keep a unique key in the table.
+# Money: use Int64 or Decimal for rupiah, not Float.
+name: clickhouse
+label: {id: ClickHouse}
+summary:
+  id: Kirim data Rangka ke ClickHouse untuk BI dan jalankan query baca lewat HTTP.
+  en: Export Rangka data into ClickHouse for BI and run read queries over HTTP.
+category: other
+icon: database-2-line
+version: 0.1.0
+vendor: ClickHouse
+docs: https://clickhouse.com/docs/interfaces/http
+auth:
+  type: token
+  fields:
+    - name: host
+      label: {id: Host layanan}
+      required: true
+      help: {id: 'Tanpa https:// dan tanpa port, mis. abc123.ap-southeast-1.aws.clickhouse.cloud. Cloud console > Connect'}
+    - name: username
+      label: {id: Nama pengguna}
+      required: true
+      help: {id: 'Pengguna khusus Rangka, bukan default. Hanya baca untuk query, insert saja untuk ekspor'}
+    - name: password
+      label: {id: Password}
+      secret: true
+      required: true
+    - name: database
+      label: {id: Database}
+      help: {id: 'Kosong = database default pengguna'}
+actions:
+  # https://clickhouse.com/docs/interfaces/http : GET https://<host>:8443/?query=<sql>&param_<name>=<value>&default_format=JSON
+  - name: run_query
+    label: {id: Jalankan query baca}
+    request:
+      method: GET
+      url: https://{auth.host}:8443/
+      query:
+        query: '{input.sql}'
+        default_format: JSON
+        database: '{auth.database}'
+        query_id: '{input.query_id}'
+        wait_end_of_query: '{input.wait_end_of_query}'
+        param_p1: '{input.p1}'
+        param_p2: '{input.p2}'
+        param_p3: '{input.p3}'
+        param_p4: '{input.p4}'
+        param_p5: '{input.p5}'
+        param_p6: '{input.p6}'
+      headers:
+        X-ClickHouse-User: '{auth.username}'
+        X-ClickHouse-Key: '{auth.password}'
+        Accept: application/json
+    input:
+      - {name: sql, type: data, required: true, help: {id: 'SELECT dengan placeholder {nama:Tipe}. Nilai dari pengguna lewat p1..p6, jangan ditempel ke teks'}}
+      - {name: p1, type: data}
+      - {name: p2, type: data}
+      - {name: p3, type: data}
+      - {name: p4, type: data}
+      - {name: p5, type: data}
+      - {name: p6, type: data}
+      - {name: query_id, type: data}
+      - {name: wait_end_of_query, type: check, help: {id: 'Centang: jawaban ditahan sampai selesai, galat tidak muncul di tengah aliran'}}
+    output:
+      columns: "'meta' in response ? response.meta : null"
+      rows: "'data' in response ? response.data : null"
+      row_count: "'rows' in response ? response.rows : null"
+      statistics: "'statistics' in response ? response.statistics : null"
+    retry: {max: 3, backoff: exponential, on: [429, 503]}
+  # https://clickhouse.com/docs/interfaces/http : POST https://<host>:8443/?query=INSERT INTO <table> FORMAT JSONEachRow, body = the row
+  - name: insert_row
+    label: {id: Masukkan satu baris}
+    request:
+      method: POST
+      url: https://{auth.host}:8443/
+      query:
+        query: 'INSERT INTO {input.table} FORMAT JSONEachRow'
+        database: '{auth.database}'
+        insert_deduplication_token: '{input.dedup_token}'
+      headers:
+        X-ClickHouse-User: '{auth.username}'
+        X-ClickHouse-Key: '{auth.password}'
+      body: '{input.row}'
+    input:
+      - {name: table, type: data, required: true, help: {id: 'Nama tabel tetap dari alur (identifier, bukan input pengguna)'}}
+      - {name: row, type: json, required: true, help: {id: 'Satu objek {kolom: nilai}. Satu objek = satu baris JSONEachRow'}}
+      - {name: dedup_token, type: data, required: true, help: {id: 'Nomor dokumen. Kirim ulang dengan token sama dibuang bila tabel menyimpan log deduplikasi'}}
+    retry: {max: 5, backoff: exponential, on: [429, 502, 503]}
+    idempotency: input.dedup_token
+limits:
+  note: {id: 'Query dibatasi panjang URL. Insert hanya satu baris per panggilan. 64-bit integer dikirim sebagai teks di JSON'}
+experimental:
+  hosts_needed: a wildcard (*.clickhouse.cloud) or an auth-derived host in hosts:, because every service has its own host
+  actions:
+    - name: insert_rows
+      docs: https://clickhouse.com/docs/interfaces/http
+      request: 'POST https://<host>:8443/?query=INSERT INTO <table> FORMAT JSONEachRow, body = newline-separated JSON objects'
+      needs: 'a raw text request body (newline-delimited JSON); the kernel sends one JSON value. Whether FORMAT JSON accepts {"data": [...]} as input is not documented on the JSON format page, so it is not used.'
+    - name: run_statement
+      docs: https://clickhouse.com/docs/interfaces/http
+      request: 'POST https://<host>:8443/ with the SQL as the body, parameters as param_<name> in the URL'
+      needs: 'a raw text request body and dynamic query keys (param_<name>)'
+  auth:
+    basic: 'HTTP Basic user:password; the kernel basic type sends the first secret with an empty password (needs a user name field)'

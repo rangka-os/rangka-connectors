@@ -1,0 +1,19 @@
+{
+  "code": "090001",
+  "sqlState": "00000",
+  "message": "Statement executed successfully.",
+  "statementHandle": "01b2c3d4-0000-contoh-0000-000000000001",
+  "statementStatusUrl": "/api/v2/statements/01b2c3d4-0000-contoh-0000-000000000001",
+  "createdOn": 1795000000000,
+  "resultSetMetaData": {
+    "numRows": 2,
+    "format": "jsonv2",
+    "rowType": [
+      {"name": "INVOICE", "type": "text", "length": 64, "precision": null, "scale": null, "nullable": false},
+      {"name": "TOTAL_IDR", "type": "fixed", "length": null, "precision": 18, "scale": 0, "nullable": true}
+    ],
+    "partitionInfo": [{"rowCount": 2, "uncompressedSize": 64}]
+  },
+  "data": [["INV-2026-00001", "750000"], ["INV-2026-00002", "1500000"]],
+  "stats": {"numRowsInserted": 0, "numRowsUpdated": 0, "numRowsDeleted": 0, "numDuplicateRowsUpdated": 0}
+}

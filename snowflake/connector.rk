@@ -1,0 +1,177 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Snowflake SQL API: export Rangka business data (sales, invoices, stock moves) into a Snowflake warehouse for BI, and run read
+# queries. Every value from Rangka goes in as a bound parameter (bindings, `?` placeholders), never joined into the SQL text.
+# Docs (read 27 Nov 2026):
+#   submitting requests   https://docs.snowflake.com/en/developer-guide/sql-api/submitting-requests
+#   handling responses    https://docs.snowflake.com/en/developer-guide/sql-api/handling-responses
+#   authenticating        https://docs.snowflake.com/en/developer-guide/sql-api/authenticating
+#   programmatic access   https://docs.snowflake.com/en/user-guide/programmatic-access-tokens
+#   API reference         https://docs.snowflake.com/en/developer-guide/sql-api/reference
+#
+# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-ACCOUNT HOST: every Snowflake account has its own host,
+# <account>.snowflakecomputing.com, and there is no shared one. The kernel matches a request host exactly against hosts:
+# (render.go allowedHosts), drops an input/auth-templated host and refuses to send a secret to it, so this connector declares NO
+# hosts: and the owner enters the account as the auth field account (rule 13). Nothing runs until hosts: accepts a wildcard
+# (*.snowflakecomputing.com) or an auth-derived host (experimental.hosts_needed). Same gap as azure_blob.
+#
+# Auth, what the kernel can express: a bearer token sent in the Authorization header with
+# X-Snowflake-Authorization-Token-Type. Two token kinds fit: a programmatic access token (PROGRAMMATIC_ACCESS_TOKEN, made with
+# ALTER USER ... ADD PROGRAMMATIC ACCESS TOKEN; the docs say a service user needs a network policy and a role restriction by
+# default; default expiry 15 days, max 365) or a pasted OAuth access token (OAUTH). The kernel does not refresh a Snowflake
+# OAuth token here (auth.type token applies nothing by itself), so the owner renews the token. Key-pair JWT (KEYPAIR_JWT, the usual
+# service-account route) needs an RS256 signature over claims the kernel cannot build: experimental.key_pair_jwt.
+#
+# Sync or async: POST /api/v2/statements answers 200 with the result when the statement finishes within the request, else 202
+# with a statementHandle and statementStatusUrl; then poll get_statement until 200. async=true always answers 202. Large results
+# come in partitions: partition 0 is in the first answer, the others are fetched with partition=N (gzip, no metadata).
+# Every value in data is a string; convert by resultSetMetaData.rowType.
+# Idempotency: requestId (UUID) in the query. After a network error, resend the SAME requestId with retry=true: Snowflake does
+# not run a statement that already succeeded again. Without the same requestId a resend can run twice. run_statement retries only
+# on 429/503 with the same requestId; after an unknown outcome (timeout) a flow resends the same request_id with retry checked.
+# Bindings: object keyed by position "1", "2", ...; each {type, value} with value a string. Types FIXED, REAL, DECFLOAT, TEXT,
+#   BINARY, BOOLEAN, DATE (epoch milliseconds), TIME and TIMESTAMP_* (epoch nanoseconds). Not supported in multi-statement requests.
+# Money: load rupiah as FIXED whole numbers (NUMBER(18,0)); do not use REAL for money.
+# database, schema, warehouse and role are case-sensitive and must match SHOW output; unset ones fall back to the user's defaults.
+name: snowflake
+label: {id: Snowflake}
+summary:
+  id: Kirim data Rangka ke Snowflake untuk BI dan jalankan query baca dengan SQL API.
+  en: Export Rangka data into Snowflake for BI and run read queries through the SQL API.
+category: other
+icon: database-2-line
+version: 0.1.0
+vendor: Snowflake
+docs: https://docs.snowflake.com/en/developer-guide/sql-api/intro
+auth:
+  type: token
+  fields:
+    - name: access_token
+      label: {id: Token (PAT atau OAuth)}
+      secret: true
+      required: true
+      help: {id: 'Programmatic access token (ALTER USER ... ADD PROGRAMMATIC ACCESS TOKEN) atau access token OAuth. Bukan password'}
+    - name: token_type
+      label: {id: Jenis token}
+      required: true
+      help: {id: 'PROGRAMMATIC_ACCESS_TOKEN atau OAUTH'}
+    - name: account
+      label: {id: Account (host)}
+      required: true
+      help: {id: 'Bagian sebelum .snowflakecomputing.com, mis. myorg-myaccount. Snowsight > Account details'}
+    - name: warehouse
+      label: {id: Warehouse}
+      help: {id: 'Huruf besar-kecil harus sama dengan hasil SHOW WAREHOUSES. Kosong = default pengguna'}
+    - name: database
+      label: {id: Database}
+    - name: schema
+      label: {id: Schema}
+    - name: role
+      label: {id: Role}
+      help: {id: 'Kosong = role default pengguna. Beri role yang hanya boleh menulis ke skema ekspor'}
+actions:
+  # https://docs.snowflake.com/en/developer-guide/sql-api/submitting-requests
+  # POST https://<account>.snowflakecomputing.com/api/v2/statements?requestId=<uuid>[&async=true]
+  - name: run_statement
+    label: {id: Jalankan perintah SQL}
+    request:
+      method: POST
+      url: https://{auth.account}.snowflakecomputing.com/api/v2/statements
+      query:
+        requestId: '{input.request_id}'
+        async: '{input.async}'
+        retry: '{input.retry}'
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        X-Snowflake-Authorization-Token-Type: '{auth.token_type}'
+        Accept: application/json
+        User-Agent: rangka-connectors/0.1.0
+      body:
+        statement: '{input.statement}'
+        bindings: '{input.bindings}'
+        timeout: '{input.timeout}'
+        warehouse: '{auth.warehouse}'
+        database: '{auth.database}'
+        schema: '{auth.schema}'
+        role: '{auth.role}'
+    input:
+      - {name: statement, type: data, required: true, help: {id: 'Satu perintah SQL dengan placeholder ?. Nilai dari pengguna SELALU lewat bindings, jangan ditempel ke teks'}}
+      - {name: bindings, type: json, help: {id: 'Objek {"1": {"type": "TEXT", "value": "INV-001"}, "2": {"type": "FIXED", "value": "750000"}}. Nilai berupa teks'}}
+      - {name: request_id, type: data, required: true, help: {id: 'UUID. Kirim ulang dengan ID sama (dan retry) tidak menjalankan ulang perintah yang sudah berhasil'}}
+      - {name: async, type: check, help: {id: 'Centang: selalu 202 dengan statement_handle, ambil hasil dengan Ambil status'}}
+      - {name: retry, type: check, help: {id: 'Centang hanya saat mengirim ulang request_id yang sama setelah hasil tidak jelas'}}
+      - {name: timeout, type: int, help: {id: 'Detik. Kosong = STATEMENT_TIMEOUT_IN_SECONDS akun'}}
+    output:
+      statement_handle: "'statementHandle' in response ? response.statementHandle : null"
+      complete: "'data' in response"
+      code: "'code' in response ? response.code : null"
+      message: "'message' in response ? response.message : null"
+      status_url: "'statementStatusUrl' in response ? response.statementStatusUrl : null"
+      num_rows: "'resultSetMetaData' in response ? response.resultSetMetaData.numRows : null"
+      columns: "'resultSetMetaData' in response ? response.resultSetMetaData.rowType : null"
+      partitions: "'resultSetMetaData' in response ? response.resultSetMetaData.partitionInfo : null"
+      rows: "'data' in response ? response.data : null"
+      stats: "'stats' in response ? response.stats : null"
+    # 429 only: a kernel retry resends the same request without retry=true, so after a 503 the statement may already be
+    # running; a flow resubmits the same request_id with retry checked instead (Snowflake then does not run it again).
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.request_id
+  # https://docs.snowflake.com/en/developer-guide/sql-api/handling-responses
+  # GET https://<account>.snowflakecomputing.com/api/v2/statements/<handle>[?partition=<n>]: 202 while running, 200 with the result.
+  - name: get_statement
+    label: {id: Ambil status atau hasil}
+    request:
+      method: GET
+      url: https://{auth.account}.snowflakecomputing.com/api/v2/statements/{input.statement_handle}
+      query:
+        partition: '{input.partition}'
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        X-Snowflake-Authorization-Token-Type: '{auth.token_type}'
+        Accept: application/json
+        User-Agent: rangka-connectors/0.1.0
+    input:
+      - {name: statement_handle, type: data, required: true}
+      - {name: partition, type: int, help: {id: 'Nomor partisi untuk hasil besar. Partisi 0 sudah ada di jawaban pertama'}}
+    output:
+      complete: "'data' in response"
+      code: "'code' in response ? response.code : null"
+      message: "'message' in response ? response.message : null"
+      num_rows: "'resultSetMetaData' in response ? response.resultSetMetaData.numRows : null"
+      columns: "'resultSetMetaData' in response ? response.resultSetMetaData.rowType : null"
+      partitions: "'resultSetMetaData' in response ? response.resultSetMetaData.partitionInfo : null"
+      rows: "'data' in response ? response.data : null"
+      stats: "'stats' in response ? response.stats : null"
+    retry: {max: 3, backoff: exponential, on: [429, 503]}
+  # https://docs.snowflake.com/en/developer-guide/sql-api/reference (cancel a running statement)
+  # POST https://<account>.snowflakecomputing.com/api/v2/statements/<handle>/cancel
+  - name: cancel_statement
+    label: {id: Batalkan perintah}
+    request:
+      method: POST
+      url: https://{auth.account}.snowflakecomputing.com/api/v2/statements/{input.statement_handle}/cancel
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        X-Snowflake-Authorization-Token-Type: '{auth.token_type}'
+        Accept: application/json
+        User-Agent: rangka-connectors/0.1.0
+    input:
+      - {name: statement_handle, type: data, required: true}
+    output:
+      code: "'code' in response ? response.code : null"
+      message: "'message' in response ? response.message : null"
+    retry: {max: 3, backoff: exponential, on: [429, 503]}
+limits:
+  note: {id: 'Hasil besar dibagi per partisi. 429 = server kelebihan beban, ulangi. Binding tidak didukung untuk beberapa perintah sekaligus'}
+experimental:
+  hosts_needed: a wildcard (*.snowflakecomputing.com) or an auth-derived host in hosts:, because every account has its own host
+  key_pair_jwt:
+    note: Key-pair authentication (the usual service-user route) sends a JWT signed RS256 with the user's private key; the kernel has no RSA signing.
+    docs: https://docs.snowflake.com/en/developer-guide/sql-api/authenticating
+    header: 'Authorization: Bearer <jwt>; X-Snowflake-Authorization-Token-Type: KEYPAIR_JWT'
+    needs: an RS256 signer over a JWT built at render time (valid at most one hour), from a private-key auth field
+  oauth_refresh:
+    note: A Snowflake OAuth token is not refreshed by auth.type token; the owner pastes a new one until an oauth2 token_url can be per-account.
+  actions:
+    - name: submit_multi_statement
+      docs: https://docs.snowflake.com/en/developer-guide/sql-api/submitting-multiple-sql-statements
+      note: 'Not covered: bindings are not supported in multi-statement requests, so a Rangka export would have to join values into SQL, which this connector refuses to do.'

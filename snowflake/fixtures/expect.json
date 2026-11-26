@@ -1,0 +1,6 @@
+{
+  "run_statement.json": {"statement_handle": "01b2c3d4-0000-contoh-0000-000000000001", "complete": true, "num_rows": 2},
+  "run_statement_pending.json": {"complete": false, "code": "333334", "rows": null, "num_rows": null},
+  "get_statement.json": {"complete": true, "num_rows": 2},
+  "cancel_statement.json": {"code": "000604"}
+}

@@ -1,0 +1,97 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Amazon Redshift Data API: export Rangka business data (sales, invoices, stock moves) into a Redshift warehouse for BI and run
+# read queries. RESEARCH-GRADE SPEC, NOTHING IN actions: every call needs AWS Signature Version 4, which the 0.5 kernel cannot
+# produce (auth.sign has no AWS SigV4, no HMAC chain over a canonical request, no per-request date scoping): Task 18.1.
+# Values from Rangka go in as statement Parameters (:name in the SQL), never joined into the SQL text.
+# Docs (read 27 Nov 2026):
+#   ExecuteStatement       https://docs.aws.amazon.com/redshift-data/latest/APIReference/API_ExecuteStatement.html
+#   BatchExecuteStatement  https://docs.aws.amazon.com/redshift-data/latest/APIReference/API_BatchExecuteStatement.html
+#   DescribeStatement      https://docs.aws.amazon.com/redshift-data/latest/APIReference/API_DescribeStatement.html
+#   GetStatementResult     https://docs.aws.amazon.com/redshift-data/latest/APIReference/API_GetStatementResult.html
+#   Field                  https://docs.aws.amazon.com/redshift-data/latest/APIReference/API_Field.html
+#   calling the Data API   https://docs.aws.amazon.com/redshift/latest/mgmt/data-api-calling.html
+#
+# Shape of the API (all JSON bodies, all POST to the regional service endpoint; the endpoint host redshift-data.<region>.amazonaws.com
+# and the headers X-Amz-Target: RedshiftData.<Operation> with Content-Type application/x-amz-json-1.1 follow the AWS JSON 1.1
+# protocol and were NOT read on a page fetched in this task: confirm against the AWS service endpoints page before building):
+# - Provisioned cluster: ClusterIdentifier + Database (+ DbUser for temporary credentials, or SecretArn for Secrets Manager).
+# - Serverless: WorkgroupName + Database (database user derives from the IAM identity), or SecretArn.
+# - ExecuteStatement is asynchronous: it answers with Id and Status SUBMITTED..; WaitTimeSeconds (1-30) can hold the answer.
+#   One statement only. ClientToken (max 64 chars) is the idempotency key. Parameters is a list of {name, value} with VALUE AS
+#   A STRING, referenced as :name in the SQL (min 1 item when present).
+# - DescribeStatement: Status SUBMITTED | PICKED | STARTED | FINISHED | ABORTED | FAILED, Error, HasResultSet, ResultRows.
+# - GetStatementResult: ColumnMetadata, Records (rows of Field unions: stringValue | longValue | doubleValue | booleanValue |
+#   blobValue | isNull), TotalNumRows, NextToken for the next page. Results are cached temporarily; only for JSON format.
+# - BatchExecuteStatement: Sqls (1-40), run serially, one transaction by default (ExecutionMode TRANSACTION or AUTO_COMMIT),
+#   Parameters shared by all statements. Sub-statement ids are <Id>:<n>.
+# Export recipe: INSERT INTO t (invoice, total_idr) VALUES (:invoice, :total) with Parameters [{name: invoice, value: ...}]; money
+# as BIGINT whole rupiah. Dedupe with a unique-key MERGE, not by trusting ClientToken alone.
+name: redshift
+label: {id: Amazon Redshift}
+summary:
+  id: Kirim data Rangka ke Redshift dan jalankan query lewat Data API (butuh SigV4, belum didukung kernel).
+  en: Export Rangka data into Redshift and run queries through the Data API (needs SigV4, not yet in the kernel).
+category: other
+icon: database-2-line
+version: 0.1.0
+vendor: Amazon Web Services
+docs: https://docs.aws.amazon.com/redshift-data/latest/APIReference/Welcome.html
+auth:
+  type: token
+  fields:
+    - name: access_key_id
+      label: {id: AWS access key ID}
+      required: true
+      help: {id: 'IAM user atau role dengan izin redshift-data:* dan redshift-serverless:GetCredentials atau redshift:GetClusterCredentials / redshift:GetClusterCredentialsWithIAM'}
+    - name: secret_access_key
+      label: {id: AWS secret access key}
+      secret: true
+      required: true
+    - name: region
+      label: {id: Region AWS}
+      required: true
+      help: {id: 'mis. ap-southeast-3 (Jakarta)'}
+    - name: workgroup_name
+      label: {id: Workgroup (Serverless)}
+      help: {id: 'Isi untuk Redshift Serverless, kosongkan untuk cluster'}
+    - name: cluster_identifier
+      label: {id: Cluster (provisioned)}
+      help: {id: 'Isi untuk cluster, kosongkan untuk Serverless'}
+    - name: database
+      label: {id: Database}
+      required: true
+    - name: db_user
+      label: {id: Database user}
+      help: {id: 'Hanya untuk cluster dengan kredensial sementara. Kosong bila memakai SecretArn atau Serverless'}
+    - name: secret_arn
+      label: {id: Secret ARN}
+      help: {id: 'Secrets Manager dengan username dan password database (alternatif dari db_user)'}
+actions: []
+experimental:
+  sigv4:
+    note: Every call is signed with AWS Signature Version 4 (service redshift-data, region from auth.region); the kernel has no SigV4 signer. Task 18.1.
+    docs: https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv.html
+    needs: 'a render-time signer: canonical request, string to sign, HMAC chain over date/region/service, Authorization and X-Amz-Date headers, optional X-Amz-Security-Token for temporary credentials'
+  hosts_needed: 'a regional host redshift-data.<region>.amazonaws.com in hosts (fixed per region, or auth-derived)'
+  actions:
+    - name: execute_statement
+      docs: https://docs.aws.amazon.com/redshift-data/latest/APIReference/API_ExecuteStatement.html
+      request: 'POST / with X-Amz-Target RedshiftData.ExecuteStatement, body {Sql, Parameters: [{name, value}], ClusterIdentifier | WorkgroupName, Database, DbUser | SecretArn, ClientToken, WaitTimeSeconds, StatementName}'
+      answer: '{Id, Status, HasResultSet, CreatedAt, ...}'
+      idempotency: ClientToken
+    - name: describe_statement
+      docs: https://docs.aws.amazon.com/redshift-data/latest/APIReference/API_DescribeStatement.html
+      request: 'POST / with X-Amz-Target RedshiftData.DescribeStatement, body {Id, WaitTimeSeconds}'
+      answer: '{Status, Error, HasResultSet, ResultRows, ResultSize, SubStatements}'
+    - name: get_statement_result
+      docs: https://docs.aws.amazon.com/redshift-data/latest/APIReference/API_GetStatementResult.html
+      request: 'POST / with X-Amz-Target RedshiftData.GetStatementResult, body {Id, NextToken, WaitTimeSeconds}'
+      answer: '{ColumnMetadata, Records: [[Field]], TotalNumRows, NextToken}'
+      note: 'Records hold typed Field unions ({stringValue} | {longValue} | {doubleValue} | {booleanValue} | {isNull: true}); a flow reads the one key present'
+    - name: batch_execute_statement
+      docs: https://docs.aws.amazon.com/redshift-data/latest/APIReference/API_BatchExecuteStatement.html
+      request: 'POST / with X-Amz-Target RedshiftData.BatchExecuteStatement, body {Sqls: [up to 40], Parameters, ExecutionMode, ClusterIdentifier | WorkgroupName, Database, DbUser | SecretArn, ClientToken}'
+      answer: '{Id, Status}; sub-statement results by Id:<n>'
+  triggers:
+    - name: statement_finished
+      note: 'WithEvent: true on ExecuteStatement sends a result event to Amazon EventBridge (not a webhook the kernel can receive); poll DescribeStatement instead'
