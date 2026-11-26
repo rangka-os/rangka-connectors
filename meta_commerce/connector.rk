@@ -1,0 +1,199 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Meta Commerce: sync Rangka items to a Meta catalogue (Facebook/Instagram Shops, catalogue ads), send Purchase/Lead
+# conversions to the Conversions API, and receive Lead Ads leads.
+# Docs (all Graph API, host graph.facebook.com):
+#   Catalogue items_batch: https://developers.facebook.com/docs/marketing-api/reference/product-catalog/items_batch/
+#   Migrate to items_batch: https://developers.facebook.com/documentation/ads-commerce/catalog/guides/manage-catalog-items/catalog-batch-api/migrate-to-items-batch
+#   Conversions API: https://developers.facebook.com/docs/marketing-api/conversions-api/using-the-api
+#   Customer information parameters (hashing): https://developers.facebook.com/docs/marketing-api/conversions-api/parameters/customer-information-parameters
+#   Lead Ads retrieving leads: https://developers.facebook.com/docs/marketing-api/guides/lead-ads/retrieving
+# Auth: one long-lived SYSTEM USER access token (Business Settings > Users > System users, never-expiring token with
+# catalog_management, ads_management, leads_retrieval, pages_show_list, pages_read_engagement, pages_manage_metadata);
+# sent as a Bearer header, never in the URL. The Page webhook is signed with the app secret (X-Hub-Signature-256,
+# HMAC-SHA256 of the raw body) and answers the hub.challenge handshake, as whatsapp_business does.
+# Hashing: the Conversions API wants email and phone SHA-256 hashed. Neither the CEL of the 0.5 kernel nor flows can
+# hash (sign.go only digests a whole request body), so the two conversion actions take ALREADY HASHED values
+# (email_sha256, phone_sha256: lowercase hex, 64 characters) and have NO plain email or phone input. Unhashed personal
+# data must never be sent to Meta: until the kernel gets a sha256() function (README, Needs from the kernel) the hash
+# comes from the caller's own pipeline.
+# Idempotency: Conversions API events carry event_id (Meta keeps the first event with the same event_id and
+# event_name); catalogue upserts are idempotent by item id; a lead is keyed by its leadgen id.
+name: meta_commerce
+label: {id: 'Meta Commerce (Katalog, Conversions API, Lead Ads)'}
+summary:
+  id: Sinkronkan produk ke katalog Meta, kirim konversi Purchase/Lead ke Conversions API, dan terima lead dari Lead Ads.
+  en: Sync items to a Meta catalogue, send Purchase/Lead conversions to the Conversions API and receive Lead Ads leads.
+category: sales
+icon: megaphone-line
+version: 0.1.0
+vendor: Meta
+docs: https://developers.facebook.com/docs/marketing-api/conversions-api
+hosts: [graph.facebook.com]
+auth:
+  type: token
+  fields:
+    - name: access_token
+      label: {id: Token system user (long-lived)}
+      secret: true
+    - name: catalog_id
+      label: {id: ID katalog}
+    - name: pixel_id
+      label: {id: ID dataset / pixel (Conversions API)}
+    - name: app_secret
+      label: {id: App secret}
+      secret: true
+      help: {id: Dipakai untuk memeriksa tanda tangan webhook Page}
+    - name: verify_token
+      label: {id: Verify token}
+      secret: true
+      generate: true
+triggers:
+  # Docs: https://developers.facebook.com/docs/marketing-api/guides/lead-ads/retrieving
+  # The leadgen webhook carries only ids (leadgen_id, form_id, page_id, ad_id, created_time); the answers are read
+  # with get_lead. The kernel confirms once per delivery over the first change (confirm has no per-item loop), so a
+  # delivery that batches several leads reports the first one only: see README, Needs from the kernel.
+  - name: lead_received
+    label: {id: Lead baru dari Lead Ads}
+    via: webhook
+    verify:
+      challenge: hub.verify_token == auth.verify_token
+      signature:
+        header: X-Hub-Signature-256
+        alg: hmac-sha256
+        key: auth.app_secret
+    confirm:
+      action: get_lead
+      input: {lead_id: "entry[0].changes[0].value.leadgen_id"}
+    emit:
+      lead_ref: confirmed.lead_id
+      form_id: confirmed.form_id
+      ad_id: confirmed.ad_id
+      page_id: entry[0].changes[0].value.page_id
+      created_time: confirmed.created_time
+      # [{name: 'email', values: ['...']}, ...]: the form's questions as Meta lists them
+      field_data: confirmed.field_data
+actions:
+  # Docs: https://developers.facebook.com/docs/marketing-api/reference/product-catalog/items_batch/
+  # UPDATE with allow_upsert (Meta's default) creates the item when it is not yet in the catalogue, so one call syncs
+  # a new and a changed item. Price is "<amount> <ISO code>" (items_batch format), here always rupiah.
+  - name: upsert_item
+    label: {id: Sinkronkan satu produk ke katalog}
+    request:
+      method: POST
+      url: https://graph.facebook.com/{api_version}/{auth.catalog_id}/items_batch
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        item_type: PRODUCT_ITEM
+        allow_upsert: true
+        requests:
+          - method: UPDATE
+            data:
+              id: '{input.item_id}'
+              title: '{input.title}'
+              description: '{input.description}'
+              availability: '{input.availability}'
+              condition: '{input.condition}'
+              price: '{input.price} IDR'
+              link: '{input.link}'
+              image_link: '{input.image_url}'
+              brand: '{input.brand}'
+    input:
+      - {name: item_id, type: data, required: true, help: {id: 'Kode item Rangka (retailer id di katalog)'}}
+      - {name: title, type: data, required: true}
+      - {name: description, type: text, required: true}
+      - {name: availability, type: data, required: true, default: "'in stock'", help: {id: 'in stock, out of stock, available for order atau discontinued'}}
+      - {name: condition, type: data, required: true, default: "'new'"}
+      - {name: price, type: int, required: true, help: {id: 'Harga dalam rupiah utuh, dikirim sebagai "15000 IDR"'}}
+      - {name: link, type: data, required: true, help: {id: URL halaman produk}}
+      - {name: image_url, type: data, required: true, help: {id: URL gambar utama (min 500x500)}}
+      - {name: brand, type: data, required: true}
+    output:
+      handle: "size(handles) > 0 ? handles[0] : null"
+      validation_status: "'validation_status' in response ? validation_status : []"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Docs: https://developers.facebook.com/docs/marketing-api/reference/product-catalog/items_batch/ (up to 5,000 records,
+  # 3,000 recommended, 28 MB). requests is Meta's own list: [{"method": "UPDATE|CREATE|DELETE", "data": {...}}].
+  - name: batch_items
+    label: {id: Sinkronkan banyak produk (items_batch)}
+    request:
+      method: POST
+      url: https://graph.facebook.com/{api_version}/{auth.catalog_id}/items_batch
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        item_type: PRODUCT_ITEM
+        allow_upsert: true
+        requests: '{input.requests}'
+    input:
+      - {name: requests, type: json, required: true, help: {id: 'Daftar {method, data}; price memakai format "15000 IDR"'}}
+    output:
+      handle: "size(handles) > 0 ? handles[0] : null"
+      validation_status: "'validation_status' in response ? validation_status : []"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Docs: https://developers.facebook.com/documentation/ads-commerce/catalog/guides/manage-catalog-items/catalog-batch-api/migrate-to-items-batch
+  # (the handle from items_batch is read with /check_batch_request_status; the answer's shape is not pinned here)
+  - name: check_batch
+    label: {id: Cek status sinkronisasi katalog}
+    request:
+      method: GET
+      url: https://graph.facebook.com/{api_version}/{auth.catalog_id}/check_batch_request_status?handle={input.handle}
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+    input:
+      - {name: handle, type: data, required: true}
+  # Docs: https://developers.facebook.com/docs/marketing-api/conversions-api/using-the-api
+  # em and ph are lists of SHA-256 hashes (the canonical shape; an unset hash renders as an empty list). At least one of
+# email_sha256 or phone_sha256 is required for Meta to match the event.
+# em and ph are SHA-256 hashes (trim + lowercase an email, digits only with country code for a phone, then hash).
+  # event_id deduplicates a retry. event_time may be up to 7 days old (older fails the whole request).
+  - name: send_event
+    label: {id: Kirim konversi (Purchase atau Lead)}
+    request:
+      method: POST
+      url: https://graph.facebook.com/{api_version}/{auth.pixel_id}/events
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        data:
+          - event_name: '{input.event_name}'
+            event_time: '{input.event_time}'
+            action_source: '{input.action_source}'
+            event_id: '{input.event_id}'
+            event_source_url: '{input.event_source_url}'
+            user_data:
+              em: ['{input.email_sha256}']
+              ph: ['{input.phone_sha256}']
+            custom_data:
+              currency: IDR
+              value: '{input.value}'
+        test_event_code: '{input.test_event_code}'
+    input:
+      - {name: event_name, type: data, required: true, help: {id: Purchase atau Lead}}
+      - {name: event_time, type: int, required: true, help: {id: 'Unix detik, maksimal 7 hari lalu'}}
+      - {name: action_source, type: data, required: true, default: "'other'", help: {id: 'website, chat, physical_store, system_generated, other'}}
+      - {name: event_id, type: data, required: true, help: {id: 'Kunci dedup, mis. nomor faktur'}}
+      - {name: event_source_url, type: data, help: {id: 'URL halaman tempat kejadian; untuk action_source website'}}
+      - {name: email_sha256, type: data, help: {id: 'SHA-256 email (huruf kecil, tanpa spasi), 64 karakter hex. JANGAN kirim email asli'}}
+      - {name: phone_sha256, type: data, help: {id: 'SHA-256 nomor telepon (angka saja, dengan kode negara), 64 karakter hex. JANGAN kirim nomor asli'}}
+      - {name: value, type: int, help: {id: Nilai konversi dalam rupiah (Purchase)}}
+      - {name: test_event_code, type: data, help: {id: Kode dari Test Events; kosongkan di produksi}}
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.event_id
+  # Docs: https://developers.facebook.com/docs/marketing-api/guides/lead-ads/retrieving
+  - name: get_lead
+    label: {id: Ambil isi lead}
+    request:
+      method: GET
+      url: https://graph.facebook.com/{api_version}/{input.lead_id}?fields=id,created_time,ad_id,form_id,field_data
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+    input:
+      - {name: lead_id, type: data, required: true, help: {id: leadgen_id dari webhook}}
+    output:
+      lead_id: id
+      created_time: "'created_time' in response ? created_time : null"
+      ad_id: "'ad_id' in response ? ad_id : null"
+      form_id: "'form_id' in response ? form_id : null"
+      field_data: "'field_data' in response ? field_data : []"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+settings:
+  - {name: api_version, type: data, default: "'v21.0'"}
+limits:
+  rate: Graph API rate limits per app and per catalogue/pixel
+  note: {id: 'items_batch: maksimal 5.000 record per permintaan (disarankan 3.000), 28 MB. Conversions API: maksimal 1.000 event per permintaan'}

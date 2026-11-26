@@ -1,0 +1,80 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# TikTok Ads: report Purchase / Lead conversions to the TikTok Events API 2.0 so TikTok can attribute and optimise ads.
+# Docs: https://business-api.tiktok.com/portal/docs?id=1771101276978178 (Events 2.0; the portal renders client-side, so
+# the endpoint and the field names below were cross-checked against vendor-partner guides, see README Sources).
+# Endpoint: POST https://business-api.tiktok.com/open_api/v1.3/event/track/ with the long-term token in the
+# `Access-Token` header. TikTok keeps the first event with the same event_source_id + event + event_id within 48 hours.
+# Hashing: TikTok wants email and phone_number SHA-256 hashed (email trimmed and lowercased; phone in E.164 with the
+# country code). The 0.5 kernel has no sha256() in CEL, so this connector takes ALREADY HASHED values only
+# (email_sha256, phone_sha256, lowercase hex) and has no plain email or phone input. Unhashed personal data must never
+# be sent to TikTok: the hash comes from the caller's own pipeline until the kernel gets sha256() (README).
+# Lead Generation (instant form) leads: no public API or webhook doc could be read, so none is declared (README).
+# Idempotency: event_id (dedup at TikTok) and the action idempotency key.
+name: tiktok_ads
+label: {id: TikTok Ads (Events API)}
+summary:
+  id: Kirim konversi Purchase atau Lead ke TikTok Events API supaya iklan TikTok bisa diukur.
+  en: Send Purchase or Lead conversions to the TikTok Events API so TikTok ads can be measured.
+category: sales
+icon: advertisement-line
+version: 0.1.0
+vendor: TikTok for Business
+docs: https://business-api.tiktok.com/portal/docs?id=1771101276978178
+hosts: [business-api.tiktok.com]
+auth:
+  type: token
+  fields:
+    - name: access_token
+      label: {id: Access token (long-term)}
+      secret: true
+    - name: pixel_code
+      label: {id: Pixel code (event source id)}
+actions:
+  # Docs: https://business-api.tiktok.com/portal/docs?id=1771101303285761
+  - name: send_event
+    label: {id: Kirim konversi (Purchase atau Lead)}
+    request:
+      method: POST
+      url: https://business-api.tiktok.com/open_api/v1.3/event/track/
+      headers: {Access-Token: '{auth.access_token}'}
+      body:
+        # event_source / event_source_id: sourced (Tealium, Zeotap guides)
+        event_source: web
+        event_source_id: '{auth.pixel_code}'
+        # test_event_code: sourced (Tealium guide)
+        test_event_code: '{input.test_event_code}'
+        data:
+          # UNVERIFIED: data[].event (key name not on any page read)
+          - event: '{input.event}'
+            # UNVERIFIED: event_time (Tealium names Event Time as required; the key is not shown)
+            event_time: '{input.event_time}'
+            # event_id: sourced (Tealium, dedup on event_source_id + event + event_id)
+            event_id: '{input.event_id}'
+            user:
+              # email: sourced (Rudderstack user.email, Zeotap hashed email); hashing sourced (Tealium)
+              email: '{input.email_sha256}'
+              # UNVERIFIED: user.phone_number (Rudderstack maps user.phone; key name unconfirmed)
+              phone_number: '{input.phone_sha256}'
+              # ttclid: sourced (Tealium, data[].user.ttclid)
+              ttclid: '{input.ttclid}'
+            # UNVERIFIED: page.url (key and nesting unconfirmed)
+            page:
+              url: '{input.page_url}'
+            properties:
+              # UNVERIFIED: properties.currency and properties.value (names seen only flat in third-party docs)
+              currency: IDR
+              value: '{input.value}'
+    input:
+      - {name: event, type: data, required: true, default: "'Purchase'", help: {id: 'UNVERIFIED names, from Rudderstack only: Purchase (dulu CompletePayment) atau Lead (dulu SubmitForm)'}}
+      - {name: event_time, type: int, required: true, help: {id: Unix detik}}
+      - {name: event_id, type: data, required: true, help: {id: 'Kunci dedup, mis. nomor faktur'}}
+      - {name: email_sha256, type: data, help: {id: 'SHA-256 email (huruf kecil, tanpa spasi), hex. JANGAN kirim email asli'}}
+      - {name: phone_sha256, type: data, help: {id: 'SHA-256 nomor telepon (E.164), hex. JANGAN kirim nomor asli'}}
+      - {name: page_url, type: data, help: {id: URL halaman tempat kejadian}}
+      - {name: ttclid, type: data, help: {id: TikTok click id dari URL iklan (tidak di-hash)}}
+      - {name: value, type: int, help: {id: Nilai konversi dalam rupiah}}
+      - {name: test_event_code, type: data, help: {id: Kode dari Events Manager Test Events; kosongkan di produksi}}
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.event_id
+limits:
+  note: {id: 'TikTok mengembalikan code selain 0 di badan jawaban bila gagal, meski HTTP 200 (belum diverifikasi dari dokumen resmi)'}
