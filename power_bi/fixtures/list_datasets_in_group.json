@@ -1,0 +1,6 @@
+{
+  "@odata.context": "https://api.powerbi.com/v1.0/myorg/$metadata#datasets",
+  "value": [
+    {"id": "00000000-0000-4000-8000-0000dataset1", "name": "PenjualanContoh", "addRowsAPIEnabled": true, "configuredBy": "pengguna@contoh.test", "isRefreshable": false, "isEffectiveIdentityRequired": false, "isEffectiveIdentityRolesRequired": false, "isOnPremGatewayRequired": false}
+  ]
+}

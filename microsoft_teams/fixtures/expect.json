@@ -1,0 +1,50 @@
+{
+  "post_channel_message.json": {
+    "message_id": "1700000000001",
+    "created_at": "2026-11-27T03:00:00.001Z",
+    "message_type": "message"
+  },
+  "reply_to_channel_message.json": {
+    "reply_id": "1700000000002",
+    "reply_to_id": "1700000000001"
+  },
+  "post_chat_message.json": {
+    "message_id": "1700000000003",
+    "chat_id": "19:contoh00000000000000000000000000@thread.v2"
+  },
+  "list_joined_teams.json": {
+    "teams": [
+      {
+        "id": "00000000-0000-4000-8000-0000000contoh",
+        "displayName": "Tim Contoh",
+        "description": "Tim contoh",
+        "isArchived": false,
+        "tenantId": "00000000-0000-4000-8000-000tenant001"
+      }
+    ]
+  },
+  "list_channels.json": {
+    "channels": [
+      {
+        "id": "19:contoh0000000000000000000000000@thread.tacv2",
+        "createdDateTime": "2026-01-01T00:00:00Z",
+        "displayName": "General",
+        "description": "Kanal contoh",
+        "membershipType": "standard",
+        "layoutType": null,
+        "isArchived": false
+      }
+    ]
+  },
+  "list_chats.json": {
+    "chats": [
+      {
+        "id": "19:contoh00000000000000000000000000@thread.v2",
+        "topic": "Obrolan contoh",
+        "chatType": "group",
+        "createdDateTime": "2026-01-01T00:00:00Z",
+        "webUrl": "https://teams.microsoft.com/l/chat/contoh"
+      }
+    ]
+  }
+}

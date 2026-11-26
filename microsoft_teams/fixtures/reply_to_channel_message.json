@@ -1,0 +1,14 @@
+{
+  "id": "1700000000002",
+  "replyToId": "1700000000001",
+  "etag": "1700000000002",
+  "messageType": "message",
+  "createdDateTime": "2026-11-27T03:05:00.002Z",
+  "webUrl": "https://teams.microsoft.com/l/message/19%3Acontoh0000000000000000000000000%40thread.tacv2/1700000000002?parentMessageId=1700000000001",
+  "body": {"contentType": "text", "content": "Pembayaran dikonfirmasi"},
+  "channelIdentity": {"teamId": "00000000-0000-4000-8000-0000000contoh", "channelId": "19:contoh0000000000000000000000000@thread.tacv2"},
+  "attachments": [],
+  "mentions": [],
+  "reactions": [],
+  "messageHistory": []
+}

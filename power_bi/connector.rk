@@ -1,0 +1,213 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Power BI (REST API, push datasets): list datasets, create a push dataset, add rows to a table (up to 10,000 per request) and
+# clear a table, in My workspace or in a given workspace (group). Also push into a streaming dataset by its push URL.
+# Use: a flow writes a figure or a row per business event (a paid invoice, a daily total) and a Power BI report reads it.
+# Docs (Power BI REST APIs, read 27 Nov 2026):
+#   create dataset   https://learn.microsoft.com/en-us/rest/api/power-bi/push-datasets/datasets-post-dataset
+#                    https://learn.microsoft.com/en-us/rest/api/power-bi/push-datasets/datasets-post-dataset-in-group
+#   add rows         https://learn.microsoft.com/en-us/rest/api/power-bi/push-datasets/datasets-post-rows
+#                    https://learn.microsoft.com/en-us/rest/api/power-bi/push-datasets/datasets-post-rows-in-group
+#   delete rows      https://learn.microsoft.com/en-us/rest/api/power-bi/push-datasets/datasets-delete-rows
+#                    https://learn.microsoft.com/en-us/rest/api/power-bi/push-datasets/datasets-delete-rows-in-group
+#   list datasets    https://learn.microsoft.com/en-us/rest/api/power-bi/datasets/get-datasets
+#                    https://learn.microsoft.com/en-us/rest/api/power-bi/datasets/get-datasets-in-group
+#   limits           https://learn.microsoft.com/en-us/power-bi/developer/embedded/push-datasets-limitations
+#   streaming        https://learn.microsoft.com/en-us/power-bi/connect-data/service-real-time-streaming
+# Retirement notice: Microsoft will stop creating new real-time (push, streaming, PubNub) semantic models after 31 Oct 2027;
+# existing ones keep working. Microsoft recommends Real-Time Intelligence in Microsoft Fabric for new work.
+#
+# Auth: Microsoft Entra ID OAuth 2.0, delegated, resource Power BI Service (api.powerbi.com). This connector needs its OWN refresh
+# token, minted with only https://analysis.windows.net/powerbi/api/Dataset.ReadWrite.All and offline_access: the kernel's refresh
+# sends no scope, so the audience stays the one consented at first; a Graph refresh token gives 401 here, and a token minted with
+# mixed resources returns only one resource's token. Never share a token with microsoft_teams. The kernel refreshes the owner's
+# pasted refresh token at the fixed token_url with grant_type=refresh_token, client_id and client_secret (no consent screen,
+# no client-credentials grant; README, steps). token_url is the "organizations" endpoint (the kernel does not template a
+# tenant id): a multi-tenant app registration is needed. Scopes: Dataset.ReadWrite.All (create, add rows, clear, list) or
+# Dataset.Read.All (list only), both under https://analysis.windows.net/powerbi/api/.
+#
+# Idempotency: add rows has no request id, so a retried POST can add the rows twice. Retries are limited to 429 and a flow
+# derives rows that carry a key column of its own (for example the invoice number) so a report can drop repeats.
+#
+# Streaming push URL: a streaming dataset made in the Power BI service (API option) gives the owner a URL with a row key,
+# https://api.powerbi.com/beta/<tenant id>/datasets/<dataset id>/rows?key=<key>, that accepts a JSON array of rows without a
+# bearer token. Microsoft's page says the key authorizes the pusher and must be kept secret, and does not print the URL shape
+# (shape from community posts, to confirm on a real tenant). The tenant id and dataset id go in the path (not secret), the key
+# in the query (secret auth field, allow_secret_in: [query], a warning kept visible on purpose). One streaming dataset per
+# connection (its three values are auth fields).
+name: power_bi
+label: {id: Power BI}
+summary:
+  id: 'Dorong data bisnis ke dataset Power BI: buat dataset push, tambah dan hapus baris, dan kirim ke dataset streaming.'
+  en: 'Push business data into Power BI: create push datasets, add and clear rows, and push to a streaming dataset.'
+category: other
+icon: bar-chart-box-line
+version: 0.1.0
+vendor: Microsoft
+docs: https://learn.microsoft.com/en-us/rest/api/power-bi/push-datasets
+hosts: [api.powerbi.com, login.microsoftonline.com]
+auth:
+  type: oauth2
+  token_url: https://login.microsoftonline.com/organizations/oauth2/v2.0/token
+  fields:
+    - name: client_id
+      label: {id: Application (client) ID}
+      required: true
+      help: {id: 'Microsoft Entra admin center > App registrations > aplikasi Anda > Overview'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+      required: true
+      help: {id: 'App registrations > Certificates & secrets > New client secret (nilai, bukan ID)'}
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Diisi pemilik setelah persetujuan, lalu diperbarui kernel dari refresh token'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      required: true
+      help: {id: 'Dari persetujuan dengan scope offline_access. Lihat README'}
+    - name: stream_tenant_id
+      label: {id: ID tenant (dataset streaming)}
+      help: {id: 'Hanya untuk stream_rows: GUID setelah /beta/ di URL push dataset streaming'}
+    - name: stream_dataset_id
+      label: {id: ID dataset streaming}
+      help: {id: 'Hanya untuk stream_rows: GUID setelah /datasets/ di URL push'}
+    - name: stream_key
+      label: {id: Kunci baris dataset streaming}
+      secret: true
+      help: {id: 'Hanya untuk stream_rows: nilai key= di URL push. Rahasia'}
+actions:
+  # https://learn.microsoft.com/en-us/rest/api/power-bi/datasets/get-datasets  (Dataset.Read.All or Dataset.ReadWrite.All)
+  - name: list_datasets
+    label: {id: Daftar dataset di My workspace}
+    request:
+      method: GET
+      url: https://api.powerbi.com/v1.0/myorg/datasets
+    output: {datasets: value}
+  # https://learn.microsoft.com/en-us/rest/api/power-bi/datasets/get-datasets-in-group
+  - name: list_datasets_in_group
+    label: {id: Daftar dataset di sebuah workspace}
+    request:
+      method: GET
+      url: https://api.powerbi.com/v1.0/myorg/groups/{input.group_id}/datasets
+    input:
+      - {name: group_id, type: data, required: true, help: {id: 'ID workspace (GUID), dari URL workspace di Power BI'}}
+    output: {datasets: value}
+  # https://learn.microsoft.com/en-us/rest/api/power-bi/push-datasets/datasets-post-dataset  (Dataset.ReadWrite.All)
+  # 201 Created or 202 Accepted answer {id, name, defaultRetentionPolicy}. Limits: 75 tables, 75 columns, 75 relationships.
+  - name: create_push_dataset
+    label: {id: Buat dataset push di My workspace}
+    request:
+      method: POST
+      url: https://api.powerbi.com/v1.0/myorg/datasets
+      query:
+        defaultRetentionPolicy: '{input.retention_policy}'
+      body:
+        name: '{input.name}'
+        defaultMode: '{input.default_mode}'
+        tables: '{input.tables}'
+    input:
+      - {name: name, type: data, required: true, help: {id: 'Nama dataset'}}
+      - {name: tables, type: json, required: true, help: {id: 'Daftar [{name, columns: [{name, dataType}]}]. dataType: Int64, Double, Boolean, Datetime, String, Decimal'}}
+      - {name: default_mode, type: data, default: "'Push'", help: {id: 'Push (bawaan), Streaming atau PushStreaming'}}
+      - {name: retention_policy, type: data, help: {id: 'basicFIFO menyimpan 200.000 baris terakhir per tabel; None menyimpan sampai 5.000.000'}}
+    output: {dataset_id: id, name: name, retention_policy: defaultRetentionPolicy}
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://learn.microsoft.com/en-us/rest/api/power-bi/push-datasets/datasets-post-dataset-in-group
+  - name: create_push_dataset_in_group
+    label: {id: Buat dataset push di sebuah workspace}
+    request:
+      method: POST
+      url: https://api.powerbi.com/v1.0/myorg/groups/{input.group_id}/datasets
+      query:
+        defaultRetentionPolicy: '{input.retention_policy}'
+      body:
+        name: '{input.name}'
+        defaultMode: '{input.default_mode}'
+        tables: '{input.tables}'
+    input:
+      - {name: group_id, type: data, required: true}
+      - {name: name, type: data, required: true}
+      - {name: tables, type: json, required: true, help: {id: 'Daftar [{name, columns: [{name, dataType}]}]'}}
+      - {name: default_mode, type: data, default: "'Push'"}
+      - {name: retention_policy, type: data}
+    output: {dataset_id: id, name: name, retention_policy: defaultRetentionPolicy}
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://learn.microsoft.com/en-us/rest/api/power-bi/push-datasets/datasets-post-rows  (Dataset.ReadWrite.All)
+  # Push datasets only. Max 10,000 rows per request, 1,000,000 rows per hour per dataset, 4,000 characters per string value,
+  # 5 pending requests and 120 requests per minute per dataset. 200 OK, no body.
+  - name: add_rows
+    label: {id: Tambah baris ke tabel di My workspace}
+    request:
+      method: POST
+      url: https://api.powerbi.com/v1.0/myorg/datasets/{input.dataset_id}/tables/{input.table_name}/rows
+      body:
+        rows: '{input.rows}'
+    input:
+      - {name: dataset_id, type: data, required: true}
+      - {name: table_name, type: data, required: true}
+      - {name: rows, type: json, required: true, help: {id: 'Daftar objek [{kolom: nilai}], paling banyak 10.000 per permintaan'}}
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://learn.microsoft.com/en-us/rest/api/power-bi/push-datasets/datasets-post-rows-in-group
+  - name: add_rows_in_group
+    label: {id: Tambah baris ke tabel di sebuah workspace}
+    request:
+      method: POST
+      url: https://api.powerbi.com/v1.0/myorg/groups/{input.group_id}/datasets/{input.dataset_id}/tables/{input.table_name}/rows
+      body:
+        rows: '{input.rows}'
+    input:
+      - {name: group_id, type: data, required: true}
+      - {name: dataset_id, type: data, required: true}
+      - {name: table_name, type: data, required: true}
+      - {name: rows, type: json, required: true, help: {id: 'Daftar objek [{kolom: nilai}], paling banyak 10.000 per permintaan'}}
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://learn.microsoft.com/en-us/rest/api/power-bi/push-datasets/datasets-delete-rows  (Dataset.ReadWrite.All)
+  # Deletes ALL rows of the table. 200 OK, no body.
+  - name: clear_rows
+    label: {id: Hapus semua baris tabel di My workspace}
+    request:
+      method: DELETE
+      url: https://api.powerbi.com/v1.0/myorg/datasets/{input.dataset_id}/tables/{input.table_name}/rows
+    input:
+      - {name: dataset_id, type: data, required: true}
+      - {name: table_name, type: data, required: true}
+  # https://learn.microsoft.com/en-us/rest/api/power-bi/push-datasets/datasets-delete-rows-in-group
+  - name: clear_rows_in_group
+    label: {id: Hapus semua baris tabel di sebuah workspace}
+    request:
+      method: DELETE
+      url: https://api.powerbi.com/v1.0/myorg/groups/{input.group_id}/datasets/{input.dataset_id}/tables/{input.table_name}/rows
+    input:
+      - {name: group_id, type: data, required: true}
+      - {name: dataset_id, type: data, required: true}
+      - {name: table_name, type: data, required: true}
+  # https://learn.microsoft.com/en-us/power-bi/connect-data/service-real-time-streaming
+  # UNVERIFIED: this action follows a URL shape taken from community posts, not Microsoft's docs (the page only says the owner
+  # gets a "REST API URL endpoint" with a resource key). Confirm host, path and key on a real streaming dataset before use.
+  # The undocumented `experience=power-bi` query parameter is not sent. The page says to "wrap your JSON objects in an array",
+  # so the body is a root JSON array: render.go template() returns the raw value for a whole-string placeholder, so the json
+  # input `rows` (a list) is marshalled as a root array. Streaming datasets take 5 requests per second and 15 KB per request.
+  # The row key is the authorization; the kernel also sends the OAuth bearer, which the page says still works.
+  - name: stream_rows
+    label: {id: 'Kirim baris ke dataset streaming (belum diverifikasi)'}
+    request:
+      method: POST
+      url: https://api.powerbi.com/beta/{auth.stream_tenant_id}/datasets/{auth.stream_dataset_id}/rows
+      query:
+        key: '{auth.stream_key}'
+      body: '{input.rows}'
+    allow_secret_in: [query]
+    input:
+      - {name: rows, type: json, required: true, help: {id: 'BELUM DIVERIFIKASI (bentuk URL dari komunitas). Daftar objek [{kolom: nilai}] sesuai skema dataset streaming, paling besar 15 KB'}}
+    retry: {max: 3, backoff: exponential, on: [429]}
+limits:
+  rate: 120/minute
+  note: {id: 'Push: 10.000 baris per permintaan, 1.000.000 baris per jam. Streaming: 5 permintaan per detik, 15 KB'}
+experimental:
+  # App-only access (client credentials, service principal) is possible on the Power BI side for some admin settings, but the
+  # kernel's oauth2 only refreshes a pasted refresh token. Service principal profiles do not work with push datasets.
+  client_credentials:
+    status: needs kernel
+    needs: grant_type=client_credentials against the tenant's own token endpoint, scope https://analysis.windows.net/powerbi/.default

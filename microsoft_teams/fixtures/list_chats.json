@@ -1,0 +1,7 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#chats",
+  "@odata.nextLink": "https://graph.microsoft.com/v1.0/chats?$skiptoken=contoh",
+  "value": [
+    {"id": "19:contoh00000000000000000000000000@thread.v2", "topic": "Obrolan contoh", "chatType": "group", "createdDateTime": "2026-01-01T00:00:00Z", "webUrl": "https://teams.microsoft.com/l/chat/contoh"}
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "id": "1700000000003",
+  "replyToId": null,
+  "messageType": "message",
+  "createdDateTime": "2026-11-27T03:10:00.003Z",
+  "chatId": "19:contoh00000000000000000000000000@thread.v2",
+  "webUrl": null,
+  "channelIdentity": null,
+  "body": {"contentType": "html", "content": "<b>Persetujuan</b> diperlukan"},
+  "attachments": [],
+  "mentions": [],
+  "reactions": []
+}

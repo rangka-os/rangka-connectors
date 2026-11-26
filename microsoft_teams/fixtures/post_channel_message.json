@@ -1,0 +1,18 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#teams('00000000-0000-4000-8000-0000000contoh')/channels('19%3Acontoh0000000000000000000000000%40thread.tacv2')/messages/$entity",
+  "id": "1700000000001",
+  "replyToId": null,
+  "etag": "1700000000001",
+  "messageType": "message",
+  "createdDateTime": "2026-11-27T03:00:00.001Z",
+  "lastModifiedDateTime": "2026-11-27T03:00:00.001Z",
+  "importance": "normal",
+  "locale": "en-us",
+  "webUrl": "https://teams.microsoft.com/l/message/19%3Acontoh0000000000000000000000000%40thread.tacv2/1700000000001?groupId=00000000-0000-4000-8000-0000000contoh",
+  "from": {"application": null, "device": null, "user": {"id": "00000000-0000-4000-8000-00000user001", "displayName": "Pengguna Contoh", "userIdentityType": "aadUser"}},
+  "body": {"contentType": "text", "content": "Faktur INV-contoh-001 sudah dibayar"},
+  "channelIdentity": {"teamId": "00000000-0000-4000-8000-0000000contoh", "channelId": "19:contoh0000000000000000000000000@thread.tacv2"},
+  "attachments": [],
+  "mentions": [],
+  "reactions": []
+}

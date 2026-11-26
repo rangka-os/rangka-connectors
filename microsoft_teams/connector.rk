@@ -1,0 +1,203 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Microsoft Teams: post a message into a channel, reply to a channel message and post into a chat, through Microsoft Graph
+# (delegated permissions, the signed-in user is the sender). Read helpers list the user's teams, a team's channels and the
+# user's chats so a flow can find the ids. Incoming webhooks (Workflows) and inbound messages are under experimental.
+# Docs (Microsoft Graph v1.0, read 27 Nov 2026):
+#   channel message  https://learn.microsoft.com/en-us/graph/api/channel-post-messages?view=graph-rest-1.0
+#   reply            https://learn.microsoft.com/en-us/graph/api/chatmessage-post-replies?view=graph-rest-1.0
+#   chat message     https://learn.microsoft.com/en-us/graph/api/chat-post-messages?view=graph-rest-1.0
+#   list teams       https://learn.microsoft.com/en-us/graph/api/user-list-joinedteams?view=graph-rest-1.0
+#   list channels    https://learn.microsoft.com/en-us/graph/api/channel-list?view=graph-rest-1.0
+#   list chats       https://learn.microsoft.com/en-us/graph/api/chat-list?view=graph-rest-1.0
+#   webhooks         https://learn.microsoft.com/en-us/microsoftteams/platform/webhooks-and-connectors/how-to/add-incoming-webhook
+#
+# Auth: Microsoft Entra ID OAuth 2.0, delegated. This connector needs its OWN refresh token, minted with only Graph scopes
+# (ChannelMessage.Send, ChatMessage.Send, Team.ReadBasic.All, Channel.ReadBasic.All, Chat.ReadBasic, offline_access): the kernel's
+# refresh sends no scope, so the audience stays the one consented at first; a Power BI token gives 401 on Graph, and a token
+# minted with mixed resources returns only one resource's token. Never share a token with power_bi. (Work or school account; a personal Microsoft account is not supported by
+# these APIs). The kernel refreshes the owner's pasted refresh token at the fixed token_url below with grant_type=refresh_token,
+# client_id and client_secret; it does not run the consent screen (README, steps). Application permissions are not an option:
+# for posting, Graph allows them only for message migration (Teamwork.Migrate.All), so posting needs a signed-in user.
+# token_url uses the "organizations" endpoint (the kernel does not template a tenant id): the app registration must be
+# multi-tenant (work or school accounts). A single-tenant registration needs its own tenant in the URL (README, Needs from the kernel).
+#
+# Idempotency: Graph message creation takes no client request id, so a retried post can show twice. Retries are limited to
+# 429 (throttled, nothing posted) and a flow posts once per event it handles. Microsoft's terms forbid using Teams as a log
+# file ("only send messages that people will read"), so flows should post decisions and alerts, not every event.
+# No trigger: see experimental.inbound_messages (Bot Framework JWT) and experimental.change_notifications.
+name: microsoft_teams
+label: {id: Microsoft Teams}
+summary:
+  id: Kirim pesan ke kanal atau obrolan Microsoft Teams lewat Microsoft Graph, balas pesan, dan cari ID tim, kanal dan obrolan.
+  en: Post to a Microsoft Teams channel or chat through Microsoft Graph, reply to a message, and look up team, channel and chat ids.
+category: messaging
+icon: team-line
+version: 0.1.0
+vendor: Microsoft
+docs: https://learn.microsoft.com/en-us/graph/api/channel-post-messages?view=graph-rest-1.0
+hosts: [graph.microsoft.com, login.microsoftonline.com]
+auth:
+  type: oauth2
+  token_url: https://login.microsoftonline.com/organizations/oauth2/v2.0/token
+  fields:
+    - name: client_id
+      label: {id: Application (client) ID}
+      required: true
+      help: {id: 'Microsoft Entra admin center > App registrations > aplikasi Anda > Overview'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+      required: true
+      help: {id: 'App registrations > Certificates & secrets > New client secret (nilai, bukan ID)'}
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Diisi pemilik setelah persetujuan, lalu diperbarui kernel dari refresh token'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      required: true
+      help: {id: 'Dari persetujuan dengan scope offline_access. Lihat README'}
+actions:
+  # https://learn.microsoft.com/en-us/graph/api/channel-post-messages?view=graph-rest-1.0
+  # Delegated ChannelMessage.Send. Only body is required; 201 Created answers the chatMessage.
+  - name: post_channel_message
+    label: {id: Kirim pesan ke kanal}
+    request:
+      method: POST
+      url: https://graph.microsoft.com/v1.0/teams/{input.team_id}/channels/{input.channel_id}/messages
+      body:
+        subject: '{input.subject}'
+        importance: '{input.importance}'
+        body:
+          contentType: '{input.content_type}'
+          content: '{input.content}'
+    input:
+      - {name: team_id, type: data, required: true, help: {id: 'ID tim (GUID), dari list_joined_teams'}}
+      - {name: channel_id, type: data, required: true, help: {id: 'ID kanal, misalnya 19:...@thread.tacv2, dari list_channels'}}
+      - {name: content, type: text, required: true, help: {id: 'Isi pesan'}}
+      - {name: content_type, type: data, default: "'text'", help: {id: 'text atau html'}}
+      - {name: subject, type: data, help: {id: 'Judul pesan (opsional)'}}
+      - {name: importance, type: data, help: {id: 'normal, high atau urgent (opsional)'}}
+    output: {message_id: id, created_at: createdDateTime, web_url: webUrl, message_type: messageType}
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://learn.microsoft.com/en-us/graph/api/chatmessage-post-replies?view=graph-rest-1.0
+  # Delegated ChannelMessage.Send. message_id is the id of the top-level message (the answer of post_channel_message).
+  - name: reply_to_channel_message
+    label: {id: Balas pesan di kanal}
+    request:
+      method: POST
+      url: https://graph.microsoft.com/v1.0/teams/{input.team_id}/channels/{input.channel_id}/messages/{input.message_id}/replies
+      body:
+        body:
+          contentType: '{input.content_type}'
+          content: '{input.content}'
+    input:
+      - {name: team_id, type: data, required: true}
+      - {name: channel_id, type: data, required: true}
+      - {name: message_id, type: data, required: true, help: {id: 'ID pesan induk, misalnya message_id dari post_channel_message'}}
+      - {name: content, type: text, required: true}
+      - {name: content_type, type: data, default: "'text'", help: {id: 'text atau html'}}
+    output: {reply_id: id, reply_to_id: replyToId, created_at: createdDateTime, web_url: webUrl}
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://learn.microsoft.com/en-us/graph/api/chat-post-messages?view=graph-rest-1.0
+  # Delegated ChatMessage.Send. The API cannot create a chat: the chat must exist (list_chats).
+  - name: post_chat_message
+    label: {id: Kirim pesan ke obrolan}
+    request:
+      method: POST
+      url: https://graph.microsoft.com/v1.0/chats/{input.chat_id}/messages
+      body:
+        importance: '{input.importance}'
+        body:
+          contentType: '{input.content_type}'
+          content: '{input.content}'
+    input:
+      - {name: chat_id, type: data, required: true, help: {id: 'ID obrolan, misalnya 19:...@thread.v2, dari list_chats'}}
+      - {name: content, type: text, required: true}
+      - {name: content_type, type: data, default: "'text'", help: {id: 'text atau html'}}
+      - {name: importance, type: data, help: {id: 'normal, high atau urgent (opsional)'}}
+    output: {message_id: id, chat_id: chatId, created_at: createdDateTime, message_type: messageType}
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://learn.microsoft.com/en-us/graph/api/user-list-joinedteams?view=graph-rest-1.0
+  # Delegated Team.ReadBasic.All. Only id, displayName, description, isArchived and tenantId are filled in.
+  - name: list_joined_teams
+    label: {id: Daftar tim saya}
+    request:
+      method: GET
+      url: https://graph.microsoft.com/v1.0/me/joinedTeams
+    output: {teams: value}
+  # https://learn.microsoft.com/en-us/graph/api/channel-list?view=graph-rest-1.0
+  # Delegated Channel.ReadBasic.All. Private and shared channels the user is not in are not listed.
+  - name: list_channels
+    label: {id: Daftar kanal sebuah tim}
+    request:
+      method: GET
+      url: https://graph.microsoft.com/v1.0/teams/{input.team_id}/channels
+    input:
+      - {name: team_id, type: data, required: true}
+    output: {channels: value}
+  # https://learn.microsoft.com/en-us/graph/api/chat-list?view=graph-rest-1.0
+  # Delegated Chat.ReadBasic. A page holds at most 50 chats; a longer list carries @odata.nextLink (not followed here: the
+  # path is outside what an output can name).
+  - name: list_chats
+    label: {id: Daftar obrolan saya}
+    request:
+      method: GET
+      url: https://graph.microsoft.com/v1.0/me/chats
+    output: {chats: value}
+experimental:
+  # Office 365 Connectors (and the connector-based Incoming Webhook) were retired in May 2026; the replacement is a Workflows
+  # (Power Automate) flow started by "When a Teams webhook request is received", which gives a URL to POST a JSON message to.
+  # https://learn.microsoft.com/en-us/microsoftteams/platform/webhooks-and-connectors/how-to/add-incoming-webhook
+  # The URL is https://<host>/workflows/<id>/triggers/manual/paths/invoke?api-version=...&sp=...&sv=1.0&sig=<secret>; the host
+  # differs per tenant and creation date (*.logic.azure.com for older flows, *.environment.api.powerplatform.com for newer ones,
+  # per community reports: Microsoft's page does not print the URL). The sig query value is a credential. Modelled like
+  # google_chat (secret query parts, allow_secret_in: [query]), but it cannot be a supported action: the kernel sends a
+  # secret only to a host listed in hosts:, and this host is not one known name. Fixtures stay in the README as samples.
+  workflow_webhook:
+    status: needs kernel
+    hosts_needed: a wildcard or an auth-derived host in hosts:, for *.logic.azure.com and *.environment.api.powerplatform.com
+    action:
+      name: post_workflow_webhook
+      request:
+        method: POST
+        url: 'https://{auth.webhook_host}{auth.webhook_path}'
+        query:
+          api-version: '{auth.webhook_api_version}'
+          sp: '{auth.webhook_sp}'
+          sv: '{auth.webhook_sv}'
+          sig: '{auth.webhook_sig}'
+        body:
+          type: message
+          attachments:
+            - contentType: application/vnd.microsoft.card.adaptive
+              contentUrl: null
+              content:
+                $schema: http://adaptivecards.io/schemas/adaptive-card.json
+                type: AdaptiveCard
+                version: '1.2'
+                body:
+                  - {type: TextBlock, text: '{input.title}', weight: Bolder, size: Medium, wrap: true}
+                  - {type: TextBlock, text: '{input.text}', wrap: true}
+      allow_secret_in: [query]
+      auth_fields: [webhook_host, webhook_path, webhook_api_version, webhook_sp, webhook_sv]
+      secret_auth_fields: [webhook_sig]
+      retry: {max: 3, backoff: exponential, on: [429]}
+      limits: {message_size: 28 KB, rate: 4 requests per second (the client is throttled above that)}
+      answer: the Workflows trigger answers 202 Accepted without a body (not documented on the page above; to confirm)
+      payloads: Adaptive Card and MessageCard are supported; markdown works, HTML is shown as plain text
+  # A message a user writes to a Teams bot reaches the bot's HTTPS endpoint as a Bot Framework activity. Each request carries
+  # "Authorization: Bearer <JWT>" signed by the Bot Framework, so a flow may trust the text only after the kernel verifies it.
+  inbound_messages:
+    status: needs kernel
+    experimental: true
+    verify: "jwt bearer: RS256 signature against the Bot Framework OpenID metadata JWKS, iss, aud (the bot's app id), exp"
+    trigger_would_emit: [message_ref, conversation_id, sender_id, text, channel_id, team_id]
+    money_flags: none, a chat message never carries an outcome
+  # Graph change notifications (a subscription on a channel or chat's messages) are a POST whose JSON body holds clientState,
+  # and the validation request is a POST with validationToken in the query that must be echoed as text/plain within 10 s.
+  # The kernel answers challenges only on GET and checks no value inside a body, so they cannot be received yet.
+  change_notifications:
+    status: needs kernel
+    verify: "clientState inside the JSON body equals the secret set on the subscription; echo validationToken (POST, text/plain)"

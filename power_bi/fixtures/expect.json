@@ -1,0 +1,6 @@
+{
+  "list_datasets.json": {},
+  "list_datasets_in_group.json": {},
+  "create_push_dataset.json": {"dataset_id": "00000000-0000-4000-8000-0000dataset1", "name": "PenjualanContoh", "retention_policy": "basicFIFO"},
+  "create_push_dataset_in_group.json": {"dataset_id": "00000000-0000-4000-8000-0000dataset1", "retention_policy": "basicFIFO"}
+}
