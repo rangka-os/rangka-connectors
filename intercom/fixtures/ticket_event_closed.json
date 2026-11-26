@@ -1,0 +1,1 @@
+{"type":"notification_event","id":"notif_contoh-0003","topic":"ticket.closed","created_at":1795773600,"data":{"item":{"type":"ticket_closed","ticket":{"type":"ticket","id":"contoh-tiket-1","ticket_id":"7"}}}}

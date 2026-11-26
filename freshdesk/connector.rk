@@ -1,0 +1,183 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Freshdesk (Freshworks): open a ticket from Rangka (a customer complaint about an invoice or order), reply to the
+# customer, add an internal note, read the ticket's status, and receive ticket updates sent by an automation rule.
+# Rangka's planned helpdesk module (rangka-apps issue #129) would keep `helpdesk_ticket.external_ref` = the Freshdesk
+# ticket id. Freshdesk tickets have no external id field, so the Rangka invoice or order number goes in a tag (max 32 characters) and
+# in the description.
+# Docs (read 27 Nov 2026):
+#   tickets (create, view, list)  https://developer.freshdesk.com/api/#create_ticket
+#   reply and note                https://developer.freshdesk.com/api/#reply_ticket (Create a Reply, Create a Note)
+#   webhook from automation rules https://support.freshdesk.com/en/support/solutions/articles/132589 and
+#                                 https://support.freshdesk.com/en/support/solutions/articles/50000009511-automation-examples-using-webhooks
+#
+# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-ACCOUNT HOST: every Freshdesk account is at https://<domain>.freshdesk.com and
+# there is no shared API host. The kernel matches a request host exactly against hosts: and refuses to send a secret to a
+# host it cannot match, so this connector declares NO hosts: (same gap as infobip, see experimental.hosts_needed). The
+# owner enters the domain as the auth field domain.
+#
+# Auth: the API key is the Basic user name and any text (X) the password, base64-encoded in the Authorization header
+# (https://developer.freshdesk.com/api/#authentication). The kernel's basic auth cannot build `KEY:X` itself, so the owner
+# pastes base64("KEY:X") into basic_credentials (README gives a command that keeps the key out of shell history).
+#
+# Webhook: Freshdesk signs nothing. A Trigger Webhook action of an automation rule sends the request the owner writes
+# (URL, method, JSON body in "Advanced" mode, optional custom headers "Name: VALUE"). The owner adds a custom header
+# X-Rangka-Token with a long random value, which the kernel compares with the auth field webhook_token (verify header +
+# equals, rule 11 clarification: a static shared-secret header counts as verification). The body is also the owner's, so the
+# trigger reads only ticket_id (and an optional event name) and takes status and the flags from a confirm re-read of the
+# ticket with the API key (confirm: get_ticket), never from the body.
+# Idempotency: Freshdesk documents no idempotency key on ticket creation, so create_ticket retries only on 429; a
+# reply or note is a plain POST, also 429 only. Each automation run is one request: the event ref is ticket id + the
+# ticket's updated_at read by confirm, so the same update delivered twice is one event.
+name: freshdesk
+label: {id: Freshdesk}
+summary:
+  id: Buat tiket dari faktur, balas, beri catatan, baca status dan terima pembaruan tiket Freshdesk. Terblokir host per akun.
+  en: Open tickets from an invoice, reply, add notes, read status, get updates in Freshdesk. Blocked by per-account host.
+category: operations
+icon: customer-service-2-line
+version: 0.1.0
+vendor: Freshworks
+docs: https://developer.freshdesk.com/api/
+auth:
+  type: token
+  fields:
+    - name: domain
+      label: {id: Domain Freshdesk, en: Freshdesk domain}
+      required: true
+      help: {id: 'Bagian depan alamat Freshdesk, mis. toko-contoh untuk toko-contoh.freshdesk.com (tanpa https://)'}
+    - name: basic_credentials
+      label: {id: Kredensial API (base64), en: API credentials (base64)}
+      secret: true
+      required: true
+      help: {id: 'base64 dari "API_KEY:X" (Profile Settings > API Key). Cara membuatnya ada di README'}
+    - name: webhook_token
+      label: {id: Token webhook}
+      secret: true
+      required: true
+      help: {id: 'Teks acak panjang karanganmu; dipasang sebagai header X-Rangka-Token di aturan otomasi Freshdesk'}
+triggers:
+  - name: ticket_event
+    label: {id: Tiket Freshdesk berubah, en: Freshdesk ticket event}
+    via: webhook
+    verify:
+      header: X-Rangka-Token
+      equals: webhook_token
+    confirm:
+      action: get_ticket
+      input: {ticket_ref: ticket_id}
+    emit:
+      # the ticket id plus its update time as Freshdesk reports it now
+      ticket_ref: confirmed.ticket_ref
+      updated_at: confirmed.updated_at
+      event: "'event' in body ? event : null"
+      # 2 open, 3 pending, 4 resolved, 5 closed (as Freshdesk reports it now, not as the body says)
+      status: confirmed.status
+      priority: confirmed.priority
+      subject: confirmed.subject
+      resolved: "confirmed.status == 4 || confirmed.status == 5"
+actions:
+  # https://developer.freshdesk.com/api/#create_ticket : 201, one of requester_id/email/phone/... is required
+  - name: create_ticket
+    label: {id: Buat tiket, en: Create ticket}
+    request:
+      method: POST
+      url: https://{auth.domain}.freshdesk.com/api/v2/tickets
+      headers:
+        Authorization: 'Basic {auth.basic_credentials}'
+      body:
+        email: '{input.requester_email}'
+        name: '{input.requester_name}'
+        subject: '{input.subject}'
+        description: '{input.full_description}'
+        status: '{input.status}'
+        priority: '{input.priority}'
+        source: '{input.source}'
+        tags: '{input.tags}'
+    input:
+      - {name: subject, type: data, required: true}
+      - {name: description, type: text, required: true, help: {id: Isi keluhan}}
+      - {name: requester_email, type: data, required: true}
+      - {name: requester_name, type: data}
+      - {name: external_ref, type: data, help: {id: 'Nomor faktur atau pesanan Rangka (maks 32 karakter): jadi tag tiket dan ditambahkan ke deskripsi'}}
+      - {name: status, type: int, default: '2', help: {id: '2 Open, 3 Pending, 4 Resolved, 5 Closed'}}
+      - {name: priority, type: int, default: '1', help: {id: '1 Low, 2 Medium, 3 High, 4 Urgent'}}
+      - {name: source, type: int, default: '2', help: {id: '2 Portal, 3 Phone, 7 Chat, 9 Feedback Widget'}}
+      # derived, leave them out
+      - {name: tags, type: json, default: "'external_ref' in input && input.external_ref != '' ? ['rangka', input.external_ref] : ['rangka']"}
+      - {name: full_description, type: text, default: "'external_ref' in input && input.external_ref != '' ? input.description + ' [Rangka: ' + input.external_ref + ']' : input.description"}
+    output:
+      ticket_ref: id
+      status: status
+      priority: priority
+      created_at: created_at
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://developer.freshdesk.com/api/#view_a_ticket
+  - name: get_ticket
+    label: {id: Baca tiket, en: Read ticket}
+    request:
+      method: GET
+      url: https://{auth.domain}.freshdesk.com/api/v2/tickets/{input.ticket_ref}
+      headers:
+        Authorization: 'Basic {auth.basic_credentials}'
+    input:
+      - {name: ticket_ref, type: data, required: true, help: {id: ID tiket Freshdesk}}
+    output:
+      ticket_ref: id
+      status: status
+      priority: priority
+      subject: subject
+      updated_at: updated_at
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.freshdesk.com/api/#reply_ticket : a public reply, sent to the customer by email
+  - name: reply_ticket
+    label: {id: Balas pelanggan, en: Reply to the customer}
+    request:
+      method: POST
+      url: https://{auth.domain}.freshdesk.com/api/v2/tickets/{input.ticket_ref}/reply
+      headers:
+        Authorization: 'Basic {auth.basic_credentials}'
+      body:
+        body: '{input.body}'
+        user_id: '{input.agent_id}'
+    input:
+      - {name: ticket_ref, type: data, required: true}
+      - {name: body, type: text, required: true, help: {id: 'Teks balasan (HTML)'}}
+      - {name: agent_id, type: data, help: {id: 'ID agen penulis balasan; kosong memakai pemilik API key'}}
+    output:
+      reply_ref: id
+      ticket_ref: ticket_id
+      created_at: created_at
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://developer.freshdesk.com/api/#add_note_to_a_ticket : private by default
+  - name: add_note
+    label: {id: Tambah catatan, en: Add note}
+    request:
+      method: POST
+      url: https://{auth.domain}.freshdesk.com/api/v2/tickets/{input.ticket_ref}/notes
+      headers:
+        Authorization: 'Basic {auth.basic_credentials}'
+      body:
+        body: '{input.body}'
+        private: '{input.private}'
+        user_id: '{input.agent_id}'
+    input:
+      - {name: ticket_ref, type: data, required: true}
+      - {name: body, type: text, required: true}
+      - {name: private, type: check, default: 'true', help: {id: 'Aktif: catatan internal. Mati: catatan publik'}}
+      - {name: agent_id, type: data}
+    output:
+      note_ref: id
+      ticket_ref: ticket_id
+      private: private
+      created_at: created_at
+    retry: {max: 3, backoff: exponential, on: [429]}
+limits:
+  rate: 'per menit sesuai paket Freshdesk; 429 membawa Retry-After (akun uji 50 per menit)'
+  note: {id: 'Tanpa kunci idempotensi: pembuatan tiket hanya dicoba ulang pada 429'}
+experimental:
+  hosts_needed: a wildcard (*.freshdesk.com) or an auth-derived host in hosts:, because every account has its own domain
+  basic_user: Basic auth with the API key as the user name and the fixed password X (replaces the pasted basic_credentials)
+  poll_updated:
+    # https://developer.freshdesk.com/api/#list_all_tickets : GET /api/v2/tickets?updated_since=<ISO time>&order_by=updated_at
+    # answers a bare JSON array, which a poll cannot walk (for_each needs an object key); needs a top-level-array answer
+    needs: poll over a top-level JSON array

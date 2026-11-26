@@ -1,0 +1,9 @@
+{
+  "ticket_event": {"event_ref": "notif_contoh-0001", "topic": "ticket.created", "ticket_ref": "contoh-tiket-1", "status": "submitted", "resolved": false, "closed": false, "customer_replied": false, "agent_replied": false, "title": "Faktur salah [contoh]"},
+  "ticket_event_resolved": {"topic": "ticket.resolved", "status": "resolved", "resolved": true, "closed": false},
+  "ticket_event_closed": {"topic": "ticket.closed", "ticket_ref": "contoh-tiket-1", "status": null, "resolved": false, "closed": true, "title": null},
+  "ticket_event_customer_replied": {"customer_replied": true, "status": "in_progress", "resolved": false, "title": null},
+  "create_ticket": {"ticket_ref": "contoh-tiket-1", "ticket_number": "7", "status": "submitted"},
+  "get_ticket": {"ticket_ref": "contoh-tiket-1", "status": "in_progress", "open": true},
+  "reply_ticket": {"part_ref": "contoh-bagian-1", "part_type": "comment"}
+}

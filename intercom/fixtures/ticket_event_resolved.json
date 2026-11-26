@@ -1,0 +1,1 @@
+{"type":"notification_event","id":"notif_contoh-0002","topic":"ticket.resolved","created_at":1795770000,"data":{"item":{"type":"ticket","id":"contoh-tiket-1","ticket_id":"7","ticket_state":{"id":"4","category":"resolved","internal_label":"Resolved","external_label":"Resolved"},"ticket_attributes":{"_default_title_":"Faktur salah [contoh]"}}}}

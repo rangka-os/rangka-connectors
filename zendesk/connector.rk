@@ -1,0 +1,187 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Zendesk Support: open a ticket from Rangka (a customer complaint about an invoice or order), add a public reply or an
+# internal note, read the ticket's status, and follow ticket changes by polling the incremental export. Rangka's planned
+# helpdesk module (rangka-apps issue #129) would keep `helpdesk_ticket.external_ref` = the Zendesk ticket id; the ticket's
+# `external_id` is set to the Rangka invoice or order number, so the link works both ways.
+# Docs (read 27 Nov 2026):
+#   tickets (create, show, update with a comment)  https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/
+#   incremental export (cursor based)  https://developer.zendesk.com/api-reference/ticketing/ticket-management/incremental_exports/
+#   webhook signature  https://developer.zendesk.com/documentation/webhooks/verifying/
+#   API token auth     https://developer.zendesk.com/api-reference/introduction/security-and-auth/#api-token
+#
+# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-ACCOUNT HOST: every Zendesk account lives at https://<subdomain>.zendesk.com and
+# there is no shared API host. The kernel matches a request host exactly against hosts: and refuses to send a secret to a
+# host it cannot match, so this connector declares NO hosts: (same gap as infobip and azure_blob, see
+# experimental.hosts_needed). The owner enters the subdomain as the auth field subdomain.
+#
+# Auth: API token, Basic with the user name `<email>/token` and the token as password. The kernel's basic auth cannot build
+# `<email>/token:<token>` itself, so the owner pastes base64("<email>/token:<api_token>") into basic_credentials and the
+# header carries it (README gives a command that keeps the token out of shell history).
+#
+# Webhook (not a trigger here): Zendesk signs every webhook with X-Zendesk-Webhook-Signature =
+# base64(HMAC-SHA256(secret, X-Zendesk-Webhook-Signature-Timestamp + raw body)). The kernel's signature lines are joined
+# with "\n" and can only name a digest of the body, never the raw body, so "timestamp + body" with nothing between them is
+# not expressible. Under rule 11 no webhook trigger is declared; the poll below is the supported way to see changes and the
+# webhook is described under experimental.webhook_verify.
+#
+# Poll: the cursor-based incremental export. The first poll sends start_time (00:00 UTC of today, which Zendesk requires to
+# be at least a minute old), later polls send the cursor from the last answer. Zendesk allows 10 requests a minute on this
+# endpoint, the poll runs every 5 minutes. The export returns each ticket created or changed since the cursor.
+# Idempotency: Zendesk documents no idempotency key for creating a ticket, so create_ticket retries only on 429.
+# The poll's ticket_ref is the ticket id; updated_at is emitted too, so a repeated page dedupes and a changed ticket is a new event.
+name: zendesk
+label: {id: Zendesk}
+summary:
+  id: Buat tiket dari faktur atau pesanan, balas, baca status dan pantau perubahan tiket Zendesk. Belum bisa jalan karena host per akun.
+  en: Open tickets from an invoice or order, reply, read status and watch ticket changes in Zendesk. Blocked by the per-account host.
+category: operations
+icon: customer-service-2-line
+version: 0.1.0
+vendor: Zendesk
+docs: https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/
+auth:
+  type: token
+  fields:
+    - name: subdomain
+      label: {id: Subdomain Zendesk, en: Zendesk subdomain}
+      required: true
+      help: {id: 'Bagian depan alamat Zendesk, mis. toko-contoh untuk toko-contoh.zendesk.com (tanpa https://)'}
+    - name: basic_credentials
+      label: {id: Kredensial API (base64), en: API credentials (base64)}
+      secret: true
+      required: true
+      help: {id: 'base64 dari "email/token:API_TOKEN" (Admin Center > APIs > Zendesk API). Cara membuatnya ada di README'}
+triggers:
+  # https://developer.zendesk.com/api-reference/ticketing/ticket-management/incremental_exports/
+  - name: ticket_changed
+    label: {id: Tiket Zendesk baru atau berubah, en: Zendesk ticket created or changed}
+    via: poll
+    every: 5m
+    action: list_changed_tickets
+    input:
+      start_time: "cursor == null ? epoch(string(today()) + 'T00:00:00Z') : null"
+      cursor: "cursor != null ? cursor : null"
+    cursor: after_cursor
+    for_each: tickets[]
+    emit:
+      # the ticket id; the kernel dedupes by a hash of every emitted field, so updated_at and status make a changed ticket a new event
+      ticket_ref: item.id
+      ticket_id: item.id
+      external_id: item.external_id
+      subject: item.subject
+      status: item.status
+      priority: item.priority
+      solved: "item.status == 'solved' || item.status == 'closed'"
+      updated_at: item.updated_at
+actions:
+  # https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/#create-ticket : 201, the ticket in `ticket`
+  - name: create_ticket
+    label: {id: Buat tiket, en: Create ticket}
+    request:
+      method: POST
+      url: https://{auth.subdomain}.zendesk.com/api/v2/tickets
+      headers:
+        Authorization: 'Basic {auth.basic_credentials}'
+      body:
+        ticket:
+          subject: '{input.subject}'
+          comment:
+            body: '{input.description}'
+          requester:
+            name: '{input.requester_name}'
+            email: '{input.requester_email}'
+          priority: '{input.priority}'
+          external_id: '{input.external_id}'
+          tags: '{input.tags}'
+    input:
+      - {name: subject, type: data, required: true}
+      - {name: description, type: text, required: true, help: {id: Isi keluhan}}
+      - {name: requester_email, type: data, required: true}
+      - {name: requester_name, type: data}
+      - {name: external_id, type: data, help: {id: 'Nomor faktur atau pesanan Rangka; disimpan di external_id tiket'}}
+      - {name: priority, type: data, help: {id: 'urgent, high, normal atau low'}}
+      - {name: tags, type: json, default: "['rangka']"}
+    output:
+      ticket_ref: ticket.id
+      external_id: ticket.external_id
+      status: ticket.status
+      url: ticket.url
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/#show-ticket
+  - name: get_ticket
+    label: {id: Baca tiket, en: Read ticket}
+    request:
+      method: GET
+      url: https://{auth.subdomain}.zendesk.com/api/v2/tickets/{input.ticket_ref}
+      headers:
+        Authorization: 'Basic {auth.basic_credentials}'
+    input:
+      - {name: ticket_ref, type: data, required: true, help: {id: ID tiket Zendesk}}
+    output:
+      ticket_ref: ticket.id
+      external_id: ticket.external_id
+      status: ticket.status
+      subject: ticket.subject
+      updated_at: ticket.updated_at
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/#update-ticket : a comment is added by updating
+  # the ticket; 30 updates per ticket and user in 10 minutes
+  - name: add_comment
+    label: {id: Tambah komentar, en: Add comment}
+    request:
+      method: PUT
+      url: https://{auth.subdomain}.zendesk.com/api/v2/tickets/{input.ticket_ref}
+      headers:
+        Authorization: 'Basic {auth.basic_credentials}'
+      body:
+        ticket:
+          comment:
+            body: '{input.body}'
+            public: '{input.public}'
+    input:
+      - {name: ticket_ref, type: data, required: true}
+      - {name: body, type: text, required: true}
+      - {name: public, type: check, default: 'true', help: {id: 'Aktif: balasan terlihat pelanggan. Mati: catatan internal'}}
+    output:
+      ticket_ref: ticket.id
+      status: ticket.status
+      updated_at: ticket.updated_at
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://developer.zendesk.com/api-reference/ticketing/ticket-management/incremental_exports/ : admin only, first request
+  # start_time (at least one minute old), then cursor
+  - name: list_changed_tickets
+    label: {id: Daftar tiket berubah, en: List changed tickets}
+    request:
+      method: GET
+      url: https://{auth.subdomain}.zendesk.com/api/v2/incremental/tickets/cursor
+      headers:
+        Authorization: 'Basic {auth.basic_credentials}'
+      query:
+        start_time: '{input.start_time}'
+        cursor: '{input.cursor}'
+        per_page: '1000'
+    input:
+      - {name: start_time, type: int, help: {id: 'Detik Unix; hanya untuk permintaan pertama, minimal satu menit lalu'}}
+      - {name: cursor, type: data}
+    output:
+      tickets: tickets
+      after_cursor: "'after_cursor' in response ? after_cursor : null"
+      end_of_stream: "'end_of_stream' in response ? end_of_stream : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  rate: 'incremental export 10 per menit; update tiket 30 per 10 menit per pengguna dan tiket (angka Zendesk)'
+  note: {id: 'Tanpa kunci idempotensi: pembuatan tiket hanya dicoba ulang pada 429'}
+experimental:
+  hosts_needed: a wildcard (*.zendesk.com) or an auth-derived host in hosts:, because every account has its own subdomain
+  basic_user: Basic auth with the user name "<email>/token" built from two auth fields (replaces the pasted basic_credentials)
+  webhook_verify:
+    # https://developer.zendesk.com/documentation/webhooks/verifying/
+    header: X-Zendesk-Webhook-Signature
+    timestamp_header: X-Zendesk-Webhook-Signature-Timestamp
+    signed_payload: '{timestamp header}{raw body}, concatenated with nothing between them'
+    alg: hmac-sha256
+    encoding: base64
+    key: the webhook's signing secret (shown after the webhook is created)
+    needs: a raw-body placeholder in verify.signature.lines, or a way to join lines without "\n"
+  webhook_flags:
+    solved: "body.status == 'solved' || body.status == 'closed'"

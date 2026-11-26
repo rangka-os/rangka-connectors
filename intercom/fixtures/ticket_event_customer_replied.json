@@ -1,0 +1,1 @@
+{"type":"notification_event","id":"notif_contoh-0004","topic":"ticket.contact.replied","created_at":1795777200,"data":{"item":{"type":"ticket","id":"contoh-tiket-1","ticket_id":"7","ticket_state":{"id":"2","category":"in_progress"}}}}

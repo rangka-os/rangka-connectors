@@ -1,0 +1,161 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Intercom (customer support): open a ticket from Rangka (a customer complaint about an invoice or order), add a reply
+# or an internal note, read the ticket's state, and receive ticket events (created, state changed, customer or agent
+# replied, note added, resolved, closed). Rangka's planned helpdesk module (rangka-apps issue #129) would keep a
+# `helpdesk_ticket` row with `external_ref` = the Intercom ticket `id` and link it to the invoice or order by number.
+# Docs (read 27 Nov 2026):
+#   create ticket  https://developers.intercom.com/docs/references/rest-api/api.intercom.io/tickets/createticket
+#   get ticket     https://developers.intercom.com/docs/references/rest-api/api.intercom.io/tickets/getticket
+#   reply ticket   https://developers.intercom.com/docs/references/rest-api/api.intercom.io/tickets/replyticket
+#   webhooks       https://developers.intercom.com/docs/webhooks and
+#                  https://developers.intercom.com/docs/references/webhooks/webhook-models (topics, X-Hub-Signature)
+#   delivery       https://developers.intercom.com/docs/webhooks/webhook-notifications (resend after 5 s without a 200)
+# Auth: Bearer access token (a private app's token, Developer Hub > Authentication). The token is sent as
+# `Authorization: Bearer`. Intercom data lives in one region: api.intercom.io (US), api.eu.intercom.io (EU) or
+# api.au.intercom.io (AU); the owner picks it as the auth field api_host (all three are in hosts:). Intercom-Version 2.14.
+# Webhook verification: every notification carries `X-Hub-Signature: sha1=<40 hex>`, HMAC-SHA1 of the raw body keyed with
+# the app's client secret (Developer Hub > Basic info). The kernel checks it (verify.signature, hmac-sha1, hex, prefix),
+# so the trigger's flags are real.
+# Idempotency: Intercom has no idempotency key on ticket creation, so create_ticket retries only on 429 (a retry after a
+# 5xx could open a second ticket). Reply is a plain POST, also retried on 429 only. A notification's id (notif_...) is the
+# event ref: Intercom resends the same notification after a timeout, with the same id.
+# One URL for every topic (rule 12): the app registers one endpoint and a list of topics; one trigger emits every shape
+# and flows filter on `topic`.
+name: intercom
+label: {id: Intercom}
+summary:
+  id: Buat tiket dari faktur atau pesanan, balas atau beri catatan, baca status dan terima pembaruan tiket Intercom.
+  en: Open tickets from an invoice or order, reply or add a note, read status and receive ticket updates in Intercom.
+category: operations
+icon: customer-service-2-line
+version: 0.1.0
+vendor: Intercom
+docs: https://developers.intercom.com/docs/references/rest-api/api.intercom.io/tickets/createticket
+hosts: [api.intercom.io, api.eu.intercom.io, api.au.intercom.io]
+auth:
+  type: token
+  fields:
+    - name: api_host
+      label: {id: Server API, en: API host}
+      required: true
+      help: {id: 'api.intercom.io (US), api.eu.intercom.io (EU) atau api.au.intercom.io (AU), sesuai wilayah data workspace (tanpa https://)'}
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      required: true
+      help: {id: 'Developer Hub > aplikasi > Authentication. Izin: Read and write tickets, Read conversations, Read and list contacts'}
+    - name: client_secret
+      label: {id: Client secret (untuk webhook)}
+      secret: true
+      required: true
+      help: {id: 'Developer Hub > aplikasi > Basic info > Client secret. Dipakai memeriksa tanda tangan X-Hub-Signature'}
+    - name: admin_id
+      label: {id: ID admin pengirim balasan, en: Reply author admin id}
+      required: true
+      help: {id: 'ID admin Intercom yang tercatat sebagai penulis balasan dan catatan dari Rangka (angka, lihat Settings > Teammates)'}
+triggers:
+  # https://developers.intercom.com/docs/references/webhooks/webhook-models (ticket topics, all need Read tickets).
+  # The notification is {type: notification_event, id: notif_..., topic, data: {item: <ticket>}}; for ticket.closed the
+  # ticket is nested under data.item.ticket, for the others data.item is the ticket itself.
+  - name: ticket_event
+    label: {id: Tiket Intercom berubah, en: Intercom ticket event}
+    via: webhook
+    verify:
+      signature:
+        header: X-Hub-Signature
+        prefix: 'sha1='
+        alg: hmac-sha1
+        key: client_secret
+        encoding: hex
+    emit:
+      # the notification id: stable per event and the same on a resend
+      event_ref: id
+      topic: topic
+      ticket_ref: "'ticket' in data.item ? data.item.ticket.id : data.item.id"
+      # the state category (submitted, in_progress, waiting_on_customer, resolved); null when the topic carries no ticket state
+      status: "'ticket_state' in data.item ? data.item.ticket_state.category : null"
+      resolved: "topic == 'ticket.resolved' || ('ticket_state' in data.item && data.item.ticket_state.category == 'resolved')"
+      closed: "topic == 'ticket.closed'"
+      customer_replied: "topic == 'ticket.contact.replied'"
+      agent_replied: "topic == 'ticket.admin.replied'"
+      title: "'ticket_attributes' in data.item && '_default_title_' in data.item.ticket_attributes ? data.item.ticket_attributes['_default_title_'] : null"
+      created_at: created_at
+actions:
+  # https://developers.intercom.com/docs/references/rest-api/api.intercom.io/tickets/createticket
+  - name: create_ticket
+    label: {id: Buat tiket, en: Create ticket}
+    request:
+      method: POST
+      url: https://{auth.api_host}/tickets
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Intercom-Version: '2.14'
+      body:
+        ticket_type_id: '{input.ticket_type_id}'
+        contacts: '{input.contacts}'
+        ticket_attributes: '{input.ticket_attributes}'
+        company_id: '{input.company_id}'
+        skip_notifications: '{input.skip_notifications}'
+    input:
+      - {name: ticket_type_id, type: data, required: true, help: {id: 'ID jenis tiket Intercom (Settings > Ticket types)'}}
+      - {name: contact_email, type: data, required: true, help: {id: 'Email pelanggan; kontak harus sudah ada di Intercom'}}
+      - {name: subject, type: data, required: true}
+      - {name: description, type: text, required: true, help: {id: 'Isi keluhan. Cantumkan nomor faktur atau pesanan di sini: Intercom tidak punya kolom referensi eksternal'}}
+      - {name: external_ref, type: data, help: {id: 'Nomor faktur atau pesanan Rangka, ditambahkan ke deskripsi'}}
+      - {name: company_id, type: data}
+      - {name: skip_notifications, type: check, default: 'false'}
+      # derived, leave them out: one contact by email, the title and the description (with the Rangka reference)
+      - {name: contacts, type: json, default: "[{'email': input.contact_email}]"}
+      - {name: ticket_attributes, type: json, default: "{'_default_title_': input.subject, '_default_description_': ('external_ref' in input && input.external_ref != '' ? input.description + ' [Rangka: ' + input.external_ref + ']' : input.description)}"}
+    output:
+      ticket_ref: id
+      ticket_number: ticket_id
+      status: ticket_state.category
+      created_at: created_at
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://developers.intercom.com/docs/references/rest-api/api.intercom.io/tickets/getticket
+  - name: get_ticket
+    label: {id: Baca tiket, en: Read ticket}
+    request:
+      method: GET
+      url: https://{auth.api_host}/tickets/{input.ticket_ref}
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Intercom-Version: '2.14'
+    input:
+      - {name: ticket_ref, type: data, required: true, help: {id: 'Kolom id tiket (bukan nomor di Inbox)'}}
+    output:
+      ticket_ref: id
+      ticket_number: ticket_id
+      status: ticket_state.category
+      open: open
+      updated_at: updated_at
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developers.intercom.com/docs/references/rest-api/api.intercom.io/tickets/replyticket
+  - name: reply_ticket
+    label: {id: Balas atau beri catatan, en: Reply or add a note}
+    request:
+      method: POST
+      url: https://{auth.api_host}/tickets/{input.ticket_ref}/reply
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Intercom-Version: '2.14'
+      body:
+        type: admin
+        message_type: '{input.message_type}'
+        admin_id: '{auth.admin_id}'
+        body: '{input.body}'
+        skip_notifications: '{input.skip_notifications}'
+    input:
+      - {name: ticket_ref, type: data, required: true}
+      - {name: body, type: text, required: true, help: {id: 'Teks balasan (HTML sederhana boleh untuk catatan)'}}
+      - {name: message_type, type: data, default: "'comment'", help: {id: 'comment (terlihat pelanggan) atau note (internal). Tiket tracker hanya menerima note'}}
+      - {name: skip_notifications, type: check, default: 'false'}
+    output:
+      part_ref: id
+      part_type: part_type
+      created_at: created_at
+    retry: {max: 3, backoff: exponential, on: [429]}
+limits:
+  rate: per Intercom workspace (429 dicoba ulang)
+  note: {id: 'Tanpa kunci idempotensi: pembuatan tiket hanya dicoba ulang pada 429'}
