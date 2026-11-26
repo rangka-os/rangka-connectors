@@ -64,8 +64,8 @@ auth:
       help: {id: 'primary untuk kalender utama, atau alamat kalender dari list_calendars'}
 triggers:
   # https://developers.google.com/workspace/calendar/api/guides/sync (incremental sync). Polls list_events every 5 minutes
-  # with the stored nextSyncToken: the first poll (no cursor) reads every event once, the next ones only what changed
-  # (including deleted events, status cancelled). nextPageToken is followed with next:. A 410 answer means the sync token
+  # with the stored next_sync_token: the first poll (no cursor) reads every event once, the next ones only what changed
+  # (including deleted events, status cancelled). next_page_token is followed with next:. A 410 answer means the sync token
   # expired: the owner clears the cursor and the next poll reads everything again (README).
   # Flows key a change on event_id plus etag. A cancelled event is a deletion: only id is guaranteed, so etag and every other
   # field may be absent and the kernel emits null (event_changed_cancelled.json carries explicit nulls, including etag, because the
@@ -80,8 +80,8 @@ triggers:
     input:
       sync_token: cursor
       page_token: page
-    cursor: nextSyncToken
-    next: nextPageToken
+    cursor: next_sync_token
+    next: next_page_token
     for_each: items[]
     emit:
       event_id: item.id

@@ -20,7 +20,7 @@ Scopes are prefixed `https://www.googleapis.com/auth/`. The smallest set for eve
 `calendar.events`, `calendar.calendarlist.readonly`, `calendar.freebusy`.
 
 Trigger (one; push is not supported yet, see below):
-- `event_changed` (poll, every 5 minutes): the same read on a timer, using `nextSyncToken` as cursor. Works today without a
+- `event_changed` (poll, every 5 minutes): the same read on a timer, using `next_sync_token` as cursor. Works today without a
   public HTTPS address. Emits one event per changed event; a deletion has `cancelled: true` (only `event_id` is certain).
   Key a change on `event_id` plus `etag`; a deletion has only `event_id` (etag and the rest are null).
 
