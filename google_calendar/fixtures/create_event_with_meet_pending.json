@@ -1,0 +1,10 @@
+{
+  "kind": "calendar#event",
+  "etag": "\"3400000000000012\"",
+  "id": "contohkursus0004e5f6",
+  "status": "confirmed",
+  "htmlLink": "https://www.google.com/calendar/event?eid=contoh4",
+  "conferenceData": {
+    "createRequest": {"requestId": "contohkursus0004e5f6", "conferenceSolutionKey": {"type": "hangoutsMeet"}, "status": {"statusCode": "pending"}}
+  }
+}

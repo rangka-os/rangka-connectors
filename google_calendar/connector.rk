@@ -1,0 +1,382 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Google Calendar (REST v3): lists the owner's calendars, creates, patches, deletes and lists events (with a Google Meet
+# link made on create) and asks free/busy. Two-way sync with the appointments, rental and courses modules of rangka-apps:
+# a flow writes a booking to Calendar with create_event (or create_event_with_meet), and changes made in Calendar come
+# back through the event_changed poll trigger (incremental sync with a sync token).
+# Docs: https://developers.google.com/workspace/calendar/api/v3/reference (events, calendarList, freebusy),
+# incremental sync https://developers.google.com/workspace/calendar/api/guides/sync, quota
+# https://developers.google.com/workspace/calendar/api/guides/quota, OAuth
+# https://developers.google.com/identity/protocols/oauth2/web-server.
+#
+# Auth: OAuth 2.0 with an owner-pasted access token and refresh token. The kernel refreshes the access token at
+# oauth2.googleapis.com/token with grant_type=refresh_token, client_id and client_secret (contract 0017 section 8). It does not
+# run the consent screen: the owner makes the refresh token once (README, steps) and pastes it. calendar_id is a plain
+# auth field (the kernel fills settings only from defaults). Scopes per action are in the README.
+#
+# Idempotency of insert: Calendar accepts an event id chosen by the caller when it creates an event (docs: events.insert,
+# "id": lowercase letters a-v and digits 0-9, 5 to 1024 characters, unique per calendar; the page says collisions may not be
+# detected at creation time). create_event and create_event_with_meet send input.event_id as that id and as the
+# idempotency key. A flow derives the id from the booking's own name (lowercase hex of its hash fits the alphabet) and,
+# after a timeout, reads the event with list_events (private_extended_property rangka_ref=...) before it inserts again.
+#
+# Meet link: create_event_with_meet sends conferenceData.createRequest (conferenceSolutionKey.type hangoutsMeet,
+# requestId) with the query conferenceDataVersion=1; without that query Calendar ignores conferenceData. Conferences are
+# made asynchronously: the answer may hold conference_status pending and no link yet. hangoutLink is read from the
+# answer; when it is empty, read the event again with list_events a moment later.
+#
+# Push notifications (events.watch) are NOT a supported trigger yet: the notification has no body and no event data, and
+# the kernel cannot receive it (see experimental.push and the README, "Needs from the kernel"). event_changed polls instead.
+name: google_calendar
+label: {id: Google Calendar}
+summary:
+  id: Sinkronkan janji temu, sewa dan kelas dengan Google Calendar, lengkap dengan link Google Meet.
+  en: Sync appointments, rentals and classes with Google Calendar, with a Google Meet link.
+category: operations
+icon: calendar-line
+version: 0.1.0
+vendor: Google
+docs: https://developers.google.com/workspace/calendar/api/v3/reference
+hosts: [www.googleapis.com, oauth2.googleapis.com]
+auth:
+  type: oauth2
+  token_url: https://oauth2.googleapis.com/token
+  fields:
+    - name: client_id
+      label: {id: Client ID OAuth}
+      required: true
+      help: {id: 'Google Cloud Console > APIs & Services > Credentials > OAuth client ID'}
+    - name: client_secret
+      label: {id: Client secret OAuth}
+      secret: true
+      required: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Diisi pemilik setelah persetujuan, lalu diperbarui kernel dari refresh token'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      required: true
+      help: {id: 'Dari persetujuan dengan access_type=offline. Lihat README'}
+    - name: calendar_id
+      label: {id: ID kalender yang disinkronkan}
+      required: true
+      help: {id: 'primary untuk kalender utama, atau alamat kalender dari list_calendars'}
+triggers:
+  # https://developers.google.com/workspace/calendar/api/guides/sync (incremental sync). Polls list_events every 5 minutes
+  # with the stored nextSyncToken: the first poll (no cursor) reads every event once, the next ones only what changed
+  # (including deleted events, status cancelled). nextPageToken is followed with next:. A 410 answer means the sync token
+  # expired: the owner clears the cursor and the next poll reads everything again (README).
+  # Flows key a change on event_id plus etag. A cancelled event is a deletion: only id is guaranteed, so etag and every other
+  # field may be absent and the kernel emits null (event_changed_cancelled.json carries explicit nulls, including etag, because the
+  # fixture checker cannot read a missing nested field); a flow keys a deletion on event_id alone. rangka_ref is the booking name a flow stored in
+  # extendedProperties.private.rangka_ref when it created the event, so events made by Rangka match their booking and a
+  # change made in Calendar finds it again.
+  - name: event_changed
+    label: {id: Acara Google Calendar baru atau berubah}
+    via: poll
+    every: 5m
+    action: poll_events
+    input:
+      sync_token: cursor
+      page_token: page
+    cursor: nextSyncToken
+    next: nextPageToken
+    for_each: items[]
+    emit:
+      event_id: item.id
+      etag: item.etag
+      status: item.status
+      cancelled: item.status == 'cancelled'
+      summary: item.summary
+      description: item.description
+      location: item.location
+      start_at: item.start.dateTime
+      start_date: item.start.date
+      end_at: item.end.dateTime
+      end_date: item.end.date
+      time_zone: item.start.timeZone
+      attendees: item.attendees
+      meet_link: item.hangoutLink
+      html_link: item.htmlLink
+      updated: item.updated
+      ical_uid: item.iCalUID
+      rangka_ref: item.extendedProperties.private.rangka_ref
+actions:
+  # https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/list
+  - name: list_calendars
+    label: {id: Daftar kalender}
+    request:
+      method: GET
+      url: https://www.googleapis.com/calendar/v3/users/me/calendarList
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query:
+        maxResults: '{input.max_results}'
+        pageToken: '{input.page_token}'
+        minAccessRole: '{input.min_access_role}'
+    input:
+      - {name: max_results, type: number, help: {id: 'Satu halaman, maksimal 250 (bawaan 100)'}}
+      - {name: page_token, type: text}
+      - {name: min_access_role, type: text, help: {id: 'freeBusyReader, reader, writer atau owner'}}
+    output: {items: items, next_page_token: nextPageToken, next_sync_token: nextSyncToken}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://developers.google.com/workspace/calendar/api/v3/reference/events/insert (id: base32hex chosen by the caller).
+  # start and end are {dateTime: RFC3339 with offset, timeZone} or, for an all-day event, {date: yyyy-mm-dd}.
+  # rangka_ref is stored in extendedProperties.private.rangka_ref and comes back in event_changed.
+  - name: create_event
+    label: {id: Buat acara}
+    request:
+      method: POST
+      url: https://www.googleapis.com/calendar/v3/calendars/{input.calendar_id}/events
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query:
+        sendUpdates: '{input.send_updates}'
+      body:
+        id: '{input.event_id}'
+        summary: '{input.summary}'
+        description: '{input.description}'
+        location: '{input.location}'
+        start: '{input.start}'
+        end: '{input.end}'
+        attendees: '{input.attendees}'
+        extendedProperties: '{input.extended_properties}'
+    input:
+      - {name: calendar_id, type: text, default: "'primary'"}
+      - {name: event_id, type: text, required: true, help: {id: 'ID acara dari kita (huruf a-v dan angka 0-9, 5 sampai 1024 karakter): kunci idempoten'}}
+      - {name: summary, type: text, required: true}
+      - {name: description, type: text}
+      - {name: location, type: text}
+      - {name: start, type: json, required: true, help: {id: 'Contoh: {dateTime: "2026-12-01T09:00:00+07:00", timeZone: Asia/Jakarta}'}}
+      - {name: end, type: json, required: true}
+      - {name: attendees, type: json, help: {id: 'Daftar [{email: ...}]'}}
+      - {name: extended_properties, type: json, help: {id: 'Contoh: {private: {rangka_ref: JNJ-0001}}'}}
+      - {name: send_updates, type: text, help: {id: 'all, externalOnly atau none (none bisa membuat acara tak tersinkron ke kalender luar)'}}
+    output:
+      event_id: id
+      status: status
+      html_link: htmlLink
+      etag: etag
+      updated: updated
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+    idempotency: input.event_id
+  # Same insert, with conferenceDataVersion=1 and conferenceData.createRequest for a Google Meet link
+  # (https://developers.google.com/workspace/calendar/api/guides/create-events, "Add video and phone conferences"). The
+  # requestId is the event id: unique per event, as the docs ask, and the same on a retry.
+  - name: create_event_with_meet
+    label: {id: Buat acara dengan link Google Meet}
+    request:
+      method: POST
+      url: https://www.googleapis.com/calendar/v3/calendars/{input.calendar_id}/events
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query:
+        conferenceDataVersion: '1'
+        sendUpdates: '{input.send_updates}'
+      body:
+        id: '{input.event_id}'
+        summary: '{input.summary}'
+        description: '{input.description}'
+        location: '{input.location}'
+        start: '{input.start}'
+        end: '{input.end}'
+        attendees: '{input.attendees}'
+        extendedProperties: '{input.extended_properties}'
+        conferenceData:
+          createRequest:
+            requestId: '{input.event_id}'
+            conferenceSolutionKey: {type: hangoutsMeet}
+    input:
+      - {name: calendar_id, type: text, default: "'primary'"}
+      - {name: event_id, type: text, required: true, help: {id: 'ID acara dari kita (huruf a-v dan angka 0-9, 5 sampai 1024 karakter): kunci idempoten'}}
+      - {name: summary, type: text, required: true}
+      - {name: description, type: text}
+      - {name: location, type: text}
+      - {name: start, type: json, required: true}
+      - {name: end, type: json, required: true}
+      - {name: attendees, type: json}
+      - {name: extended_properties, type: json}
+      - {name: send_updates, type: text}
+    output:
+      event_id: id
+      status: status
+      html_link: htmlLink
+      etag: etag
+      meet_link: hangoutLink
+      conference_status: conferenceData.createRequest.status.statusCode
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+    idempotency: input.event_id
+  # https://developers.google.com/workspace/calendar/api/v3/reference/events/patch : fields sent replace the old ones, an
+  # array (attendees) replaces the whole array, fields left out stay. Patching twice with the same body gives the same event.
+  - name: update_event
+    label: {id: Ubah acara}
+    request:
+      method: PATCH
+      url: https://www.googleapis.com/calendar/v3/calendars/{input.calendar_id}/events/{input.event_id}
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query:
+        sendUpdates: '{input.send_updates}'
+      body:
+        summary: '{input.summary}'
+        description: '{input.description}'
+        location: '{input.location}'
+        start: '{input.start}'
+        end: '{input.end}'
+        attendees: '{input.attendees}'
+        status: '{input.status}'
+    input:
+      - {name: calendar_id, type: text, default: "'primary'"}
+      - {name: event_id, type: text, required: true}
+      - {name: summary, type: text}
+      - {name: description, type: text}
+      - {name: location, type: text}
+      - {name: start, type: json}
+      - {name: end, type: json}
+      - {name: attendees, type: json, help: {id: 'Mengganti seluruh daftar tamu'}}
+      - {name: status, type: text, help: {id: 'confirmed, tentative atau cancelled'}}
+      - {name: send_updates, type: text}
+    output:
+      event_id: id
+      status: status
+      html_link: htmlLink
+      etag: etag
+      updated: updated
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://developers.google.com/workspace/calendar/api/v3/reference/events/delete : an empty answer when it worked.
+  - name: delete_event
+    label: {id: Hapus acara}
+    request:
+      method: DELETE
+      url: https://www.googleapis.com/calendar/v3/calendars/{input.calendar_id}/events/{input.event_id}
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query:
+        sendUpdates: '{input.send_updates}'
+    input:
+      - {name: calendar_id, type: text, default: "'primary'"}
+      - {name: event_id, type: text, required: true}
+      - {name: send_updates, type: text}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://developers.google.com/workspace/calendar/api/v3/reference/events/list and the sync guide
+  # (https://developers.google.com/workspace/calendar/api/guides/sync). With sync_token set, Calendar refuses
+  # time_min, time_max, updated_min, q and show_deleted=false; send them only on the first full read. The last page
+  # carries next_sync_token: store it and send it next time. HTTP 410 = the token expired: read everything again.
+  - name: list_events
+    label: {id: Daftar acara}
+    request:
+      method: GET
+      url: https://www.googleapis.com/calendar/v3/calendars/{input.calendar_id}/events
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query:
+        syncToken: '{input.sync_token}'
+        pageToken: '{input.page_token}'
+        maxResults: '{input.max_results}'
+        timeMin: '{input.time_min}'
+        timeMax: '{input.time_max}'
+        singleEvents: '{input.single_events}'
+        showDeleted: '{input.show_deleted}'
+        privateExtendedProperty: '{input.private_extended_property}'
+    input:
+      - {name: calendar_id, type: text, default: "'primary'"}
+      - {name: sync_token, type: text, help: {id: 'nextSyncToken dari pembacaan terakhir; kosong untuk membaca semua'}}
+      - {name: page_token, type: text}
+      - {name: max_results, type: number, help: {id: 'Bawaan 250, maksimal 2500'}}
+      - {name: time_min, type: text, help: {id: 'RFC3339 dengan zona. Tidak boleh bersama sync_token'}}
+      - {name: time_max, type: text}
+      - {name: single_events, type: text, help: {id: 'true memecah acara berulang menjadi kejadian'}}
+      - {name: show_deleted, type: text}
+      - {name: private_extended_property, type: text, help: {id: 'Contoh: rangka_ref=JNJ-0001, mencari acara milik satu pesanan. Tidak boleh bersama sync_token'}}
+    output: {items: items, next_page_token: nextPageToken, next_sync_token: nextSyncToken}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # The poll's read of auth.calendar_id (the kernel fills settings only from defaults, so the calendar the owner picked is an
+  # auth field): the same call as list_events, without the calendar_id input.
+  - name: poll_events
+    label: {id: Baca perubahan acara kalender}
+    request:
+      method: GET
+      url: https://www.googleapis.com/calendar/v3/calendars/{auth.calendar_id}/events
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query:
+        syncToken: '{input.sync_token}'
+        pageToken: '{input.page_token}'
+        maxResults: '250'
+    input:
+      - {name: sync_token, type: text}
+      - {name: page_token, type: text}
+    output: {items: items, next_page_token: nextPageToken, next_sync_token: nextSyncToken}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query : read-only, so safe to repeat.
+  # calendars is keyed by calendar id: calendars.<id>.busy[] of {start, end}, and calendars.<id>.errors[] when a calendar
+  # could not be read (notFound, groupTooBig, ...).
+  - name: query_free_busy
+    label: {id: Cek waktu sibuk}
+    request:
+      method: POST
+      url: https://www.googleapis.com/calendar/v3/freeBusy
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        timeMin: '{input.time_min}'
+        timeMax: '{input.time_max}'
+        timeZone: '{input.time_zone}'
+        items: '{input.calendars}'
+    input:
+      - {name: time_min, type: text, required: true, help: {id: 'RFC3339 dengan zona'}}
+      - {name: time_max, type: text, required: true}
+      - {name: time_zone, type: text, help: {id: 'Nama IANA, bawaan UTC'}}
+      - {name: calendars, type: json, required: true, help: {id: 'Daftar [{id: primary}] (maks 50 kalender)'}}
+    output: {calendars: calendars, time_min: timeMin, time_max: timeMax}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+    idempotency: "'freebusy:' + input.time_min + ':' + input.time_max"
+limits:
+  rate: 600 requests per minute per user per project, 10000 per minute per project (sliding window)
+  note: {id: 'Lewat kuota: 403/429 usageLimits, ulangi dengan backoff. Saluran notifikasi mati sendiri (7 hari)'}
+experimental:
+  # Not read by the kernel. Push notifications: https://developers.google.com/workspace/calendar/api/guides/push
+  # The notification carries NO event data and an empty body; it only says "changed". Until the kernel accepts it, do not
+  # register a channel: nothing would run.
+  push:
+    # Trigger the kernel must be able to host (the hook URL /hooks/<org>/google_calendar/calendar_changed is the channel address).
+    trigger:
+      name: calendar_changed
+      via: webhook
+      verify: {header: X-Goog-Channel-Token, equals: auth.channel_token}
+      emit:
+        source: "'google_calendar'"
+        resource_state: '{header.X-Goog-Resource-State}'
+        channel_id: '{header.X-Goog-Channel-ID}'
+        resource_id: '{header.X-Goog-Resource-ID}'
+        message_ref: '{header.X-Goog-Channel-ID}:{header.X-Goog-Message-Number}'
+    # Kernel needs: read an empty body as {} (webhook.go answers 400 "body is not JSON"); emit request headers; dedupe by
+    # message_ref (identical empty bodies would otherwise count as duplicates after the first); and allow a secret auth
+    # field (the channel token, a shared secret) in a request body, which the validator refuses (secret_misplaced).
+    auth_field: {name: channel_token, secret: true, generate: true}
+    # resource_state: sync (channel opened) | exists (a change) | not_exists. A flow then runs list_events with its stored sync token.
+    actions:
+      # POST https://www.googleapis.com/calendar/v3/calendars/{calendar_id}/events/watch
+      # (docs: events.watch; scopes calendar.events and others). Channel id is ours (UUID, max 64), type web_hook, address is
+      # HTTPS with a valid certificate, token is echoed in X-Goog-Channel-Token, params.ttl seconds (default 604800).
+      # The answer has id, resourceId, expiration (ms). Google never renews: call again with a new id before expiry.
+      watch_events:
+        method: POST
+        url: https://www.googleapis.com/calendar/v3/calendars/{input.calendar_id}/events/watch
+        body: {id: '{input.channel_id}', type: web_hook, address: '{input.address}', token: '{auth.channel_token}', params: {ttl: '{input.ttl}'}}
+        output: {channel_id: id, resource_id: resourceId, expiration: expiration}
+      # POST https://www.googleapis.com/calendar/v3/channels/stop {id, resourceId}; only the user and OAuth client that opened it.
+      stop_channel:
+        method: POST
+        url: https://www.googleapis.com/calendar/v3/channels/stop
+        body: {id: '{input.channel_id}', resourceId: '{input.resource_id}'}
+  # Consent flow: the kernel does not run it (README, steps to get a refresh token by hand). A host flow would send the owner to
+  # https://accounts.google.com/o/oauth2/v2/auth with access_type=offline, prompt=consent and the scopes of the README, and
+  # exchange the code at https://oauth2.googleapis.com/token.
+  consent:
+    authorize_url: https://accounts.google.com/o/oauth2/v2/auth
+    token_url: https://oauth2.googleapis.com/token
+    access_type: offline
+    prompt: consent
+    scopes:
+      - https://www.googleapis.com/auth/calendar.events
+      - https://www.googleapis.com/auth/calendar.calendarlist.readonly
+      - https://www.googleapis.com/auth/calendar.freebusy
+  # A 410 from the sync read (expired sync token): the poll should clear its cursor and read from scratch.
+  on_error:
+    list_events:
+      status: 410
+      reset_cursor: true

@@ -1,0 +1,29 @@
+{
+  "items": [],
+  "nextSyncToken": "contoh-sync-token-0004",
+  "item": {
+    "kind": "calendar#event",
+    "etag": "\"3400000000000002\"",
+    "id": "contohsewa0002z9y8",
+    "status": "confirmed",
+    "htmlLink": "https://www.google.com/calendar/event?eid=contoh2",
+    "updated": "2026-12-02T03:00:00.000Z",
+    "summary": "Sewa tenda - Contoh Penyewa",
+    "start": {
+      "date": "2026-12-10",
+      "dateTime": null,
+      "timeZone": null
+    },
+    "end": {
+      "date": "2026-12-12",
+      "dateTime": null
+    },
+    "hangoutLink": null,
+    "iCalUID": null,
+    "extendedProperties": {
+      "private": {
+        "rangka_ref": null
+      }
+    }
+  }
+}

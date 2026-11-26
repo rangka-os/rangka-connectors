@@ -1,0 +1,25 @@
+{
+  "items": [],
+  "nextSyncToken": "contoh-sync-token-0003",
+  "item": {
+    "kind": "calendar#event",
+    "etag": null,
+    "id": "contohjnj0001a1b2c3",
+    "status": "cancelled",
+    "start": {
+      "dateTime": null,
+      "timeZone": null
+    },
+    "end": {
+      "dateTime": null
+    },
+    "hangoutLink": null,
+    "htmlLink": null,
+    "iCalUID": null,
+    "extendedProperties": {
+      "private": {
+        "rangka_ref": null
+      }
+    }
+  }
+}

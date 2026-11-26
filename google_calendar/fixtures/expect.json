@@ -1,0 +1,84 @@
+{
+  "event_changed.json": {
+    "event_id": "contohjnj0001a1b2c3",
+    "cancelled": false,
+    "status": "confirmed",
+    "start_at": "2026-12-05T09:00:00+07:00",
+    "start_date": null,
+    "time_zone": "Asia/Jakarta",
+    "meet_link": "https://meet.google.com/contoh-abcd-efg",
+    "rangka_ref": "JNJ-0001"
+  },
+  "event_changed_cancelled.json": {
+    "event_id": "contohjnj0001a1b2c3",
+    "cancelled": true,
+    "status": "cancelled",
+    "summary": null,
+    "description": null,
+    "location": null,
+    "start_at": null,
+    "start_date": null,
+    "end_at": null,
+    "end_date": null,
+    "time_zone": null,
+    "attendees": null,
+    "meet_link": null,
+    "html_link": null,
+    "updated": null,
+    "ical_uid": null,
+    "rangka_ref": null,
+    "etag": null
+  },
+  "event_changed_allday.json": {
+    "cancelled": false,
+    "start_at": null,
+    "start_date": "2026-12-10",
+    "end_date": "2026-12-12",
+    "time_zone": null,
+    "description": null,
+    "location": null,
+    "attendees": null,
+    "meet_link": null,
+    "ical_uid": null,
+    "rangka_ref": null
+  },
+  "list_calendars.json": {
+    "next_sync_token": "contoh-cal-sync-0001",
+    "next_page_token": null
+  },
+  "create_event.json": {
+    "event_id": "contohjnj0001a1b2c3",
+    "status": "confirmed"
+  },
+  "create_event_with_meet.json": {
+    "meet_link": "https://meet.google.com/contoh-wxyz-abc",
+    "conference_status": "success"
+  },
+  "create_event_with_meet_pending.json": {
+    "conference_status": "pending",
+    "meet_link": null
+  },
+  "update_event.json": {
+    "event_id": "contohjnj0001a1b2c3",
+    "status": "confirmed"
+  },
+  "list_events.json": {
+    "next_page_token": "contoh-halaman-2",
+    "next_sync_token": null
+  },
+  "list_events_last_page.json": {
+    "next_page_token": null,
+    "next_sync_token": "contoh-sync-token-0002"
+  },
+  "query_free_busy.json": {
+    "time_min": "2026-12-05T00:00:00.000Z"
+  },
+  "poll_events.json": {
+    "next_page_token": "contoh-halaman-2",
+    "next_sync_token": null
+  },
+  "poll_events_last_page.json": {
+    "next_page_token": null,
+    "next_sync_token": "contoh-sync-token-0002"
+  }
+}

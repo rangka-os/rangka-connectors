@@ -1,0 +1,12 @@
+{
+  "kind": "calendar#event",
+  "etag": "\"3400000000000011\"",
+  "id": "contohkursus0003c3d4",
+  "status": "confirmed",
+  "htmlLink": "https://www.google.com/calendar/event?eid=contoh3",
+  "hangoutLink": "https://meet.google.com/contoh-wxyz-abc",
+  "conferenceData": {
+    "createRequest": {"requestId": "contohkursus0003c3d4", "conferenceSolutionKey": {"type": "hangoutsMeet"}, "status": {"statusCode": "success"}},
+    "entryPoints": [{"entryPointType": "video", "uri": "https://meet.google.com/contoh-wxyz-abc"}]
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "items": [],
+  "nextSyncToken": "contoh-sync-token-0002",
+  "item": {
+    "kind": "calendar#event",
+    "etag": "\"3400000000000000\"",
+    "id": "contohjnj0001a1b2c3",
+    "status": "confirmed",
+    "htmlLink": "https://www.google.com/calendar/event?eid=contoh",
+    "created": "2026-12-01T01:00:00.000Z",
+    "updated": "2026-12-01T02:30:00.000Z",
+    "summary": "Potong rambut - Contoh Pelanggan",
+    "description": "Janji JNJ-0001",
+    "location": "Kursi 2",
+    "iCalUID": "contohjnj0001a1b2c3@google.com",
+    "start": {
+      "dateTime": "2026-12-05T09:00:00+07:00",
+      "timeZone": "Asia/Jakarta",
+      "date": null
+    },
+    "end": {
+      "dateTime": "2026-12-05T10:00:00+07:00",
+      "timeZone": "Asia/Jakarta",
+      "date": null
+    },
+    "attendees": [
+      {
+        "email": "pelanggan@contoh.example",
+        "responseStatus": "needsAction"
+      }
+    ],
+    "hangoutLink": "https://meet.google.com/contoh-abcd-efg",
+    "extendedProperties": {
+      "private": {
+        "rangka_ref": "JNJ-0001"
+      }
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "kind": "calendar#calendarList",
+  "nextSyncToken": "contoh-cal-sync-0001",
+  "items": [
+    {
+      "kind": "calendar#calendarListEntry",
+      "id": "usaha@contoh.example",
+      "summary": "Usaha Contoh",
+      "timeZone": "Asia/Jakarta",
+      "accessRole": "owner",
+      "primary": true
+    }
+  ],
+  "nextPageToken": null
+}

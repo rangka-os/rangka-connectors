@@ -1,0 +1,12 @@
+{
+  "kind": "calendar#events",
+  "nextSyncToken": "contoh-sync-token-0002",
+  "items": [
+    {
+      "id": "contohjnj0001a1b2c3",
+      "etag": "\"3400000000000099\"",
+      "status": "cancelled"
+    }
+  ],
+  "nextPageToken": null
+}

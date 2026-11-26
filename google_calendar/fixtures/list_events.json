@@ -1,0 +1,13 @@
+{
+  "kind": "calendar#events",
+  "nextPageToken": "contoh-halaman-2",
+  "items": [
+    {
+      "id": "contohjnj0001a1b2c3",
+      "etag": "\"3400000000000010\"",
+      "status": "confirmed",
+      "summary": "Potong rambut - Contoh Pelanggan"
+    }
+  ],
+  "nextSyncToken": null
+}
