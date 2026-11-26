@@ -1,0 +1,4 @@
+{"signature": {"timestamp": "1790000000", "token": "contohtoken0000000000000000000000000000000000000001", "signature": "contohsignaturehex"},
+ "item": {"id": "contohEvt00000000000001", "event": "delivered", "timestamp": 1790000000.5, "recipient": "pelanggan@contoh.id",
+          "message": {"headers": {"message-id": "20261127100000.1.CONTOH0000000001@mg.contoh.id"}},
+          "delivery-status": {"code": 250, "message": "OK"}, "user-variables": {"message_ref": "INV-2026-00007"}, "tags": ["faktur"]}}

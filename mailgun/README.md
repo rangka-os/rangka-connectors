@@ -1,0 +1,50 @@
+# Mailgun
+
+Follow delivery, bounce, complaint and open events. Sending is not runnable yet.
+
+Status: Spec. Only the informational trigger `email_event` runs today; `send_email` is under `experimental.actions` because the Messages API takes form data only and the kernel sends JSON bodies only (rule 14). Synthetic fixtures; no account used.
+
+## Covers
+
+- Experimental action `send_email` (`POST /v3/{domain}/messages`, form data). Mailgun has no idempotency key; `message_ref` is sent as `v:message_ref`
+  and returns in every event.
+- Trigger `email_event` (webhook). Emits `event_ref`, `message_ref`, `message_id`, `event`, `severity`, `recipient`, `reason`,
+  `smtp_code`, `timestamp` and the flags `delivered`, `bounced`, `complained`, `opened`. The flags are constant `false`
+  because the webhook cannot be verified yet (rule 11): flows must filter on `event` (`delivered`, `failed` with
+  `severity: permanent`, `complained`, `opened`) only for information, never to book money or stock.
+
+## Setup (owner)
+
+1. Mailgun > Settings > API security: copy the Private API key and paste `base64("api:" + key)` into `basic_credentials`.
+   This is a stopgap (the kernel cannot build `api:KEY` itself; the real fix is `experimental.basic_user`). Do NOT type the
+   key into `echo -n "api:KEY" | base64`: it stays in shell history. Instead read it from stdin without echo:
+   `read -rs K; printf 'api:%s' "$K" | base64 -w0; unset K` (then clear the terminal), or build the value in a password
+   manager. It is only needed once `send_email` runs; the webhook trigger does not use it.
+2. Fill `api_host` (`api.mailgun.net` US, `api.eu.mailgun.net` EU, `api.au.mailgun.net` contract accounts), `domain`, and `webhook_signing_key` (HTTP webhook signing key).
+3. Sending > Webhooks: add `https://<your-rangka-host>/hooks/<org>/mailgun/email_event` for Delivered, Permanent failure,
+   Temporary failure, Opened, Complained and Unsubscribed.
+
+## Needs from the kernel
+
+- **Signature inside the body**: HMAC-SHA256(signing key, `signature.timestamp` + `signature.token`) as hex, compared with
+  `signature.signature`, plus freshness and a seen-token check (`experimental.webhook_verify`, flags in
+  `experimental.webhook_flags`).
+- **Basic auth with a fixed user name** `api` and the key as password (`experimental.basic_user`).
+- **Form request bodies** (rule 14): the Messages API takes multipart or urlencoded form data only, and the kernel sends JSON bodies
+  only (`experimental.request_body_encoding`), so `send_email` cannot run.
+- **Inbound routes**: Routes `forward()` posts form data (`sender`, `recipient`, `subject`, `body-plain`, `timestamp`, `token`,
+  `signature`, ...), which the hook refuses (`experimental.inbound_route`). Not available yet.
+
+## Sample (send_email, once supported)
+
+```
+POST https://api.mailgun.net/v3/mg.contoh.id/messages   (form data, Basic api:KEY)
+from=Toko Contoh <toko@mg.contoh.id>&to=pelanggan@contoh.id&subject=Faktur&text=Halo&v:message_ref=INV-2026-00007
+-> 200 {"id": "<20261127100000.1.CONTOH0000000001@mg.contoh.id>", "message": "Queued. Thank you."}
+```
+
+## Sources
+
+- https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/messages/post-v3--domain-name--messages
+- https://documentation.mailgun.com/docs/mailgun/user-manual/tracking-messages/
+- https://documentation.mailgun.com/docs/mailgun/user-manual/webhooks/securing-webhooks

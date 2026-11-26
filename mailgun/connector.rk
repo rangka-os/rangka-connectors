@@ -1,0 +1,150 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Mailgun: send email through the Messages API and follow delivery, bounce, complaint and open events.
+# Docs: https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/messages/post-v3--domain-name--messages (send),
+# https://documentation.mailgun.com/docs/mailgun/user-manual/tracking-messages/ (event names, payload),
+# https://documentation.mailgun.com/docs/mailgun/user-manual/webhooks/securing-webhooks (signature).
+#
+# Auth (stopgap until experimental.basic_user exists): Mailgun wants HTTP Basic with the user name "api" and the private API key as the password. The kernel's
+# `basic` type uses the first secret field as the USER NAME with an empty password, so it cannot build "api:KEY". Until it
+# can (see README, experimental.basic_user), the owner pastes the ready header value: base64("api:" + key), and the
+# actions send `Authorization: Basic {auth.basic_credentials}` (type token applies nothing by itself).
+# Regions: US api.mailgun.net, EU api.eu.mailgun.net, AU api.au.mailgun.net (contract accounts); the owner enters the host in api_host.
+#
+# Status: only the informational email_event trigger runs today. send_email is under experimental.actions because the
+# Messages API takes form data only and the kernel sends JSON bodies only (rule 14).
+# Requests: the Messages API takes multipart/form-data or application/x-www-form-urlencoded, never JSON. The action is
+# declared with the form content type as twilio/stripe do; the kernel sends JSON bodies today (README, "Needs from the kernel").
+# Idempotency: Mailgun has no idempotency key for sending (the docs describe none). The action carries our own
+# message_ref as the custom variable v:message_ref; it comes back in every event as user-variables.message_ref, and the
+# kernel's `idempotency: input.message_ref` stops the same call being run twice. Retry only on 429.
+#
+# Webhooks: Mailgun posts JSON {signature: {timestamp, token, signature}, event-data: {...}} to the URL of each event type
+# (one URL per event in the control panel). The signature is HMAC-SHA256(webhook signing key, timestamp + token), hex, and sits
+# INSIDE the body. The 0.5 verify block checks headers or a hash over the raw body, not a value inside the body (rule 11), so
+# the trigger cannot authenticate and its flags are the constant `false == true`; the raw `event` and `severity` are emitted
+# and the real flags plus the verification are under experimental. Flows must not act on money or stock from this trigger.
+# Rule 12: the owner may register the SAME URL for delivered, permanent_fail, temporary_fail, opened, complained,
+# unsubscribed, so ONE trigger emits every shape, flows filter on `event`.
+# Inbound routes (Routes > forward) post multipart/form-data or form fields, which the kernel refuses: README.
+name: mailgun
+label: {id: Mailgun}
+summary:
+  id: Kirim email lewat Mailgun dan pantau terkirim, gagal, keluhan spam dan dibuka.
+  en: Send email through Mailgun and follow delivered, bounced, complaint and open events.
+category: messaging
+icon: mail-send-line
+version: 0.1.0
+vendor: Mailgun
+docs: https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/messages/post-v3--domain-name--messages
+hosts: [api.mailgun.net, api.eu.mailgun.net, api.au.mailgun.net]
+auth:
+  type: token
+  fields:
+    - name: basic_credentials
+      label: {id: Kredensial Basic (base64 dari api:KEY)}
+      secret: true
+      required: false
+      help: {id: 'Mailgun > Settings > API security > Private API key. Cara aman membuatnya ada di README (jangan ketik kunci di perintah echo)'}
+    - name: api_host
+      label: {id: Host API}
+      required: true
+      help: {id: 'api.mailgun.net (US), api.eu.mailgun.net (EU), api.au.mailgun.net (AU, contract accounts) atau api.au.mailgun.net (akun kontrak)'}
+    - name: domain
+      label: {id: Domain pengirim}
+      required: true
+      help: {id: 'Domain terverifikasi di Mailgun, misalnya mg.usahamu.id'}
+    - name: webhook_signing_key
+      label: {id: Webhook signing key}
+      secret: true
+      help: {id: 'Settings > API security > HTTP webhook signing key. Belum dibaca kernel, lihat README'}
+triggers:
+  # Sending > Webhooks > add the URL for each event. https://documentation.mailgun.com/docs/mailgun/user-manual/tracking-messages/
+  - name: email_event
+    label: {id: Kejadian email Mailgun}
+    via: webhook
+    for_each: event-data
+    emit:
+      # event-data.id is unique per event: the idempotency key of the event
+      event_ref: item.id
+      # our reference, sent with v:message_ref on send_email; falls back to Mailgun's message-id
+      message_ref: "'message_ref' in item['user-variables'] ? item['user-variables'].message_ref : item.message.headers['message-id']"
+      message_id: "item.message.headers['message-id']"
+      event: item.event
+      # failed: permanent (a bounce) or temporary (retried by Mailgun)
+      severity: "'severity' in item ? item.severity : null"
+      recipient: item.recipient
+      reason: "'reason' in item ? item.reason : null"
+      smtp_code: "'delivery-status' in item ? item['delivery-status'].code : null"
+      timestamp: item.timestamp
+      # unverified (rule 11): constants; the real expressions are under experimental
+      delivered: 'false == true'
+      bounced: 'false == true'
+      complained: 'false == true'
+      opened: 'false == true'
+experimental:
+  # Not read by the kernel. Needs: a verify that reads signature.timestamp, signature.token and signature.signature out of
+  # the JSON body and checks hex(HMAC-SHA256(webhook_signing_key, timestamp + token)), a freshness window on timestamp and
+  # a seen-token store. Once it exists the trigger gets this verify and the flag expressions below.
+  webhook_verify:
+    trigger: email_event
+    alg: hmac-sha256
+    key: webhook_signing_key
+    message: "signature.timestamp + signature.token"
+    compare: signature.signature
+    encoding: hex
+    max_age: 15m
+    reject_seen_token: true
+  webhook_flags:
+    delivered: "item.event == 'delivered'"
+    bounced: "item.event == 'failed' && item.severity == 'permanent'"
+    complained: "item.event == 'complained'"
+    opened: "item.event == 'opened'"
+  # The private API key as Basic password with the fixed user name api.
+  basic_user:
+    user: api
+    password: api_key
+  request_body_encoding: form
+  # send_email is here, not in actions:, because the kernel sends JSON bodies only (rule 14) and Mailgun takes form data only.
+  actions:
+    # https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/messages/post-v3--domain-name--messages
+    - name: send_email
+      label: {id: Kirim email}
+      request:
+        method: POST
+        url: https://{auth.api_host}/v3/{auth.domain}/messages
+        headers:
+          Authorization: 'Basic {auth.basic_credentials}'
+          Content-Type: application/x-www-form-urlencoded
+          Accept: application/json
+        body:
+          from: '{input.from}'
+          to: '{input.to}'
+          subject: '{input.subject}'
+          text: '{input.text}'
+          html: '{input.html}'
+          'o:tag': '{input.tag}'
+          'o:tracking': '{input.tracking}'
+          'o:testmode': '{input.testmode}'
+          'v:message_ref': '{input.message_ref}'
+      input:
+        - {name: from, type: data, required: true, help: {id: 'Pengirim, boleh dengan nama: Toko Contoh <toko@mg.contoh.id>'}}
+        - {name: to, type: data, required: true, help: {id: 'Satu alamat, atau beberapa dipisah koma'}}
+        - {name: subject, type: data, required: true}
+        - {name: text, type: text, help: {id: 'Isi teks. Isi text atau html'}}
+        - {name: html, type: text}
+        - {name: tag, type: data}
+        - {name: tracking, type: data, help: {id: 'yes, no atau htmlonly. Pelacakan buka dan klik'}}
+        - {name: testmode, type: data, help: {id: 'yes: diproses tanpa dikirim'}}
+        - {name: message_ref, type: data, required: true, help: {id: 'ID unik dari kita; kembali di setiap kejadian sebagai message_ref'}}
+      output:
+        message_id: id
+        message: message
+      retry: {max: 2, backoff: exponential, on: [429]}
+      idempotency: input.message_ref
+  # Routes forward(): form fields (sender, recipient, subject, body-plain, ..., timestamp, token, signature at the top level)
+  inbound_route:
+    webhook_body_encoding: form
+    verify: same HMAC, fields at the top level of the form
+limits:
+  note: {id: 'Mailgun menolak pengiriman yang melewati batas akun dengan 429; sandbox domain hanya mengirim ke penerima yang sudah disahkan'}
+

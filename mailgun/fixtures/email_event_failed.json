@@ -1,0 +1,4 @@
+{"signature": {"timestamp": "1790000100", "token": "contohtoken0000000000000000000000000000000000000002", "signature": "contohsignaturehex"},
+ "item": {"id": "contohEvt00000000000002", "event": "failed", "severity": "permanent", "reason": "suppress-bounce", "timestamp": 1790000100.1,
+          "recipient": "salah@contoh.id", "message": {"headers": {"message-id": "20261127100000.1.CONTOH0000000002@mg.contoh.id"}},
+          "delivery-status": {"code": 550, "message": "No such user"}, "user-variables": {"message_ref": "INV-2026-00008"}}}

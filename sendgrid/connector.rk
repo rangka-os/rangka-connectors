@@ -1,0 +1,116 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# SendGrid (Twilio SendGrid): send email through the v3 Mail Send API. Delivery, bounce, spam report and open events
+# (Event Webhook) and inbound email (Inbound Parse) are described under experimental because the 0.5 kernel cannot read them.
+# Docs: https://www.twilio.com/docs/sendgrid/api-reference/mail-send/mail-send (send),
+# https://www.twilio.com/docs/sendgrid/for-developers/tracking-events/event (Event Webhook fields),
+# https://www.twilio.com/docs/sendgrid/for-developers/tracking-events/getting-started-event-webhook-security-features (signed webhook),
+# https://www.twilio.com/docs/sendgrid/for-developers/parsing-email/setting-up-the-inbound-parse-webhook (Inbound Parse).
+#
+# Auth: API key as `Authorization: Bearer <key>` (token auth; the header is set on each action). Hosts: api.sendgrid.com, and
+# api.eu.sendgrid.com for EU regional subusers (the owner enters it in api_host).
+# Idempotency: the Mail Send docs describe no idempotency key. The action puts our own message_ref into
+# personalizations[0].custom_args; SendGrid returns custom args as top-level keys of every event, so events carry
+# message_ref back. The kernel's `idempotency: input.message_ref` stops the same call being run twice; only 429 is retried.
+# Mail Send answers 202 with an empty body, so the action has no output.
+#
+# Event Webhook (not a trigger here, rule 11 and the kernel facts):
+# - SendGrid posts a JSON ARRAY of event objects (the 0.5 hook reads one JSON object, and for_each walks object paths, so
+#   it cannot split a top-level array), signed with ECDSA (P-256) in X-Twilio-Email-Event-Webhook-Signature over
+#   X-Twilio-Email-Event-Webhook-Timestamp + raw body: not expressible. Both go under experimental.event_webhook, with the
+#   flags it would emit once verified. OAuth 2.0 for the webhook is the other option SendGrid offers; not supported either.
+# - Inbound Parse posts multipart/form-data (the kernel refuses form bodies); under experimental.inbound_parse. SendGrid
+#   can post the raw MIME instead ("send raw"), still multipart.
+name: sendgrid
+label: {id: SendGrid}
+summary:
+  id: Kirim email lewat SendGrid; kejadian terkirim, pantul, keluhan, dibuka dan email masuk menunggu dukungan kernel.
+  en: Send email through SendGrid; delivery, bounce, complaint and open events and inbound email need kernel support first.
+category: messaging
+icon: mail-send-line
+version: 0.1.0
+vendor: Twilio SendGrid
+docs: https://www.twilio.com/docs/sendgrid/api-reference/mail-send/mail-send
+hosts: [api.sendgrid.com, api.eu.sendgrid.com]
+auth:
+  type: token
+  fields:
+    - name: api_key
+      label: {id: API key}
+      secret: true
+      required: true
+      help: {id: 'SendGrid > Settings > API Keys > Create API Key, izin Mail Send. Diawali SG.'}
+    - name: api_host
+      label: {id: Host API}
+      required: true
+      help: {id: 'api.sendgrid.com, atau api.eu.sendgrid.com untuk subuser regional EU'}
+    - name: webhook_public_key
+      label: {id: Kunci publik webhook (ECDSA)}
+      help: {id: 'Settings > Mail Settings > Event Webhook > Signature Verification. Belum dibaca kernel, lihat README'}
+experimental:
+  # Not read by the kernel. Needs: ECDSA P-256 verification of base64 signature over timestamp + raw body with
+  # webhook_public_key (headers X-Twilio-Email-Event-Webhook-Signature and -Timestamp), a freshness window, and a
+  # for_each over a top-level JSON array.
+  event_webhook:
+    verify:
+      alg: ecdsa-p256-sha256
+      key: webhook_public_key
+      signature_header: X-Twilio-Email-Event-Webhook-Signature
+      timestamp_header: X-Twilio-Email-Event-Webhook-Timestamp
+      message: timestamp + raw body
+      max_age: 15m
+    trigger:
+      name: email_event
+      via: webhook
+      for_each: '[]'
+      emit:
+        # sg_event_id is unique per event (the docs advise it for deduplication)
+        event_ref: item.sg_event_id
+        message_ref: "'message_ref' in item ? item.message_ref : item.sg_message_id"
+        sg_message_id: item.sg_message_id
+        event: item.event
+        email: item.email
+        reason: "'reason' in item ? item.reason : null"
+        status: "'status' in item ? item.status : null"
+        timestamp: item.timestamp
+        delivered: "item.event == 'delivered'"
+        bounced: "item.event == 'bounce' || item.event == 'dropped'"
+        complained: "item.event == 'spamreport'"
+        opened: "item.event == 'open'"
+  # SendGrid sends events of every type to one URL, so one trigger would be right (rule 12).
+  inbound_parse:
+    webhook_body_encoding: multipart
+    fields: [from, to, subject, text, html, headers, envelope, attachments, spam_score]
+    trigger:
+      name: email_received
+      emit: {from: from, to: to, subject: subject, text: text, html: html}
+actions:
+  # https://www.twilio.com/docs/sendgrid/api-reference/mail-send/mail-send
+  - name: send_email
+    label: {id: Kirim email}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v3/mail/send
+      headers:
+        Authorization: 'Bearer {auth.api_key}'
+        Content-Type: application/json
+        Accept: application/json
+      body:
+        personalizations:
+          - to:
+              - {email: '{input.to_email}', name: '{input.to_name}'}
+            custom_args: {message_ref: '{input.message_ref}'}
+        from: {email: '{input.from_email}', name: '{input.from_name}'}
+        subject: '{input.subject}'
+        content: '{input.content}'
+        categories: '{input.categories}'
+    input:
+      - {name: to_email, type: data, required: true}
+      - {name: to_name, type: data}
+      - {name: from_email, type: data, required: true, help: {id: 'Harus pengirim terverifikasi (Sender Authentication)'}}
+      - {name: from_name, type: data}
+      - {name: subject, type: data, required: true}
+      - {name: content, type: json, required: true, help: {id: 'Daftar [{type: text/plain, value: ...}, {type: text/html, value: ...}]; text/plain lebih dulu'}}
+      - {name: categories, type: json, help: {id: 'Daftar kategori, sampai 10'}}
+      - {name: message_ref, type: data, required: true, help: {id: 'ID unik dari kita; kembali di setiap kejadian sebagai message_ref'}}
+    retry: {max: 2, backoff: exponential, on: [429]}
+    idempotency: input.message_ref

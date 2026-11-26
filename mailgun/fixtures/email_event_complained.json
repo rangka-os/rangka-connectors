@@ -1,0 +1,3 @@
+{"signature": {"timestamp": "1790000300", "token": "contohtoken0000000000000000000000000000000000000004", "signature": "contohsignaturehex"},
+ "item": {"id": "contohEvt00000000000004", "event": "complained", "timestamp": 1790000300.3, "recipient": "pelanggan@contoh.id",
+          "message": {"headers": {"message-id": "20261127100000.1.CONTOH0000000001@mg.contoh.id"}}, "user-variables": {"message_ref": "INV-2026-00007"}}}

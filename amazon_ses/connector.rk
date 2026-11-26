@@ -1,0 +1,104 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Amazon SES: send email through the SES v2 API and follow send events. NOTHING here runs on the 0.5 kernel today:
+# - the v2 API needs AWS Signature Version 4 (HMAC chain over canonical request, date, region, service), which
+#   `auth.sign` cannot express; the send action is therefore declared under experimental;
+# - events arrive through Amazon SNS (SES event destination > SNS topic > HTTPS subscription). SNS signs every message
+#   with an X.509 certificate (RSA, SigningCertURL, SignatureVersion 1 or 2) and the subscription must be confirmed by a
+#   GET to SubscribeURL: no asymmetric verification, no outbound confirm GET from a webhook (rule 11).
+# What works today: SES SMTP through the `email` connector (see README), which sends but reports no events.
+# Docs: https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_SendEmail.html (send; POST /v2/email/outbound-emails),
+# https://docs.aws.amazon.com/ses/latest/dg/event-publishing-retrieving-sns-contents.html (event JSON),
+# https://docs.aws.amazon.com/sns/latest/dg/sns-verify-signature-of-message.html (SNS signature),
+# https://docs.aws.amazon.com/ses/latest/dg/receiving-email.html (inbound: receipt rule to SNS or S3),
+# https://docs.aws.amazon.com/ses/latest/dg/send-email-smtp.html (SMTP interface).
+# Idempotency: SendEmail has no client token or idempotency key; MessageId is returned. Our own message_ref goes in an
+# EmailTags entry (name message_ref), which SES publishes in events as mail.tags.message_ref.
+# Inbound email: SES receipt rules deliver to S3, SNS (content up to 150 KB) or Lambda; through SNS it is the same signed
+# message, so it is covered by the same experimental trigger below.
+name: amazon_ses
+label: {id: Amazon SES}
+summary:
+  id: Kirim email lewat Amazon SES. API v2 dan kejadian SNS menunggu dukungan kernel; SMTP SES jalan lewat konektor email.
+  en: Send email through Amazon SES. The v2 API and SNS events need kernel support; SES SMTP works through the email connector.
+category: messaging
+icon: mail-send-line
+version: 0.1.0
+vendor: Amazon Web Services
+docs: https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_SendEmail.html
+hosts: [email.ap-southeast-1.amazonaws.com]
+auth:
+  type: hmac
+  fields:
+    - name: access_key_id
+      label: {id: Access key ID}
+      required: true
+      help: {id: 'IAM user dengan izin ses:SendEmail'}
+    - name: secret_access_key
+      label: {id: Secret access key}
+      secret: true
+      required: true
+    - name: region
+      label: {id: Region}
+      required: true
+      help: {id: 'Misalnya ap-southeast-1 (Singapura)'}
+    - name: from_address
+      label: {id: Alamat pengirim}
+      required: true
+      help: {id: 'Identitas yang sudah diverifikasi di SES'}
+    - name: configuration_set
+      label: {id: Configuration set}
+      help: {id: 'Yang punya event destination SNS, agar kejadian terkirim dan pantul dikirim'}
+experimental:
+  # Not read by the kernel. Needs AWS SigV4 for service ses in {auth.region}: canonical request over method, path, query,
+  # signed headers (host, x-amz-date, content-type) and SHA-256 of the body, string to sign with the credential scope
+  # <date>/<region>/ses/aws4_request, signing key chain of four HMAC-SHA256 steps from secret_access_key, header
+  # Authorization: AWS4-HMAC-SHA256 Credential=..., SignedHeaders=..., Signature=<hex>.
+  sign:
+    alg: aws-sigv4
+    service: ses
+    region: auth.region
+    key_id: auth.access_key_id
+    secret: secret_access_key
+  actions:
+    - name: send_email
+      request:
+        method: POST
+        url: https://email.{auth.region}.amazonaws.com/v2/email/outbound-emails
+        headers: {Content-Type: application/json}
+        body:
+          FromEmailAddress: '{auth.from_address}'
+          Destination: {ToAddresses: '{input.to}'}
+          Content:
+            Simple:
+              Subject: {Data: '{input.subject}'}
+              Body: {Text: {Data: '{input.text}'}, Html: {Data: '{input.html}'}}
+          ConfigurationSetName: '{auth.configuration_set}'
+          EmailTags: [{Name: message_ref, Value: '{input.message_ref}'}]
+      output: {message_id: MessageId}
+      idempotency: input.message_ref
+  # SNS posts Content-Type text/plain with a JSON body (the 0.5 hook reads JSON; the type is fine, the signature is the gap).
+  # Needs: RSA verification with the certificate at SigningCertURL (https, host sns.<region>.amazonaws.com, then cached),
+  # SignatureVersion 1 (SHA1) and 2 (SHA256) over the canonical "Key\nValue\n" string for Notification and
+  # SubscriptionConfirmation; and a GET of SubscribeURL to confirm the subscription. SES wraps its event as a JSON string
+  # in Message.
+  sns_verify:
+    alg: rsa-pkcs1v15-sha1-or-sha256
+    cert_url: SigningCertURL
+    signature: Signature
+    version: SignatureVersion
+    confirm_subscription: GET SubscribeURL on Type == SubscriptionConfirmation
+  trigger:
+    name: email_event
+    via: webhook
+    # Message is a JSON string; the kernel would parse it (fromJson) before emit
+    emit:
+      event_ref: MessageId
+      message_ref: "message.mail.tags.message_ref[0]"
+      message_id: message.mail.messageId
+      event: message.eventType
+      recipient: message.mail.destination[0]
+      bounce_type: "message.eventType == 'Bounce' ? message.bounce.bounceType : null"
+      delivered: "message.eventType == 'Delivery'"
+      bounced: "message.eventType == 'Bounce'"
+      complained: "message.eventType == 'Complaint'"
+      opened: "message.eventType == 'Open'"
