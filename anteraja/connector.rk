@@ -1,0 +1,194 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# AnterAja (Indonesia), direct partner API v2.1.0: service rates, order (creates the airway bill and triggers the pickup),
+# cancel, tracking history and a push webhook for every tracking event.
+# Docs (public page, access gated): https://developer.anteraja.id/ (read 27 Nov 2026).
+# Access: AnterAja gives each partner a base path, an access-key-id and a secret-access-key ("contact Anteraja"); COD needs
+# the Business Integration Team; the booking_id prefix is also assigned by them. All endpoints are POST with JSON bodies and
+# the two key headers. Some failures answer HTTP 200 with a non-200 `status` in the body (for example 208 District not found).
+# Hosts: the base path is per partner, so no host can be written here. The kernel matches the request host exactly against
+# hosts: and drops templated hosts (render.go allowedHosts); like evolution_api this connector declares NO hosts: and keeps
+# the host in the auth field base_host until the kernel accepts an owner-declared host (experimental.hosts_needed, README).
+# Webhook: AnterAja POSTs {waybill, booking_id, message, tracking_code, timestamp} to the partner's URL with headers
+# `User-Agent: Anteraja-Push-Service` and `authorization: <API key>`. verify compares that header with auth.push_authorization,
+# a static shared secret (rule 11 clarification). The doc does not say who issues that key: the owner pastes the value AnterAja
+# sends; a push whose header does not match starts no flow. One URL for every event, so ONE trigger (rule 12).
+# Statuses: the doc has no tracking_code list. Codes read from its sample histories: 100 pickup requested, 150 courier
+# assigned for pickup, 160 pickup task taken, 200 picked up, 210 to hub, 220 at destination hub, 230 at delivery sorting,
+# 240 out for delivery, 250 delivered, 300 processing at hub, 330 heading to staging. No return or failed code is documented,
+# so `failed` is the constant false until AnterAja's full list is confirmed (README open points).
+# Idempotency: booking_id is our reference: AnterAja prefix, a hyphen, then the Rangka reference (<prefix>-<reference>). The doc does not say a repeated booking_id is
+# refused, so create_order carries the kernel-side idempotency on input.reference and does not retry on 5xx.
+name: anteraja
+label: {id: AnterAja}
+summary:
+  id: 'Kirim paket langsung lewat API mitra AnterAja: cek ongkir, buat resi dan jemput, batalkan, lacak, status otomatis.'
+  en: 'Ship with AnterAja through the partner API: rates, create the airway bill and pickup, cancel, tracking, status push.'
+category: operations
+icon: truck-line
+version: 0.1.0
+vendor: AnterAja
+docs: https://developer.anteraja.id/
+experimental:
+  hosts_needed: "the partner's base path host (auth.base_host), https only, in the allowlist for this connector"
+auth:
+  type: token
+  fields:
+    - name: base_host
+      label: {id: Host API AnterAja}
+      required: true
+      help: {id: 'Host dari base path yang diberikan tim AnterAja, tanpa https:// dan tanpa path, misalnya api.contoh.test'}
+    - name: base_path
+      label: {id: Base path API AnterAja}
+      required: true
+      help: {id: 'Path dari base path yang diberikan AnterAja, misalnya mitra/v2, tanpa garis miring di awal'}
+    - name: access_key_id
+      label: {id: Access key ID}
+      required: true
+      help: {id: 'Diberikan AnterAja. Dikirim sebagai header access-key-id'}
+    - name: secret_access_key
+      label: {id: Secret access key}
+      secret: true
+      required: true
+      help: {id: 'Diberikan AnterAja. Dikirim sebagai header secret-access-key'}
+    - name: booking_prefix
+      label: {id: Awalan booking ID}
+      required: true
+      help: {id: 'Awalan booking_id yang diberikan tim AnterAja, misalnya TOKOKU'}
+    - name: push_authorization
+      label: {id: Kunci push webhook}
+      secret: true
+      help: {id: 'Nilai header authorization yang dikirim AnterAja pada push status. Minta tim AnterAja mendaftarkan URL webhook'}
+triggers:
+  # one push for every tracking event of every parcel (docs: Webhook)
+  - name: anteraja_status
+    label: {id: Status pengiriman berubah}
+    via: webhook
+    verify:
+      header: authorization
+      equals: auth.push_authorization
+    emit:
+      event_ref: waybill + ':' + timestamp
+      shipment_ref: booking_id
+      waybill: waybill
+      tracking_code: tracking_code
+      message: message
+      occurred_at: timestamp
+      delivered: tracking_code == 250
+      # no return or failed code is documented: constant false until AnterAja confirms its list
+      failed: "false == true"
+      on_the_way: tracking_code in [200, 210, 220, 230, 240, 300, 330]
+actions:
+  # https://developer.anteraja.id/ section Service Rates: POST {base_path}/serviceRates
+  - name: get_rates
+    label: {id: Cek ongkir}
+    request:
+      method: POST
+      url: https://{auth.base_host}/{auth.base_path}/serviceRates
+      headers: {access-key-id: '{auth.access_key_id}', secret-access-key: '{auth.secret_access_key}'}
+      body:
+        origin: '{input.origin_district}'
+        destination: '{input.destination_district}'
+        weight: '{input.weight}'
+    input:
+      - {name: origin_district, type: data, required: true, help: {id: 'Kode kecamatan AnterAja, misalnya 31.73.06'}}
+      - {name: destination_district, type: data, required: true}
+      - {name: weight, type: int, required: true, help: {id: 'Gram, 1000 sampai 50000'}}
+    # services[]: product_code (SD, ND, REG, ICE, BIG), product_name, etd, rates, is_cod, surcharges
+    output: {services: content.services, status: status, info: info}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.anteraja.id/ section Order: POST {base_path}/order (creates the waybill and requests the pickup)
+  - name: create_order
+    label: {id: Buat resi dan jemput}
+    request:
+      method: POST
+      url: https://{auth.base_host}/{auth.base_path}/order
+      headers: {access-key-id: '{auth.access_key_id}', secret-access-key: '{auth.secret_access_key}'}
+      body:
+        booking_id: '{auth.booking_prefix}-{input.reference}'
+        invoice_no: '{input.invoice_no}'
+        service_code: '{input.service_code}'
+        parcel_total_weight: '{input.total_weight}'
+        shipper:
+          name: '{input.shipper_name}'
+          phone: '{input.shipper_phone}'
+          email: '{input.shipper_email}'
+          district: '{input.shipper_district}'
+          address: '{input.shipper_address}'
+          postcode: '{input.shipper_postcode}'
+        receiver:
+          name: '{input.receiver_name}'
+          phone: '{input.receiver_phone}'
+          email: '{input.receiver_email}'
+          district: '{input.receiver_district}'
+          address: '{input.receiver_address}'
+          postcode: '{input.receiver_postcode}'
+        items: '{input.items}'
+        use_insurance: '{input.use_insurance}'
+        declared_value: '{input.declared_value}'
+        cod:
+          is_cod: '{input.is_cod}'
+          total_cod: '{input.cod_amount}'
+        expect_time: '{input.expect_time}'
+    input:
+      - {name: reference, type: data, required: true, help: {id: 'Nomor surat jalan atau faktur; menjadi booking_id setelah awalan'}}
+      - {name: invoice_no, type: data, help: {id: 'Maksimal 25 karakter'}}
+      - {name: service_code, type: data, required: true, help: {id: 'SD, ND, REG, ICE atau BIG, dari Cek ongkir'}}
+      - {name: total_weight, type: int, help: {id: 'Gram'}}
+      - {name: shipper_name, type: data, required: true}
+      - {name: shipper_phone, type: data, required: true}
+      - {name: shipper_email, type: data}
+      - {name: shipper_district, type: data, required: true}
+      - {name: shipper_address, type: text, required: true}
+      - {name: shipper_postcode, type: data}
+      - {name: receiver_name, type: data, required: true}
+      - {name: receiver_phone, type: data, required: true}
+      - {name: receiver_email, type: data}
+      - {name: receiver_district, type: data, required: true}
+      - {name: receiver_address, type: text, required: true}
+      - {name: receiver_postcode, type: data}
+      - {name: items, type: json, required: true, help: {id: 'Maksimal 30: item_name, item_desc, item_category (daftar asuransi AnterAja), item_quantity, declared_value, weight (gram)'}}
+      - {name: use_insurance, type: bool}
+      - {name: declared_value, type: currency}
+      - {name: is_cod, type: bool}
+      - {name: cod_amount, type: currency, help: {id: 'Wajib kalau COD'}}
+      - {name: expect_time, type: data, help: {id: 'Waktu jemput, YYYY-MM-DD HH:MM:SS'}}
+    output:
+      waybill: content.waybill_no
+      pickup_from: content.expect_start
+      pickup_until: content.expect_finish
+      status: status
+      info: info
+    # no retry: a repeated booking_id may create a second parcel (the doc does not say it is refused)
+    idempotency: input.reference
+  # https://developer.anteraja.id/ section Cancel Order: POST {base_path}/cancelOrder (works 5 minutes after creation, ignored once picked up)
+  - name: cancel_order
+    label: {id: Batalkan pengiriman}
+    request:
+      method: POST
+      url: https://{auth.base_host}/{auth.base_path}/cancelOrder
+      headers: {access-key-id: '{auth.access_key_id}', secret-access-key: '{auth.secret_access_key}'}
+      body: {waybill_no: '{input.waybill}'}
+    input:
+      - {name: waybill, type: data, required: true}
+    output: {status: status, info: info}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: "'cancel:' + input.waybill"
+  # https://developer.anteraja.id/ section Tracking: POST {base_path}/tracking (history is null when the waybill is unknown)
+  - name: get_tracking
+    label: {id: Lacak paket}
+    request:
+      method: POST
+      url: https://{auth.base_host}/{auth.base_path}/tracking
+      headers: {access-key-id: '{auth.access_key_id}', secret-access-key: '{auth.secret_access_key}'}
+      body: {waybill_no: '{input.waybill}'}
+    input:
+      - {name: waybill, type: data, required: true}
+    output:
+      waybill: content.waybill_no
+      history: content.history
+      shipment_ref: content.order.booking_id
+      service_fee: content.order.service_fee
+      status: status
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  note: {id: 'Batal baru berlaku 5 menit setelah order; paket yang sudah dijemput tidak dibatalkan'}

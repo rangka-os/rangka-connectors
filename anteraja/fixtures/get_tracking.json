@@ -1,0 +1,4 @@
+{"status": 200, "info": "OK", "content": {"waybill_no": "10000000000001",
+ "history": [{"hub_name": "Hub Contoh", "message": {"id": "Delivery sukses (contoh)"}, "params": null, "tracking_code": 250, "timestamp": "2026-01-21T13:45:03.949+0000"},
+             {"hub_name": null, "message": {"id": "Pickup sudah di-request (contoh)"}, "params": null, "tracking_code": 100, "timestamp": "2026-01-20T06:20:22.837+0000"}],
+ "order": {"booking_id": "CONTOH-SJ-2026-00001", "waybill": "10000000000001", "service_fee": 20000, "weight": 1000, "service_code": "REG", "invoice": "INV-CONTOH-1"}}}

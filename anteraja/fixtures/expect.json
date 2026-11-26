@@ -1,0 +1,9 @@
+{
+  "anteraja_status.json": {"event_ref": "10000000000001:2026-01-20 15:56:14.716", "shipment_ref": "CONTOH-SJ-2026-00001", "waybill": "10000000000001", "tracking_code": 100, "delivered": false, "failed": false, "on_the_way": false},
+  "anteraja_status_ontheway.json": {"delivered": false, "on_the_way": true},
+  "anteraja_status_delivered.json": {"event_ref": "10000000000001:2026-01-21 13:45:03.949", "delivered": true, "failed": false, "on_the_way": false},
+  "get_rates.json": {"status": 200, "info": "OK"},
+  "create_order.json": {"waybill": "10000000000001", "pickup_from": "2026-01-20 14:00:00", "status": 200},
+  "cancel_order.json": {"status": 200, "info": "OK"},
+  "get_tracking.json": {"waybill": "10000000000001", "shipment_ref": "CONTOH-SJ-2026-00001", "service_fee": 20000, "status": 200}
+}
