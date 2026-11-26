@@ -39,7 +39,7 @@ def resolve(doc, path):
     return cur
 
 
-TOKEN = re.compile(r"\s*(?:(?P<str>'[^']*')|(?P<num>\d+(?:\.\d+)?)|(?P<op>==|!=|>=|<=|\|\||&&|[!?:()\[\],.<>+\-*/%])|(?P<id>[A-Za-z_][A-Za-z0-9_]*))")
+TOKEN = re.compile(r"\s*(?:(?P<str>'[^']*')|(?P<num>\d+(?:\.\d+)?)|(?P<op>==|!=|>=|<=|\|\||&&|[!?:()\[\]{},.<>+\-*/%])|(?P<id>[A-Za-z_][A-Za-z0-9_]*))")
 
 
 def arith(op, l, r):
@@ -142,7 +142,7 @@ def evaluate(expr, doc):
     string(x) as the kernel converts (int('20000.00') is an error, double('20000.00') is 20000.0, string(20000.0) is
     '20000', string(null) is ''), the text methods endsWith, startsWith, contains, matches, replace, split, substring,
     trim, indexOf, lastIndexOf, lowerAscii and upperAscii (rangka-os contract 0087 §1), the list macros filter, exists
-    and all, and the functions sha256 (lower-case hex), now, epoch and timestamp (Unix seconds and RFC 3339 UTC, as
+    and all, list.map(x, expr), map literals {'k': expr}, and the functions sha256 (lower-case hex), now, epoch and timestamp (Unix seconds and RFC 3339 UTC, as
     the kernel's CEL). A quoted text takes CEL's backslash escapes (a backslash before any character keeps that character).
 
     A path that is not in the fixture fails only if it is evaluated, as in CEL."""
@@ -157,7 +157,7 @@ def evaluate(expr, doc):
         toks.append((m.lastgroup, m.group(m.lastgroup)))
     toks.append(("end", ""))
     i = 0
-    scope = []  # macro variables (filter, exists, all), innermost last
+    scope = []  # macro variables (filter, exists, all, map), innermost last
 
     def unquote(v):
         return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), v)
@@ -261,6 +261,16 @@ def evaluate(expr, doc):
                     take()
             take("]")
             node = lambda: [x() for x in items]
+        elif kind == "op" and val == "{":
+            pairs = []
+            while peek() != "}":
+                k = ternary()
+                take(":")
+                pairs.append((k, ternary()))
+                if peek() == ",":
+                    take()
+            take("}")
+            node = lambda: {k(): v() for k, v in pairs}
         elif kind == "id" and val in ("true", "false", "null"):
             node = (lambda v: lambda: v)({"true": True, "false": False, "null": None}[val])
         elif kind == "id" and val == "size" and peek() == "(":
@@ -291,7 +301,7 @@ def evaluate(expr, doc):
             if peek() == ".":
                 take()
                 _, name = take()
-                if peek() == "(" and name in ("filter", "exists", "all"):
+                if peek() == "(" and name in ("filter", "exists", "all", "map"):
                     take("(")
                     _, var = take()
                     take(",")
@@ -325,9 +335,11 @@ def evaluate(expr, doc):
         for x in items:
             scope.append({var: x})
             try:
-                out.append((x, bool(pred())))
+                out.append((x, pred() if name == "map" else bool(pred())))
             finally:
                 scope.pop()
+        if name == "map":
+            return [v for _, v in out]
         if name == "filter":
             return [x for x, ok in out if ok]
         return any(ok for _, ok in out) if name == "exists" else all(ok for _, ok in out)
