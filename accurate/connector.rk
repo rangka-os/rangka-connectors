@@ -1,0 +1,284 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Accurate Online (Indonesia, CPS Software): when the accountant stays in Accurate, Rangka pushes journal vouchers (daily
+# sales summaries, purchases, payroll), customers, vendors and items, and reads the chart of accounts for mapping.
+# Official docs: https://accurate.id/api-integration/ (OAuth: /oauth, walkthrough: /api-example), full OpenAPI 3 spec on
+# SwaggerHub: https://app.swaggerhub.com/apis/cpssoft/accurate-online_public_api (JSON: api.swaggerhub.com/apis/cpssoft/
+# accurate-online_public_api/1.4467.1872). Every path, field and scope below is read from that spec.
+#
+# Two kinds of host: "API Dasar" account.accurate.id (db-list, open-db) and "API Accurate" at the host that open-db returns
+# for the database (https://public.accurate.id in the vendor's example; the spec's default is zeus.accurate.id; a Private
+# Cloud has its own, e.g. <code>.pvt1.accurate.id). Data calls need the header X-Session-ID, the `session` that open-db
+# returns. The owner runs db_list and open_db once (or in the Accurate developer area) and pastes the database's host
+# (without https://) and session into the auth fields. The vendor may move the host: it answers HTTP 308 and the kernel
+# refuses a redirect to another host, so the owner then pastes the new host. A session that stops working is renewed with
+# GET account.accurate.id/api/db-refresh-session.do?id=<db id>&session=<session> (or by open-db again).
+#
+# Auth: OAuth 2.0 (authorization code), https://account.accurate.id/oauth/authorize and /oauth/token. The access token lasts
+# 15 days; the refresh token renews it. The vendor documents the refresh as POST /oauth/token with an
+# Authorization: Basic base64(client_id:client_secret) header and grant_type + refresh_token in the body; the kernel's oauth2
+# refresh sends client_id and client_secret in the form body instead (see experimental.refresh). Until Accurate is confirmed
+# to accept that, the owner may need to paste a fresh access token every 15 days.
+#
+# Request bodies: the OpenAPI spec declares application/json for every save call (the walkthrough page also shows plain
+# parameters), so the bodies below are JSON. Accurate answers {"s": true|false, "d": [...messages...], "r": {...record}}
+# for a save and {"s": true, "d": [...rows], "sp": {page, pageSize, pageCount, rowCount}} for a list. A refused save
+# can come back with s false: Rangka treats a voucher as recorded ONLY when the answer has s true and a record id
+# (output `saved`), and confirms by reading it back with get_journal_voucher (by number).
+# Money: whole rupiah (IDR base currency); a voucher's lines must balance (the sum of DEBIT amounts equals the sum of
+# CREDIT amounts): the flow checks it before calling, the kernel cannot. Dates are dd/MM/yyyy.
+# Idempotency: the voucher `number` is Rangka's reference. The vendor does not document how a repeated number is handled,
+# so a flow reads the voucher by number first (get_journal_voucher) before saving again.
+# Rate limits are not published in the public text.
+name: accurate
+label: {id: Accurate Online}
+summary:
+  id: Kirim jurnal umum, pelanggan, pemasok dan barang ke Accurate Online dan baca daftar akun.
+  en: Push journal vouchers, customers, vendors and items to Accurate Online and read the chart of accounts.
+category: finance
+icon: book-2-line
+version: 0.1.0
+vendor: CPS Software (Accurate Online)
+docs: https://accurate.id/api-integration/
+hosts: [account.accurate.id, zeus.accurate.id, public.accurate.id]
+auth:
+  type: oauth2
+  token_url: https://account.accurate.id/oauth/token
+  fields:
+    - name: client_id
+      label: {id: Client ID aplikasi}
+      help: {id: 'Area Developer Accurate Online (account.accurate.id/developer) > aplikasi > Client ID'}
+    - name: client_secret
+      label: {id: Client secret aplikasi}
+      secret: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Didapat setelah pemilik menyetujui akses (OAuth authorization code). Berlaku 15 hari'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+    - name: host
+      label: {id: Host database}
+      required: true
+      help: {id: 'Dari open-db (kolom host). open-db memberi https://public.accurate.id: isi tanpa https://, yaitu public.accurate.id'}
+    - name: session
+      label: {id: Session database}
+      secret: true
+      required: true
+      help: {id: 'Dari open-db (kolom session) untuk database yang dipakai. Diganti bila kedaluwarsa'}
+triggers: []
+actions:
+  # https://account.accurate.id/api/db-list.do  (API Dasar, no session). Scope: none.
+  - name: db_list
+    label: {id: Daftar database Accurate}
+    request:
+      method: GET
+      url: https://account.accurate.id/api/db-list.do
+    output:
+      ok: s
+      databases: d
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://account.accurate.id/api/open-db.do?id=<db id>  (API Dasar). Answers session and host for the database.
+  - name: open_db
+    label: {id: Buka database dan ambil session}
+    request:
+      method: GET
+      url: https://account.accurate.id/api/open-db.do
+      query:
+        id: '{input.db_id}'
+    input:
+      - {name: db_id, type: int, required: true, help: {id: 'id dari db_list'}}
+    output:
+      ok: s
+      session: "'session' in response ? session : null"
+      host: "'host' in response ? host : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # GET {host}/accurate/api/glaccount/list.do. Scope: glaccount_view.
+  - name: list_accounts
+    label: {id: Daftar akun perkiraan}
+    request:
+      method: GET
+      url: https://{auth.host}/accurate/api/glaccount/list.do
+      headers:
+        X-Session-ID: '{auth.session}'
+      query:
+        keywords: '{input.keywords}'
+        leafOnly: '{input.leaf_only}'
+        fields: '{input.fields}'
+        sp.page: '{input.page}'
+        sp.pageSize: '{input.page_size}'
+    input:
+      - {name: keywords, type: data, help: {id: 'Kata kunci pencarian akun'}}
+      - {name: leaf_only, type: check, help: {id: 'Centang: tanpa akun induk (hanya akun yang bisa dijurnal)'}}
+      - {name: fields, type: data, help: {id: 'Kolom yang diminta, dipisah koma; kosong = bawaan Accurate'}}
+      - {name: page, type: int, default: '1'}
+      - {name: page_size, type: int, default: '100'}
+    output:
+      ok: s
+      accounts: d
+      page: "'sp' in response ? sp.page : null"
+      page_count: "'sp' in response ? sp.pageCount : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # POST {host}/accurate/api/journal-voucher/save.do. Scope: journal_voucher_save. Body: transDate, detailJournalVoucher[]
+  # (accountNo, amount, amountType DEBIT|CREDIT, memo ...), number, description, branchName.
+  - name: save_journal_voucher
+    label: {id: Simpan jurnal umum}
+    request:
+      method: POST
+      url: https://{auth.host}/accurate/api/journal-voucher/save.do
+      headers:
+        X-Session-ID: '{auth.session}'
+      body:
+        number: '{input.number}'
+        transDate: '{input.date}'
+        description: '{input.description}'
+        branchName: '{input.branch_name}'
+        detailJournalVoucher: '{input.lines}'
+    input:
+      - {name: number, type: data, required: true, help: {id: 'Nomor jurnal (referensi Rangka, mis. nomor ringkasan penjualan harian)'}}
+      - {name: date, type: data, required: true, help: {id: 'Tanggal pengakuan, format dd/MM/yyyy'}}
+      - {name: lines, type: json, required: true, help: {id: 'Daftar [{accountNo, amount, amountType: DEBIT atau CREDIT, memo}]. Rupiah utuh; total DEBIT harus sama dengan total CREDIT'}}
+      - {name: description, type: data}
+      - {name: branch_name, type: data}
+    output:
+      ok: s
+      # recorded only when Accurate says s true and returns the record
+      saved: "s == true && 'r' in response"
+      id: "'r' in response ? r.id : null"
+      number: "'r' in response ? r.number : null"
+      messages: d
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.number
+  # GET {host}/accurate/api/journal-voucher/detail.do?number=... (or id). Scope: journal_voucher_view.
+  - name: get_journal_voucher
+    label: {id: Baca jurnal umum}
+    request:
+      method: GET
+      url: https://{auth.host}/accurate/api/journal-voucher/detail.do
+      headers:
+        X-Session-ID: '{auth.session}'
+      query:
+        number: '{input.number}'
+        id: '{input.id}'
+    input:
+      - {name: number, type: data, help: {id: 'Nomor jurnal'}}
+      - {name: id, type: int, help: {id: 'ID internal Accurate (dari save_journal_voucher)'}}
+    output:
+      ok: s
+      found: "s == true"
+      id: "s == true ? d.id : null"
+      number: "s == true ? d.number : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.number
+  # POST {host}/accurate/api/customer/save.do. Scope: customer_save. Required by the spec: name, transDate.
+  - name: save_customer
+    label: {id: Simpan pelanggan}
+    request:
+      method: POST
+      url: https://{auth.host}/accurate/api/customer/save.do
+      headers:
+        X-Session-ID: '{auth.session}'
+      body:
+        name: '{input.name}'
+        transDate: '{input.date}'
+        customerNo: '{input.customer_no}'
+        email: '{input.email}'
+        mobilePhone: '{input.mobile_phone}'
+        npwpNo: '{input.npwp_no}'
+        billStreet: '{input.bill_street}'
+        billCity: '{input.bill_city}'
+        id: '{input.id}'
+    input:
+      - {name: name, type: data, required: true}
+      - {name: date, type: data, required: true, help: {id: 'dd/MM/yyyy (diwajibkan Accurate)'}}
+      - {name: customer_no, type: data, help: {id: 'Kode pelanggan; kosong = penomoran Accurate'}}
+      - {name: email, type: data}
+      - {name: mobile_phone, type: data}
+      - {name: npwp_no, type: data}
+      - {name: bill_street, type: data}
+      - {name: bill_city, type: data}
+      - {name: id, type: int, help: {id: 'Isi untuk mengubah pelanggan yang sudah ada'}}
+    output:
+      ok: s
+      saved: "s == true && 'r' in response"
+      id: "'r' in response ? r.id : null"
+      number: "'r' in response ? r.customerNo : null"
+      messages: d
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.customer_no
+  # POST {host}/accurate/api/vendor/save.do. Scope: vendor_save. Required by the spec: name, transDate.
+  - name: save_vendor
+    label: {id: Simpan pemasok}
+    request:
+      method: POST
+      url: https://{auth.host}/accurate/api/vendor/save.do
+      headers:
+        X-Session-ID: '{auth.session}'
+      body:
+        name: '{input.name}'
+        transDate: '{input.date}'
+        vendorNo: '{input.vendor_no}'
+        email: '{input.email}'
+        mobilePhone: '{input.mobile_phone}'
+        npwpNo: '{input.npwp_no}'
+        id: '{input.id}'
+    input:
+      - {name: name, type: data, required: true}
+      - {name: date, type: data, required: true, help: {id: 'dd/MM/yyyy (diwajibkan Accurate)'}}
+      - {name: vendor_no, type: data, help: {id: 'Kode pemasok; kosong = penomoran Accurate'}}
+      - {name: email, type: data}
+      - {name: mobile_phone, type: data}
+      - {name: npwp_no, type: data}
+      - {name: id, type: int, help: {id: 'Isi untuk mengubah pemasok yang sudah ada'}}
+    output:
+      ok: s
+      saved: "s == true && 'r' in response"
+      id: "'r' in response ? r.id : null"
+      number: "'r' in response ? r.vendorNo : null"
+      messages: d
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.vendor_no
+  # POST {host}/accurate/api/item/save.do. Scope: item_save. Required by the spec: name, itemType.
+  - name: save_item
+    label: {id: Simpan barang atau jasa}
+    request:
+      method: POST
+      url: https://{auth.host}/accurate/api/item/save.do
+      headers:
+        X-Session-ID: '{auth.session}'
+      body:
+        name: '{input.name}'
+        itemType: '{input.item_type}'
+        no: '{input.item_no}'
+        unitPrice: '{input.unit_price}'
+        unit1Name: '{input.unit_name}'
+        itemCategoryName: '{input.category_name}'
+        id: '{input.id}'
+    input:
+      - {name: name, type: data, required: true}
+      - {name: item_type, type: data, required: true, help: {id: 'INVENTORY, NON_INVENTORY, SERVICE, GROUP atau PRODUCTION_COST'}}
+      - {name: item_no, type: data, help: {id: 'Kode barang; kosong = penomoran Accurate'}}
+      - {name: unit_price, type: currency, help: {id: 'Harga jual satuan 1, rupiah utuh'}}
+      - {name: unit_name, type: data, help: {id: 'Nama satuan 1, mis. Pcs'}}
+      - {name: category_name, type: data}
+      - {name: id, type: int, help: {id: 'Isi untuk mengubah barang yang sudah ada'}}
+    output:
+      ok: s
+      saved: "s == true && 'r' in response"
+      id: "'r' in response ? r.id : null"
+      number: "'r' in response ? r.no : null"
+      messages: d
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.item_no
+limits:
+  rate: not published
+  note: {id: 'Access token berlaku 15 hari. Host database bisa berpindah (HTTP 308): isi ulang Host database bila itu terjadi'}
+experimental:
+  hosts_needed: a wildcard (*.accurate.id) or an auth-derived host in hosts:. The kernel matches hosts exactly, so only account, zeus and public.accurate.id work today; a Private Cloud (<code>.pvt1.accurate.id) or another cloud host is refused.
+  refresh:
+    note: 'Accurate documents the refresh as Basic auth (client_id:client_secret) plus form grant_type and refresh_token; oauth.go puts client_id and client_secret in the form body instead'
+    request: {method: POST, url: 'https://account.accurate.id/oauth/token', headers: {Authorization: 'Basic base64(client_id:client_secret)'}, body: 'application/x-www-form-urlencoded: grant_type=refresh_token, refresh_token'}
+    needs: [Basic client authentication on the oauth2 refresh]
+  session:
+    note: 'The database session is not an OAuth token and is not renewed by the kernel; db-refresh-session.do (GET, query id and session) renews it'
+    needs: [a renewable session secret, or a flow step that runs open_db and stores the answer in auth fields]

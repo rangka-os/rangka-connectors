@@ -1,0 +1,12 @@
+{
+  "db_list.json": {"ok": true},
+  "open_db.json": {"ok": true, "session": "sesi-contoh-0001", "host": "https://public.accurate.id"},
+  "list_accounts.json": {"ok": true, "page": 1, "page_count": 1},
+  "save_journal_voucher.json": {"ok": true, "saved": true, "id": 5001, "number": "JV-2026-1127"},
+  "save_journal_voucher_refused.json": {"ok": false, "saved": false, "id": null, "number": null},
+  "get_journal_voucher.json": {"ok": true, "found": true, "id": 5001, "number": "JV-2026-1127"},
+  "get_journal_voucher_missing.json": {"ok": false, "found": false, "id": null, "number": null},
+  "save_customer.json": {"ok": true, "saved": true, "id": 301, "number": "C-0001"},
+  "save_vendor.json": {"ok": true, "saved": true, "id": 401, "number": "V-0001"},
+  "save_item.json": {"ok": true, "saved": true, "id": 1250, "number": "100027"}
+}
