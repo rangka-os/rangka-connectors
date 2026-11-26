@@ -1,0 +1,12 @@
+{
+  "action": "update-salesorder",
+  "salesorder_id": 9001,
+  "salesorder_no": "SO-CONTOH-0001",
+  "source": "Shopee",
+  "store": "Toko Contoh",
+  "status": "PAID",
+  "channel_status": "READY_TO_SHIP",
+  "last_modified": "2026-11-25T03:00:00Z",
+  "is_paid": true,
+  "is_canceled": false
+}

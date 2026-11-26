@@ -1,0 +1,16 @@
+{
+  "data": [
+    {
+      "salesorder_id": 9001,
+      "salesorder_no": "SO-CONTOH-0001",
+      "grand_total": "56000.00",
+      "is_paid": true,
+      "is_canceled": false,
+      "is_cod": false,
+      "channel_status": "READY_TO_SHIP",
+      "last_modified": "2026-11-25T03:00:00Z",
+      "wms_status": "PAID"
+    }
+  ],
+  "totalCount": 1
+}

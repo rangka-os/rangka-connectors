@@ -1,0 +1,153 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Jubelio (Indonesia omnichannel hub with WMS): one connection to the seller's marketplaces linked in Jubelio. For the
+# shared marketplace mapping of this repository (marketplace/README.md). `channel` is `jubelio`; `storefront` is the
+# channel name Jubelio reports for the order (source_name: Shopee, Tokopedia, Lazada ...).
+# Status: spec, no account used. Paths and fields follow the public "Jubelio API Reference" (docs.jubelio.com redirects
+# to docs-wms.jubelio.com, a Redoc page built from https://docs-wms.jubelio.com/dist.yaml, read on 27 Nov 2026):
+# POST /login, GET /sales/v2/orders/, GET /sales/orders/{id}, the Webhooks section. Fixtures are synthetic.
+# The separate "Jubelio Open API" of the App Platform (OAuth app, github.com/rosyidi-jubelio/poc-web-developer_docs,
+# openapi/openapi.yaml 0.2.0-draft) is not used: staging-only, draft, and its Orders module is unpublished.
+#
+# Do NOT connect the same marketplace shop both directly (shopee/, tiktok_shop/ ...) and through Jubelio: orders would be
+# staged twice and stock pushed from two places.
+#
+# Auth: POST /login {email, password} returns a `token`, sent on every call in the `authorization` header (no Bearer).
+# The docs give no lifetime ("Expired token" 401 exists). The kernel does not run a login call, so the owner pastes a
+# token and it will expire: experimental.login says what the kernel must do (call /login with the stored email and
+# password when the token is missing or answers 401). Use a dedicated Jubelio user (login is limited to 60 per minute).
+# Rate limit: 600 requests per minute per company.
+#
+# Orders: GET /sales/v2/orders/ lists orders without lines (header, channel_status, wms_status in the detail, is_paid,
+# is_canceled, last_modified); GET /sales/orders/{id} returns lines (items[]) and status. order_changed lists orders
+# modified since two days back (last_modified_since) and reads the detail of each. The kernel reads the first page only
+# (page_size 100). get_order has no output: and the poll no for_each, so the item is the whole answer. Detail answers hold buyer data (customer_*, shipping_*): none is emitted.
+# Flags: wms_status values (PENDING, PAID, READY_TO_PROCESS, PROCESS, PICK, FINISH_PICK, CANCEL_PICK, PACK, FINISH_PACK,
+# CANCEL_PACK, READY_TO_SHIP, SHIPPED, CANCEL_SHIP, EMPTY_STOCK, COMPLETED, CANCELED, REQUEST_CANCEL) are from the
+# list filter's enum; the detail's own value list is not documented: to confirm on an account.
+# Settlement: not built. Escrow data per order (escrow_amount, escrow_list) is the marketplace's own shape and
+# is_escrow_updated is not a release event; GET /sales/settlements/ lists cash-bank settlement documents. To decide.
+# Stock push: not built. The documented stock write is POST /inventory/adjustments/, a delta with cost and account that
+# books a real stock adjustment in Jubelio; there is no documented absolute-quantity or marketplace stock call
+# (/marketplace/update-stock is named only in the rate limits).
+# Webhook: Jubelio signs each push with sha256(stringified body + webhook secret) (the header name is only in an image
+# of the docs); the kernel cannot check a keyed concatenation, so the push is a hint only (rule 11).
+name: jubelio
+label: {id: Jubelio}
+summary:
+  id: Ambil pesanan dari semua marketplace lewat Jubelio.
+  en: Pull orders from every marketplace linked in Jubelio.
+category: sales
+icon: shopping-cart-2-line
+version: 0.1.0
+vendor: Jubelio
+docs: https://docs-wms.jubelio.com/
+hosts: [api2.jubelio.com]
+auth:
+  type: token
+  fields:
+    - name: token
+      label: {id: Token Jubelio}
+      secret: true
+      required: true
+      help: {id: 'Token dari POST /login (email dan password pengguna Jubelio). Masa berlaku tidak dijelaskan; ganti kalau 401'}
+experimental:
+  # Not read by the kernel: log in with the stored credentials, keep the token, log in again on 401.
+  login:
+    request:
+      method: POST
+      url: https://api2.jubelio.com/login
+      body: {email: '{auth.email}', password: '{auth.password}'}
+    output: {token: token}
+    on_error: [401]
+    needs: 'auth fields email and password; a token lifetime is not documented'
+  # Verify once the kernel can hash body + secret: sha256(body + secret_key), compared with the signature header.
+  webhook_verify: 'sha256(stringified body + webhook secret); header name to confirm'
+triggers:
+  # Webhook "Update Sales Order" (action update-salesorder, set in Jubelio under Pengaturan > Developer > Webhook; the
+  # owner may restrict action_status). Hint only, no flow books from it: the payload also carries buyer data, which is
+  # never emitted. Jubelio retries up to 3 times unless it gets HTTP 200.
+  - name: salesorder_pushed
+    label: {id: Kabar pesanan dari Jubelio}
+    via: webhook
+    emit:
+      event_ref: salesorder_no
+      action: action
+      order_id: salesorder_id
+      order_no: salesorder_no
+      status: status
+      channel_status: channel_status
+      source: source
+      updated_at: last_modified
+  # Every 10 minutes: list_orders runs first, then get_order once per order.
+  # sold: not cancelled, not in cancellation (REQUEST_CANCEL) and either paid or COD; shipped: wms_status SHIPPED or
+  # COMPLETED; completed: COMPLETED; cancelled: is_canceled or CANCELED. Without a WMS status (nullable) shipped and
+  # completed stay false. Times are Unix seconds (epoch()). buyer_total is grand_total. lines is items[] unchanged:
+  # SKU `item_code`, name `item_name`, quantity `qty_in_base` (`qty` is the document's quantity in its unit), list
+  # price `original_price`, price after discount `sell_price`, vendor id `item_id`.
+  - name: order_changed
+    label: {id: Pesanan Jubelio baru atau berubah}
+    via: poll
+    every: 10m
+    action: get_order
+    each: {action: list_orders, items: orders, as: row, key: row.salesorder_id}
+    input:
+      order_id: row.salesorder_id
+    emit:
+      channel: "'jubelio'"
+      storefront: item.source_name
+      order_id: item.salesorder_no
+      status: item.wms_status
+      sold: "item.is_canceled != true && item.wms_status != 'CANCELED' && item.wms_status != 'REQUEST_CANCEL' && (item.is_paid == true || item.is_cod == true)"
+      shipped: "item.wms_status == 'SHIPPED' || item.wms_status == 'COMPLETED'"
+      completed: "item.wms_status == 'COMPLETED'"
+      cancelled: "item.is_canceled == true || item.wms_status == 'CANCELED'"
+      created_at: epoch(item.created_date)
+      paid_at: epoch(item.payment_date)
+      updated_at: epoch(item.last_modified)
+      currency: "'IDR'"
+      buyer_total: item.grand_total
+      lines: item.items
+actions:
+  # GET /sales/v2/orders/ (docs-wms.jubelio.com, getSalesV2Orders): page and page_size required, last_modified_since
+  # an ISO date-time. The default covers two days back (UTC days).
+  - name: list_orders
+    label: {id: Daftar pesanan berubah}
+    request:
+      method: GET
+      url: https://api2.jubelio.com/sales/v2/orders/
+      headers: {authorization: '{auth.token}'}
+      query:
+        page: '{input.page}'
+        page_size: '100'
+        sort_by: last_modified
+        sort_direction: DESC
+        last_modified_since: '{input.since}'
+    input:
+      - {name: page, type: int, default: '1'}
+      - {name: since, type: data, default: "timestamp((days_between('1970-01-01', today()) - 2) * 86400)", help: {id: 'Waktu UTC, misalnya 2026-11-25T00:00:00Z'}}
+    output: {orders: data, total: totalCount}
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+  # GET /sales/orders/{id} (getSalesOrder): the order with items[] and status. Holds buyer data; never emitted.
+  - name: get_order
+    label: {id: Rincian pesanan}
+    request:
+      method: GET
+      url: https://api2.jubelio.com/sales/orders/{input.order_id}
+      headers: {authorization: '{auth.token}'}
+    input:
+      - {name: order_id, type: int, required: true, help: {id: 'salesorder_id Jubelio'}}
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+  # Same call: the tracking number of a shipped order.
+  - name: get_tracking
+    label: {id: Nomor resi}
+    request:
+      method: GET
+      url: https://api2.jubelio.com/sales/orders/{input.order_id}
+      headers: {authorization: '{auth.token}'}
+    input:
+      - {name: order_id, type: int, required: true, help: {id: 'salesorder_id Jubelio'}}
+    output: {tracking_number: tracking_no, courier: shipper}
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  rate: '600 requests per minute per company (429); /login 60 per minute per IP and per email'
+  note: {id: 'Jangan hubungkan marketplace yang sama langsung (shopee/) dan lewat Jubelio sekaligus'}

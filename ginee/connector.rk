@@ -1,0 +1,202 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Ginee (Indonesia omnichannel hub, Advance Intelligence Group): one connection to the seller's marketplaces that are
+# linked in Ginee (Shopee, Lazada, Tokopedia, TikTok, Blibli, Bukalapak, Zalora ...). For the shared marketplace
+# mapping of this repository (marketplace/README.md: events, flags, lines, rules). `channel` is `ginee`; `storefront`
+# is Ginee's own channel code (SHOPEE_ID, LAZADA_ID, TOKOPEDIA_ID, TIKTOK_ID ...), so the marketplace behind an order is known.
+# Status: spec, no account used. Paths and fields follow Ginee Open API as read on 27 Nov 2026 (doc.ginee.com:
+# _get_started, _dictionary, _web_hooks, api/order/_list_order_v2, api/order/_get_order_details,
+# api/warehouseInventory/_spare_stock_update). Access Key and Secret Key must be applied for from Ginee; to confirm
+# against the sandbox once keys exist. Fixtures are synthetic.
+#
+# Do NOT connect the same marketplace shop both directly (shopee/, tiktok_shop/ ...) and through Ginee: orders would be
+# staged twice and stock pushed from two places.
+#
+# Signing: every call carries `Authorization: <access key>:<signature>` and X-Advai-Country (ID). The signature is
+# base64(HMAC-SHA256(secret key, "<METHOD>$<path>$")), e.g. "POST$/openapi/order/v2/list-order$": no body, no timestamp
+# (doc.ginee.com/_get_started). The kernel's auth.sign can sign that line, but its `prefix` is literal text and cannot
+# carry the owner's access key, so the header cannot be built yet: experimental.sign says what the kernel must do.
+#
+# Orders: list-order returns headers of orders changed in a window (<= 15 days, <= 100 per page, cursor paging) and no
+# lines; order_changed therefore lists first and reads batch-get (<= 100 ids, with items and amounts) per order. The
+# detail answer holds buyer data (customerInfo, addresses): none of it is emitted.
+# Settlement: Ginee's Open API has no settlement or payout endpoint, so there is no order_settled trigger; the order's
+# paymentInfo fees are the marketplace's own estimates, not a payout. Payouts are reconciled outside this connector.
+# Webhook: Ginee posts {id, entity, action, payload} per module to one endpoint registered with Ginee staff. No
+# signature or token is documented, so the push is a hint only (rule 11): flags come only from the polled order.
+name: ginee
+label: {id: Ginee}
+summary:
+  id: Ambil pesanan dari semua marketplace lewat Ginee dan kirim stok ke Ginee.
+  en: Pull orders from every marketplace linked in Ginee and push stock to Ginee.
+category: sales
+icon: shopping-cart-2-line
+version: 0.1.0
+vendor: Ginee
+docs: https://doc.ginee.com/
+hosts: [api.ginee.com, genie-sandbox.advai.net]
+auth:
+  type: hmac
+  fields:
+    - name: access_key
+      label: {id: Access Key}
+      required: true
+      help: {id: 'Diajukan ke Ginee (Open API). Pasangan dari Secret Key'}
+    - name: secret_key
+      label: {id: Secret Key}
+      secret: true
+      required: true
+      help: {id: 'Diberikan Ginee bersama Access Key; dipakai untuk menandatangani setiap permintaan'}
+    - name: api_host
+      label: {id: Server Ginee}
+      required: true
+      help: {id: 'api.ginee.com untuk produksi. genie-sandbox.advai.net muncul di contoh cURL Ginee untuk uji'}
+    - name: country
+      label: {id: Kode negara}
+      required: true
+      help: {id: 'Header X-Advai-Country: ID, CN, PH, VN, TH atau MY. Indonesia: ID'}
+    - name: warehouse_id
+      label: {id: ID gudang Ginee}
+      required: true
+      help: {id: 'ID gudang Ginee (WW...) yang stok tersedianya dikirim dari Rangka'}
+experimental:
+  # Not read by the kernel. Needs: auth.sign `prefix` (or a new `format`) that accepts placeholders, so the header can
+  # be `{auth.access_key}:` + signature.
+  sign:
+    header: Authorization
+    alg: hmac-sha256
+    key: secret_key
+    encoding: base64
+    prefix: '{auth.access_key}:'
+    lines: ['{request.method}${request.target}$']
+    headers: {X-Advai-Country: '{auth.country}'}
+  # Real push authenticity, once Ginee documents a signature for its notifications. Nothing to verify today.
+  webhook_verify: 'none documented by Ginee'
+triggers:
+  # Ginee notification: POST {id, entity, action: CREATE|UPDATE|DELETE, createAt, payload}. The order module sends
+  # payload {orderId, channel, shopId, externalShopId, orderStatus, createAt, payAt, lastUpdateAt}; other modules send
+  # other payloads (master product: masterProductId; inbound/outbound: id), so those fields are null. Register the URL
+  # with Ginee staff (doc.ginee.com/_web_hooks, one endpoint per module). Hint only: no flow books from it.
+  - name: ginee_pushed
+    label: {id: Kabar dari Ginee}
+    via: webhook
+    emit:
+      event_ref: id
+      entity: entity
+      action: action
+      order_id: payload.orderId
+      status: payload.orderStatus
+      channel_code: payload.channel
+      shop_id: payload.shopId
+      updated_at: payload.lastUpdateAt
+  # Every 10 minutes: list_orders (orders updated since two days back; the kernel reads the first page of 100; that a relay
+  # follows nextCursor is NOT verified: no relay for Ginee exists) runs first, then get_orders once per order.
+  # Flags from orderStatus (doc.ginee.com/_dictionary): PENDING_PAYMENT, PARTIALLY_PAID, PAID, READY_TO_SHIP, SHIPPING,
+  # DELIVERED, CANCELLED, RETURNED. sold: PAID, READY_TO_SHIP, SHIPPING, DELIVERED, or a COD order (isCod) still in
+  # PENDING_PAYMENT; shipped: SHIPPING, DELIVERED; completed: DELIVERED (Ginee has no closed status after delivered;
+  # closeAt is also set when the order is closed); cancelled: CANCELLED. PARTIALLY_PAID and RETURNED set no flag
+  # (returns are not read in v0.1). Times are Unix seconds (epoch() of Ginee's UTC timestamps). buyer_total is
+  # totalAmount (whole rupiah). lines is Ginee's items[] unchanged: SKU is `masterSku` (Ginee's master SKU, which the
+  # seller keeps equal to the Rangka item sku), else `sku`; quantity `quantity`; list price `originalPrice`; price after
+  # discount `actualPrice`; ids for a stock push: `masterSku`. Bundles carry bundleSkus[].
+  - name: order_changed
+    label: {id: Pesanan Ginee baru atau berubah}
+    via: poll
+    every: 10m
+    action: get_orders
+    each: {action: list_orders, items: orders, as: order, key: order.orderId}
+    input:
+      order_ids: '[order.orderId]'
+    for_each: orders[]
+    emit:
+      channel: "'ginee'"
+      storefront: item.channel
+      order_id: item.orderId
+      status: item.orderStatus
+      sold: "item.orderStatus == 'PAID' || item.orderStatus == 'READY_TO_SHIP' || item.orderStatus == 'SHIPPING' || item.orderStatus == 'DELIVERED' || (item.isCod == true && item.orderStatus == 'PENDING_PAYMENT')"
+      shipped: "item.orderStatus == 'SHIPPING' || item.orderStatus == 'DELIVERED'"
+      completed: "item.orderStatus == 'DELIVERED'"
+      cancelled: "item.orderStatus == 'CANCELLED'"
+      created_at: epoch(item.createAt)
+      paid_at: epoch(item.payAt)
+      updated_at: epoch(item.lastUpdateAt)
+      currency: item.currency
+      buyer_total: item.totalAmount
+      lines: item.items
+actions:
+  # POST /openapi/order/v2/list-order (doc.ginee.com/api/order/_list_order_v2.html): orders updated in a window of at
+  # most 15 days, only the last 3 months exist, size up to 100, next page by nextCursor (data.more says whether there is
+  # one; documented only in the example). The defaults cover two days back to tomorrow (UTC days), so the kernel can call
+  # it without input (each:).
+  - name: list_orders
+    label: {id: Daftar pesanan berubah}
+    request:
+      method: POST
+      url: https://{auth.api_host}/openapi/order/v2/list-order
+      headers: {X-Advai-Country: '{auth.country}'}
+      body:
+        size: 100
+        lastUpdateSince: '{input.since}'
+        lastUpdateTo: '{input.until}'
+        nextCursor: '{input.cursor}'
+    input:
+      - {name: since, type: data, default: "timestamp((days_between('1970-01-01', today()) - 2) * 86400)", help: {id: 'Waktu UTC, misalnya 2026-11-25T00:00:00Z'}}
+      - {name: until, type: data, default: "timestamp((days_between('1970-01-01', today()) + 1) * 86400)", help: {id: 'Waktu UTC, paling jauh 15 hari dari since'}}
+      - {name: cursor, type: json, help: {id: 'data.nextCursor dari halaman sebelumnya'}}
+    output: {orders: data.content, more: data.more, next: data.nextCursor}
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+  # POST /openapi/order/v1/batch-get (doc.ginee.com/api/order/_get_order_details.html): up to 100 Ginee order ids.
+  # The answer holds customerInfo and addresses; the poll never emits them.
+  - name: get_orders
+    label: {id: Rincian pesanan}
+    request:
+      method: POST
+      url: https://{auth.api_host}/openapi/order/v1/batch-get
+      headers: {X-Advai-Country: '{auth.country}'}
+      body:
+        orderIds: '{input.order_ids}'
+    input:
+      - {name: order_ids, type: json, required: true, help: {id: 'Daftar ID pesanan Ginee (SO...), maksimal 100'}}
+    output: {orders: data}
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+  # POST /openapi/v1/oms/stock/spare-stock/update (doc.ginee.com/api/warehouseInventory/_spare_stock_update.html): sets
+  # the spare stock of a master SKU in the owner's warehouse with action OVER_WRITE (absolute, never a delta; Rangka is
+  # the master of stock). Ginee then spreads the stock to the linked marketplaces by its own rules. Another Ginee page
+  # (_update_spare_stock) names POST /openapi/warehouse-inventory/v1/update-spare-stock by shelf inventory id: to
+  # confirm which one the account takes. revision is in the idempotency key (marketplace/README.md). Ginee answers a
+  # partial failure with code SUCCESS and data.failedList: a flow treats a non-empty failures as a failed push.
+  - name: update_stock
+    label: {id: Kirim stok ke Ginee}
+    request:
+      method: POST
+      url: https://{auth.api_host}/openapi/v1/oms/stock/spare-stock/update
+      headers: {X-Advai-Country: '{auth.country}'}
+      body:
+        stockList:
+          - masterSku: '{input.master_sku}'
+            action: OVER_WRITE
+            quantity: '{input.stock}'
+            warehouseId: '{auth.warehouse_id}'
+            remark: '{input.revision}'
+    input:
+      - {name: master_sku, type: data, required: true, help: {id: 'Master SKU Ginee, sama dengan SKU barang di Rangka'}}
+      - {name: stock, type: int, required: true, help: {id: 'Stok tersedia, angka mutlak'}}
+      - {name: revision, type: data, required: true, help: {id: 'Unik untuk setiap kiriman dan terus naik, misalnya waktu kirim dalam milidetik'}}
+    output: {success: data.successList, failures: data.failedList}
+    retry: {max: 2, backoff: fixed, on: [429, 500, 502, 503]}
+    idempotency: input.master_sku + ':' + string(input.stock) + ':' + string(input.revision)
+  # batch-get again: the tracking number of a shipped order is logisticsInfos[].logisticsTrackingNumber.
+  - name: get_tracking
+    label: {id: Nomor resi}
+    request:
+      method: POST
+      url: https://{auth.api_host}/openapi/order/v1/batch-get
+      headers: {X-Advai-Country: '{auth.country}'}
+      body:
+        orderIds: ['{input.order_id}']
+    input:
+      - {name: order_id, type: data, required: true, help: {id: 'ID pesanan Ginee (SO...)'}}
+    output: {logistics: 'size(data) > 0 ? data[0].logisticsInfos : null'}
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  rate: 'not published by Ginee: SERVICE_BUSY means the QPS limit was exceeded; retry later'
+  note: {id: 'Access Key dan Secret Key harus diajukan ke Ginee. Jangan hubungkan marketplace yang sama langsung (shopee/) dan lewat Ginee sekaligus'}

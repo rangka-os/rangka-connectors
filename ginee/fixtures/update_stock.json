@@ -1,0 +1,24 @@
+{
+  "code": "SUCCESS",
+  "message": "OK",
+  "data": {
+    "failedList": [
+      {
+        "masterSku": "TH-XXX",
+        "errorMessage": "masterSku is invalid, please check."
+      }
+    ],
+    "successList": [
+      {
+        "warehouseId": "WW0000CONTOH",
+        "masterSku": "TH-ORI",
+        "spareStock": 12,
+        "availableStock": 12,
+        "updateDatetime": "2026-11-25T03:00:00Z"
+      }
+    ]
+  },
+  "extra": null,
+  "transactionId": "contoh0001",
+  "pricingStrategy": "PAY"
+}

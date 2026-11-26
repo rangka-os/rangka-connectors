@@ -1,0 +1,52 @@
+{
+  "order": {
+    "orderId": "SO0003CONTOH",
+    "orderStatus": "PENDING_PAYMENT"
+  },
+  "item": {
+    "orderId": "SO0003CONTOH",
+    "channel": "SHOPEE_ID",
+    "shopId": "SH0000CONTOH",
+    "orderType": "NORMAL",
+    "orderStatus": "PENDING_PAYMENT",
+    "country": "ID",
+    "currency": "IDR",
+    "isCod": false,
+    "totalAmount": 56000.0,
+    "paymentMethod": "Prepaid",
+    "problemOrderTypes": [],
+    "payAt": null,
+    "createAt": "2026-11-25T01:55:00Z",
+    "lastUpdateAt": "2026-11-25T03:00:00Z",
+    "closeAt": null,
+    "externalOrderId": "261125CONTOH1",
+    "externalOrderSn": "261125CONTOH1",
+    "externalOrderStatus": "READY_TO_SHIP",
+    "items": [
+      {
+        "itemId": "OI0001CONTOH",
+        "productName": "Teh Original",
+        "variationName": "250 g",
+        "sku": "TH-ORI",
+        "masterSku": "TH-ORI",
+        "masterSkuType": "NORMAL",
+        "quantity": 2,
+        "actualPrice": 25000.0,
+        "actualTotalPrice": 50000.0,
+        "originalPrice": 28000.0,
+        "originalTotalPrice": 56000.0,
+        "discountedPrice": 3000.0,
+        "externalItemId": "1001",
+        "externalVariationId": "2001",
+        "isGift": false
+      }
+    ],
+    "logisticsInfos": [
+      {
+        "logisticsProviderName": "JNE",
+        "logisticsTrackingNumber": "RESICONTOH0001",
+        "packageId": "PKG0001"
+      }
+    ]
+  }
+}
