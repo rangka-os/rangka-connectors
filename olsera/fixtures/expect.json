@@ -1,0 +1,6 @@
+{
+  "status_changed.json": {"kind": "openOrderUpdateStatus", "order_id": 1189947414, "order_no": "OL22092200000002", "return_id": null, "store_id": 95325, "status": "Z", "order_done": true, "order_cancelled": false},
+  "status_changed_cancel.json": {"order_id": 1189947415, "order_done": false, "order_cancelled": true},
+  "status_changed_return.json": {"kind": "returnOrderUpdateStatus", "return_id": 203220, "return_no": "SR22111800000001", "order_id": null, "order_done": false, "order_cancelled": false},
+  "status_changed_purchase.json": {"purchase_id": 698714, "purchase_no": "PO22111700000010", "order_done": false}
+}

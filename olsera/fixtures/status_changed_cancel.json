@@ -1,0 +1,9 @@
+{
+    "flag_webhook": "openOrderUpdateStatus",
+    "openorder_id": 1189947415,
+    "order_no": "OL22092200000003",
+    "store_id": 95325,
+    "status": "X",
+    "modified_time": "2022-09-28 15:02:41",
+    "modified_by": "kasir@contoh.test"
+}

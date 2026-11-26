@@ -1,0 +1,33 @@
+{
+  "outlets": [
+    {
+      "id": "e1e39601-01b4-4005-b44f-ca068d3d4807",
+      "outlet_code": "DAGO",
+      "name": "Tahu Contoh - Dago",
+      "phone": "0220000001",
+      "address": "Jl. Contoh Dago No. 1, Bandung",
+      "contact_name": "Contoh Dago",
+      "email": "dago@contoh.test",
+      "modified_date": "2026-11-04T17:08:59",
+      "created_date": "2025-10-10T17:51:17",
+      "is_active": true
+    },
+    {
+      "id": "bf005c14-1032-3275-fc77-b348c7ae23ff",
+      "outlet_code": "BRAGA",
+      "name": "Tahu Contoh - Braga",
+      "phone": "0220000002",
+      "address": "Jl. Contoh Braga No. 2, Bandung",
+      "contact_name": "Contoh Braga",
+      "email": "braga@contoh.test",
+      "modified_date": "2026-11-12T08:53:37",
+      "created_date": "2025-12-13T13:30:03",
+      "is_active": false
+    }
+  ],
+  "has_next_item": true,
+  "error_message": null,
+  "status": true,
+  "time": "00:00:00.0156244",
+  "error_detail": null
+}

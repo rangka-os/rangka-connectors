@@ -1,0 +1,185 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-ACCOUNT HOST: every store has its own host, <store>.isellershop.com. The kernel drops a
+# templated host from the allowed hosts (render.go allowedHosts) and refuses to send a secret or token to a host it cannot match, so
+# NO action below runs today (same gap as azure_blob and anteraja; experimental.hosts_needed). The actions are the spec for when it does.
+# iSeller POS (Indonesia): outlets, one product and outlet stock through iSeller's Open API, for migration and for running
+# beside the old POS while a business switches. The transactions themselves (orders, refunds) are NOT in `triggers:` yet:
+# see "Blocked by the kernel" below; the calls are written out under `experimental:`.
+# Docs: iSeller publishes its API as PDFs in a public Drive folder linked from its Open API page
+# (read 27 Nov 2026), no developer portal or swagger:
+#   page    https://www.isellercommerce.com/id/open-api  ("Lihat Dokumentasi API")
+#   folder  https://drive.google.com/drive/folders/1xqpcwZys8pDx9BElfO9FibsGPyq0VWXg
+#   [P] "iSeller - Public API v2 (new).pdf"  (GetOrders, GetOrderSummary, GetTransactions, GetProducts, GetStoreInfo, GetRegisterShifts)
+#   [E] "iSeller - ERP API v3 v4 (new).pdf"  (GetOutlets, GetProduct, GetOutletInventories, CreateOrder, RefundOrder, ... JSON)
+#   [W] "iSeller Webhook Notification.pdf"   (order, refund, payout, fulfillment, member webhooks)
+# Auth (both PDFs, same text): OAuth 2.0. The owner registers an app with iSeller (client_id, client_secret), the store owner
+# grants access (https://isellershop.com/oauth/authorize, authorization code) and the token answer carries access_token,
+# refresh_token (grant_type=refresh_token at https://isellershop.com/oauth/token) and resource_url
+# https://<store>.isellershop.com. A client-credentials grant exists too. The kernel refreshes a pasted token, it does not run
+# the consent flow (README). The Postman page of the PDFs names https://api.isellershop.com/oauth/token as the token URL, the
+# prose names https://isellershop.com/oauth/token: this spec follows the prose (to confirm with the first token).
+# Host: every store has its own, <store>.isellershop.com (production) or <store>.iseller.io (development), so the owner enters
+# `store` and this connector declares NO hosts: (same gap as azure_blob and anteraja; experimental.hosts_needed).
+# The ERP API v3 calls take a JSON body (Postman screenshots show POST + raw JSON for GetProduct; GetOutlets and
+# GetOutletInventories show a JSON sample and no method: assumed POST like the rest of v3, UNCONFIRMED). Dates in v3 are
+# yyyy-MM-ddTHH:mm:ss without a zone. iSeller stores UTC and the Public API takes a time_zone offset in hours.
+# Money: Decimal in whole rupiah (the docs' samples are 30000, 33000, tax 3000), currency IDR.
+name: iseller
+label: {id: iSeller POS}
+summary:
+  id: 'DIBLOKIR sampai kernel mendukung host per toko: outlet, barang dan stok kasir iSeller.'
+  en: 'BLOCKED until the kernel supports a per-store host: iSeller POS outlets, products, stock.'
+category: sales
+icon: store-2-line
+version: 0.1.0
+vendor: iSeller
+docs: https://www.isellercommerce.com/id/open-api
+auth:
+  type: oauth2
+  token_url: https://isellershop.com/oauth/token
+  fields:
+    - name: store
+      label: {id: Nama toko iSeller}
+      required: true
+      help: {id: 'Bagian depan alamat toko, misalnya contoh untuk contoh.isellershop.com (toko produksi)'}
+    - name: client_id
+      label: {id: Client ID}
+      required: true
+      help: {id: Diberikan iSeller saat aplikasi didaftarkan}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Diisi setelah pemilik toko memberi izin (authorization code), lalu diperbarui kernel'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+actions:
+  # [E] GetOutlets https://<store>.isellershop.com/api/v3/GetOutlets, page max 200, answer outlets + has_next_item.
+  - name: list_outlets
+    label: {id: Daftar outlet}
+    request:
+      method: POST
+      url: https://{auth.store}.isellershop.com/api/v3/GetOutlets
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        page_size: '{input.page_size}'
+        page: '{input.page}'
+        modified_after: '{input.modified_after}'
+        includes: '{input.includes}'
+    input:
+      - {name: page, type: int, default: "1", help: {id: 'Halaman, mulai dari 1 (maksimal 200)'}}
+      - {name: page_size, type: int, default: "100"}
+      - {name: modified_after, type: data, help: {id: 'Hanya outlet yang berubah sejak waktu ini, yyyy-MM-ddTHH:mm:ss'}}
+      - {name: includes, type: data, help: {id: 'OutletGroups untuk ikut membawa grup outlet'}}
+    output: {outlets: outlets, has_next: has_next_item, status: status, error_message: error_message}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # [E] GetProduct https://<store>.isellershop.com/api/v3/GetProduct: ONE product by sku or product_id (no list in v3; the
+  # list GetProducts is Public API v2, a form body, see experimental). includes: Tags,OutletPrices,ModifierGroups,Modifiers.
+  - name: get_product
+    label: {id: Ambil satu barang}
+    request:
+      method: POST
+      url: https://{auth.store}.isellershop.com/api/v3/GetProduct
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        sku: '{input.sku}'
+        product_id: '{input.product_id}'
+        includes: '{input.includes}'
+    input:
+      - {name: sku, type: data, help: {id: 'SKU barang. Wajib kalau product_id kosong'}}
+      - {name: product_id, type: data, help: {id: 'ID barang (GUID). Wajib kalau sku kosong'}}
+      - {name: includes, type: data, help: {id: 'Tags,OutletPrices,ModifierGroups,Modifiers'}}
+    output: {product: product, status: status, error_message: error_message}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # [E] GetOutletInventories https://<store>.isellershop.com/api/v3/GetOutletInventories: stock per product of ONE outlet
+  # (outlet_code, not the outlet GUID), page_size and page required. The only v3 way to list every product of an outlet.
+  - name: list_outlet_stock
+    label: {id: Stok barang di satu outlet}
+    request:
+      method: POST
+      url: https://{auth.store}.isellershop.com/api/v3/GetOutletInventories
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        outlet_code: '{input.outlet_code}'
+        page_size: '{input.page_size}'
+        page: '{input.page}'
+    input:
+      - {name: outlet_code, type: data, required: true, help: {id: 'Kode outlet di dashboard iSeller (outlet_code dari daftar outlet)'}}
+      - {name: page, type: int, default: "1"}
+      - {name: page_size, type: int, default: "500"}
+    output: {stock: inventory_list, status: status, error_message: error_message}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  note: {id: 'DIBLOKIR: kernel belum menerima host per toko (<toko>.isellershop.com). Akses API lewat aplikasi terdaftar di iSeller.'}
+experimental:
+  # Not read by the kernel. Each entry says what it needs first.
+  hosts_needed: "an auth-derived host (https://<auth.store>.isellershop.com) or a wildcard (*.isellershop.com) in hosts:, because every store has its own host"
+  oauth:
+    authorization_code: 'consent at https://isellershop.com/oauth/authorize?response_type=code&client_id=..&redirect_uri=..&state=.. then POST /oauth/token grant_type=authorization_code; the kernel only refreshes a pasted token'
+    client_credentials: 'POST https://api.isellershop.com/oauth/token grant_type=client_credentials (app-only token); the kernel does not request one'
+  # Blocked by the kernel: GetOrders and GetProducts of the Public API v2 are POST with x-www-form-urlencoded bodies (the
+  # Postman screenshots of the PDF), and the kernel marshals every body as JSON (rule 14). The PDF documents no JSON form.
+  actions:
+    - name: get_orders
+      docs: "[P] https://<store>.isellershop.com/api/v2/GetOrders (iSeller - Public API v2 (new).pdf, GetOrders)"
+      request: 'POST form: time_zone=7 (required), created_after=<yyyy-MM-ddTHH:mm:ss> (required), modified_after=.. (optional), sort=ModifiedDate, sort_direction=ASC, page (max 100), page_size, includes=OrderDetails,Transactions,TrackInventory[,DiscountDetails,PromotionDetails], outlet_id, payment_status, order_id'
+      answer: 'count, orders[], refunded_orders[] and fulfillments[] (only with includes TrackInventory), has_next_item, status, erroe_message (sic)'
+      needs: 'form-urlencoded request bodies'
+    - name: get_products
+      docs: "[P] https://<store>.isellershop.com/api/v2/GetProducts"
+      request: 'POST form: track_inventory (required), modified_after (required), page (required), page_size (required), product_header_id, type, product_type, tags, includes=OutletPrices,Tags,ModifierGroups,Modifiers'
+      answer: 'products[] (product_header_id, product_id, name, sku, barcode, price, outlet_prices[], taxable, track_inventory, inventories[], variant_options[], bundles, modifier_groups[]), has_next_item'
+      needs: 'form-urlencoded request bodies'
+  triggers:
+    # Window re-read, as moka does: iSeller has modified_after/modified_before on GetOrders, sort by ModifiedDate and
+    # has_next_item, so the whole window of orders changed in the last two days is read again on every poll (a late refund
+    # or an offline sync moves ModifiedDate). The refunds come in refunded_orders (refund_date, refund_amount,
+    # units_returned) when TrackInventory is included. page is capped at 100 pages.
+    - name: order_changed
+      via: poll
+      every: 5m
+      action: get_orders
+      each: 'one poll per outlet: outlet_id from list_outlets (id), as GetOrders filters by outlet_id'
+      input:
+        time_zone: "7"   # required (Optional: N, Public API v2 p.14)
+        created_after: "required by the PDF (Optional: N, p.15): the start of the window, e.g. 3 days back, yyyy-MM-ddTHH:mm:ss in time_zone"
+        modified_after: "now minus 2 days, yyyy-MM-ddTHH:mm:ss in time_zone"
+        sort: ModifiedDate
+        sort_direction: ASC
+        includes: 'OrderDetails,Transactions,TrackInventory'
+      next: 'page + 1 while has_next_item is true (page <= 100)'
+      for_each: orders[]
+      emit:
+        order_id: item.order_id
+        order_ref: item.order_reference
+        outlet_id: item.outlet_id
+        outlet_name: item.outlet_name
+        channel: item.channel
+        status: item.status
+        payment_status: item.payment_status
+        ordered_at: "epoch(item.order_date + '+07:00')  # Unix seconds; order_date has no zone, time_zone=7 asks for WIB"
+        total_amount: item.total_amount
+        lines: item.order_details
+        refunds: "body.refunded_orders filtered by order_id (refund_id, refund_date, refund_amount, units_returned)"
+      needs: 'GetOrders over a form body (above)'
+    # [W] Order webhook (Apps > Webhook, Order Notification URL). One JSON body per order with the same shape as an
+    # Order of GetOrders plus outlet_code. Headers: Timestamp and Signature = SHA-256 of ApiKey + RawBody + Timestamp
+    # (plain concatenation, hex, no separators), hash not HMAC. The kernel's signature check is HMAC over the raw body or over
+    # lines joined with newlines, so it cannot check this, and the hook URL carries no secret. Until it can, no
+    # trigger is declared here (a forged order would become a sales line).
+    - name: order_notification
+      via: webhook
+      verify_needed: 'signature = hex(SHA-256(api_key + raw_body + header Timestamp)), plain hash with the key inside the message'
+      emit:
+        order_id: order_id
+        order_ref: order_reference
+        outlet_id: outlet_id
+        outlet_code: outlet_code
+        status: status
+        payment_status: payment_status
+        total_amount: total_amount
+        lines: order_details
+        transactions: transactions

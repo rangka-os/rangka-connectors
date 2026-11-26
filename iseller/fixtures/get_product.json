@@ -1,0 +1,20 @@
+{
+  "product": {
+    "product_id": "834eed05-c57e-9f6b-f1ee-120870946d41",
+    "product_header_id": "a08f1f2b-5b41-4a17-acb2-fc4f84f4b5a2",
+    "name": "Tahu Crispy Contoh",
+    "type": "standard",
+    "barcode": null,
+    "sku": "TAHU-001",
+    "price": 25000,
+    "taxable": true,
+    "track_inventory": false,
+    "unit_of_measurement": "pcs",
+    "outlet_prices": [
+      {"outlet_id": "e1e39601-01b4-4005-b44f-ca068d3d4807", "outlet_name": "Tahu Contoh - Dago", "price": 27000}
+    ]
+  },
+  "error_message": null,
+  "status": true,
+  "time": "00:00:00.0306973"
+}

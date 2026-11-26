@@ -1,0 +1,197 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Olsera POS (Indonesia): stores, products and orders through the Olsera Open API, for migration and for running beside the
+# old POS while a business switches. Status: spec, written from the public developer site (nothing live: no Olsera account).
+# Docs (read 27 Nov 2026): https://docs-api-open.olsera.co.id/ . It is a single-page app whose Postman collection
+# ("Olsera Open API Dokumentasi") is embedded in its JavaScript bundle; the endpoints, methods and query parameters below
+# are from that collection, the token flow and webhook payloads from its Introduction and Webhook pages.
+#   production host   https://api-open.olsera.co.id (the host the site's own code calls; answers 401 without a token)
+#   language          the path segment /en/ or /id/ after /v1/ (messages only)
+#   token             POST /api/open-api/v1/id/token (form: app_id, secret_key, grant_type=secret_key), answer
+#                     {token_type: Bearer, expires_in: 86400, access_token, refresh_token, expires_refresh_token: 2592000}
+#   refresh           same URL, form: refresh_token, grant_type=refresh_token
+#   calls             GET with header Authorization: Bearer <access_token>; list calls take per_page (default 15) and page
+# THE ANSWERS ARE NOT DOCUMENTED: the collection has request parameters but no sample response for the order, store or
+# product lists, so no field name of an answer is guessed here. Every action therefore declares no `output:` (the kernel
+# keeps the whole answer, rule 15) and there is no poll trigger and no fixture for an action. Confirm the shape with the
+# first real answer, then add output: and the poll trigger written under experimental.triggers.
+# Webhooks: the owner sets a callback URL in the app (console > app list) and may add headers to it ("Add more header" in
+# the webhook setting), so the callback carries a static header the kernel compares (rule 11 clarification). The payloads
+# are status changes only (ids, document number, status, who changed it): the amounts come from get_closed_order.
+# Money: not shown in any sample; the connector emits none. Times in the webhook are "YYYY-MM-DD HH:MM:SS" without a zone.
+name: olsera
+label: {id: Olsera POS}
+summary:
+  id: Ambil toko, barang dan pesanan dari kasir Olsera, dan terima kabar perubahan status pesanan.
+  en: Read stores, products and orders from Olsera POS and get order status changes.
+category: sales
+icon: store-2-line
+version: 0.1.0
+vendor: Olsera
+docs: https://docs-api-open.olsera.co.id/
+hosts: [api-open.olsera.co.id]
+auth:
+  type: oauth2
+  token_url: https://api-open.olsera.co.id/api/open-api/v1/id/token
+  fields:
+    - name: client_id
+      label: {id: App ID}
+      required: true
+      help: {id: 'Dari docs-api-open.olsera.co.id > Console > App list, setelah aplikasi dibuat untuk toko'}
+    - name: client_secret
+      label: {id: Secret key}
+      secret: true
+      help: {id: Dari halaman detail aplikasi yang sama}
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Tombol Get Token di detail aplikasi (berlaku 1 hari), lalu diperbarui kernel'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      help: {id: 'Ikut keluar saat token diminta lewat API (berlaku 30 hari)'}
+    - name: webhook_token
+      label: {id: Token webhook}
+      secret: true
+      help: {id: 'Nilai bebas yang Anda tulis juga sebagai header X-Rangka-Token di pengaturan webhook Olsera'}
+triggers:
+  # One callback URL per app, four kinds of status change (flag_webhook): openOrderUpdateStatus (sales order),
+  # returnOrderUpdateStatus (sales return), openPurchaseUpdateStatus, purchaseReturnUpdateStatus. One trigger emits all of
+  # them (rule 12); flows filter on kind.
+  # Order status codes (Update Status in the collection): P delay, A confirmed, S and T sent, Z done, X cancelled.
+  # Sales return codes: Draft, P delay, A confirmed, X cancelled. Purchase codes are not documented.
+  - name: status_changed
+    label: {id: Status pesanan atau retur berubah}
+    via: webhook
+    verify:
+      header: x-rangka-token
+      equals: auth.webhook_token
+    emit:
+      kind: flag_webhook
+      # each id and number is present only for its kind (the purchase return carries openpurchase_id and return_no)
+      order_id: "'openorder_id' in body ? openorder_id : null"
+      order_no: "'order_no' in body ? order_no : null"
+      return_id: "'returnorder_id' in body ? returnorder_id : null"
+      return_no: "'return_no' in body ? return_no : null"
+      purchase_id: "'openpurchase_id' in body ? openpurchase_id : null"
+      purchase_no: "'purchase_no' in body ? purchase_no : null"
+      store_id: store_id
+      status: status
+      modified_time: modified_time
+      modified_by: modified_by
+      order_done: "flag_webhook == 'openOrderUpdateStatus' && status == 'Z'"
+      order_cancelled: "flag_webhook == 'openOrderUpdateStatus' && status == 'X'"
+actions:
+  # https://docs-api-open.olsera.co.id/ , collection Global > Store - List / Store - Detail
+  - name: list_stores
+    label: {id: Daftar toko}
+    request:
+      method: GET
+      url: https://api-open.olsera.co.id/api/open-api/v1/en/global/store
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {per_page: '{input.per_page}', page: '{input.page}'}
+    input:
+      - {name: page, type: int, default: "1"}
+      - {name: per_page, type: int, default: "100"}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  - name: get_store
+    label: {id: Detail toko}
+    request:
+      method: GET
+      url: https://api-open.olsera.co.id/api/open-api/v1/en/global/store/detail
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {id: '{input.id}'}
+    input:
+      - {name: id, type: data, required: true, help: {id: 'id dari daftar toko'}}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Collection Product > Product List / Product Detail
+  - name: list_products
+    label: {id: Daftar barang}
+    request:
+      method: GET
+      url: https://api-open.olsera.co.id/api/open-api/v1/en/product
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {collection_id: '{input.collection_id}', per_page: '{input.per_page}', page: '{input.page}', search: '{input.search}'}
+    input:
+      - {name: collection_id, type: data, help: {id: 'Hanya barang di koleksi ini (id dari endpoint koleksi)'}}
+      - {name: search, type: data}
+      - {name: page, type: int, default: "1"}
+      - {name: per_page, type: int, default: "100"}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  - name: get_product
+    label: {id: Detail barang}
+    request:
+      method: GET
+      url: https://api-open.olsera.co.id/api/open-api/v1/en/product/detail
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {id: '{input.id}'}
+    input:
+      - {name: id, type: data, required: true, help: {id: 'id dari daftar barang'}}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Collection Order > Close Order - List / Detail (a closed order is a finished sale), Cancelled Order, Sales Return.
+  # start_date and end_date are dates (YYYY-MM-DD), not times.
+  - name: list_closed_orders
+    label: {id: Daftar pesanan selesai}
+    request:
+      method: GET
+      url: https://api-open.olsera.co.id/api/open-api/v1/en/order/closeorder
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {start_date: '{input.start_date}', end_date: '{input.end_date}', per_page: '{input.per_page}', page: '{input.page}'}
+    input:
+      - {name: start_date, type: data, help: {id: 'Mulai tanggal ini, TTTT-BB-HH'}}
+      - {name: end_date, type: data, help: {id: 'Sampai tanggal ini, TTTT-BB-HH'}}
+      - {name: page, type: int, default: "1"}
+      - {name: per_page, type: int, default: "100"}
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+  - name: get_closed_order
+    label: {id: Detail pesanan selesai}
+    request:
+      method: GET
+      url: https://api-open.olsera.co.id/api/open-api/v1/en/order/closeorder/detail
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {id: '{input.id}'}
+    input:
+      - {name: id, type: data, required: true, help: {id: 'id dari daftar pesanan selesai (order_id di kabar webhook)'}}
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+  - name: list_cancelled_orders
+    label: {id: Daftar pesanan batal}
+    request:
+      method: GET
+      url: https://api-open.olsera.co.id/api/open-api/v1/en/order/cancelledorder
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {start_date: '{input.start_date}', end_date: '{input.end_date}', per_page: '{input.per_page}', page: '{input.page}'}
+    input:
+      - {name: start_date, type: data}
+      - {name: end_date, type: data}
+      - {name: page, type: int, default: "1"}
+      - {name: per_page, type: int, default: "100"}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  - name: list_sales_returns
+    label: {id: Daftar retur penjualan}
+    request:
+      method: GET
+      url: https://api-open.olsera.co.id/api/open-api/v1/en/order/salesreturn
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {per_page: '{input.per_page}', page: '{input.page}'}
+    input:
+      - {name: page, type: int, default: "1"}
+      - {name: per_page, type: int, default: "100"}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  note: {id: 'Token akses berlaku 1 hari dan refresh token 30 hari; batas permintaan tidak dicantumkan Olsera'}
+experimental:
+  # Not read by the kernel. Each entry says what it needs first.
+  oauth:
+    secret_key_grant: 'first token: POST form app_id, secret_key, grant_type=secret_key (the Introduction says the secret_key is used to sign: hash_hmac sha256 over app_id:timestamp); the kernel only refreshes a pasted token. The refresh sends client_id too, which Olsera does not list (ignored, to confirm)'
+  triggers:
+    # Window re-read like moka: closeorder takes start_date and end_date (dates), so a poll reads yesterday..today again
+    # and the kernel drops events whose emitted fields did not change. A refund made later is a sales return
+    # (list_sales_returns has no date filter) or a cancelled order.
+    - name: closed_order
+      via: poll
+      every: 5m
+      action: list_closed_orders
+      input:
+        start_date: "yesterday, YYYY-MM-DD"
+        end_date: "today, YYYY-MM-DD"
+      next: 'page + 1 until a page comes back empty (per_page, page; the answer key and the last-page marker are not documented)'
+      needs: 'the answer shape of list_closed_orders (list key, order id, number, date, totals, lines) from a real answer'

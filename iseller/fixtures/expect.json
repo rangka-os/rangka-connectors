@@ -1,0 +1,5 @@
+{
+  "list_outlets.json": {"has_next": true, "status": true, "error_message": null},
+  "get_product.json": {"status": true},
+  "list_outlet_stock.json": {"status": true}
+}

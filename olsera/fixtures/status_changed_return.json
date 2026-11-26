@@ -1,0 +1,9 @@
+{
+    "flag_webhook": "returnOrderUpdateStatus",
+    "returnorder_id": 203220,
+    "return_no": "SR22111800000001",
+    "store_id": 95415,
+    "status": "A",
+    "modified_time": "2022-11-18 09:44:54",
+    "modified_by": "kasir@contoh.test"
+}

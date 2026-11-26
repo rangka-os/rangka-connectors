@@ -1,0 +1,9 @@
+{
+    "flag_webhook": "openPurchaseUpdateStatus",
+    "openpurchase_id": 698714,
+    "purchase_no": "PO22111700000010",
+    "store_id": 95415,
+    "status": "Z",
+    "modified_time": "2022-11-17 09:35:15",
+    "modified_by": "kasir@contoh.test"
+}

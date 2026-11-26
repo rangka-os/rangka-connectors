@@ -1,0 +1,9 @@
+{
+  "inventory_list": [
+    {"sku": "TAHU-001", "unit_in_stock": 19.0, "product_id": "87d34386-2688-4501-8126-1be94e9b3250", "outlet_code": "DAGO"},
+    {"sku": "TAHU-002", "unit_in_stock": 0.0, "product_id": "9316d348-bbb9-4e89-aee2-d07bbb070ddf", "outlet_code": "DAGO"}
+  ],
+  "error_message": null,
+  "status": true,
+  "time": "00:00:00.0625010"
+}
