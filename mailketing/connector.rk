@@ -1,0 +1,172 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Mailketing (Indonesian email marketing): add a subscriber to a list, read the lists, send one email, and receive the
+# subscribe, unsubscribe and bounce webhooks.
+# Docs (official, read 27 Nov 2026):
+#   API v2 reference  https://api.mailketing.co.id/docs/
+#   webhooks          https://api.mailketing.co.id/docs/webhook.md (linked from the reference as "Webhook Events")
+#   older v1          https://mailketing.co.id/docs-kategori/api/ (not used)
+#
+# Auth: the account API token as `Authorization: Bearer <token>` (the reference lists it first; X-Api-Token, an api_token
+# query parameter and an api_token body field also work, and only the header keeps the secret out of the URL and body).
+# One host, https://api.mailketing.co.id/api/v2.
+#
+# Webhooks: JSON POSTs, one URL per event type (the dashboard has a separate field for bounce, open, click, new subscriber
+# and unsubscribe), so one trigger per event (rule 12). The docs name NO signature, secret or token header, so no check
+# the kernel can make exists: the triggers carry no verify:, and (rule 11) no outcome flag is emitted, only the raw fields;
+# a flow that must act on an unsubscribe or a bounce should confirm it with a read first. Real flags and the verification to
+# add are under experimental. Open and click events exist too (emailopen, emailclick) and are not declared: no flow needs them yet.
+#
+# Idempotency: Mailketing's subscriber add answers status already_exists for a repeat, so subscriber_add is safe to retry.
+# send_email has no idempotency key (message_id cannot be set by the caller), so it is never retried by the kernel.
+name: mailketing
+label: {id: Mailketing}
+summary:
+  id: Tambah subscriber ke list Mailketing, kirim email, terima webhook berlangganan, berhenti dan bounce.
+  en: Add subscribers to Mailketing lists, send email, receive subscribe, unsubscribe and bounce webhooks.
+category: sales
+icon: mail-star-line
+version: 0.1.0
+vendor: Mailketing
+docs: https://api.mailketing.co.id/docs/
+auth:
+  type: token
+  fields:
+    - name: api_token
+      label: {id: API token Mailketing}
+      secret: true
+      required: true
+      help: {id: 'Dashboard Mailketing > Integrations > API. Dikirim sebagai "Authorization: Bearer <token>"'}
+triggers:
+  # type newsubscriber: payload type, email, first_name, last_name, list_id, mobile, date (UTC, Y-m-d H:i:s).
+  # Register under Menu > Integrations > Webhook, field for new subscriber.
+  - name: subscriber_added
+    label: {id: Subscriber baru, en: New subscriber}
+    via: webhook
+    emit:
+      event_ref: "type + ':' + list_id + ':' + email"
+      type: type
+      email: email
+      first_name: first_name
+      last_name: last_name
+      list_id: list_id
+      mobile: mobile
+      occurred_at: date
+  # type unsubscribe: payload type, email, date. The payload has no list_id.
+  - name: subscriber_unsubscribed
+    label: {id: Subscriber berhenti, en: Subscriber unsubscribed}
+    via: webhook
+    emit:
+      event_ref: "type + ':' + email + ':' + date"
+      type: type
+      email: email
+      occurred_at: date
+  # type bounce: payload type, email, reason, date, message_id (the id send_email answered, or a custom value).
+  - name: email_bounced
+    label: {id: Email bounce, en: Email bounced}
+    via: webhook
+    emit:
+      event_ref: "type + ':' + message_id + ':' + email"
+      type: type
+      message_id: message_id
+      email: email
+      reason: reason
+      occurred_at: date
+actions:
+  # GET /lists (the internal ALL CONTACT list is left out). list_id is what subscriber_add takes.
+  - name: lists_get
+    label: {id: Daftar list, en: Get lists}
+    request:
+      method: GET
+      url: https://api.mailketing.co.id/api/v2/lists
+      headers:
+        Authorization: 'Bearer {auth.api_token}'
+    output:
+      lists: data.lists
+    retry:
+      max: 3
+      backoff: exponential
+      on: [500, 502, 503]
+  # POST /subscribers. Answers status added, or already_exists (email_list_id null) when the address is on the list. Only the
+  # standard profile fields are taken; custom fields are extra top-level keys named after the field (experimental.custom_fields),
+  # and there is no tag concept in the v2 reference.
+  - name: subscriber_add
+    label: {id: Tambah subscriber, en: Add a subscriber}
+    request:
+      method: POST
+      url: https://api.mailketing.co.id/api/v2/subscribers
+      headers:
+        Authorization: 'Bearer {auth.api_token}'
+        Content-Type: application/json
+      body:
+        list_id: '{input.list_id}'
+        email: '{input.email}'
+        first_name: '{input.first_name}'
+        last_name: '{input.last_name}'
+        mobile: '{input.mobile}'
+        birth_date: '{input.birth_date}'
+        city: '{input.city}'
+        country: '{input.country}'
+        company: '{input.company}'
+    input:
+      - {name: list_id, type: number, required: true, help: {id: 'ID list, dari lists_get'}}
+      - {name: email, type: email, required: true, help: {id: 'Hanya untuk kontak yang sudah setuju menerima email (UU PDP)'}}
+      - {name: first_name, type: data, help: {id: 'Huruf dan spasi saja'}}
+      - {name: last_name, type: data, help: {id: 'Huruf dan spasi saja'}}
+      - {name: mobile, type: phone, help: {id: 'Dinormalkan menjadi 628...'}}
+      - {name: birth_date, type: data, help: {id: 'YYYY-MM-DD'}}
+      - {name: city, type: data}
+      - {name: country, type: data}
+      - {name: company, type: data}
+    output:
+      status: data.status
+      email_list_id: data.email_list_id
+      list_id: data.list_id
+    retry:
+      max: 3
+      backoff: exponential
+      on: [500, 502, 503]
+  # POST /send: one email, queued. The sender's domain must be verified in the account. No retry: no idempotency key.
+  - name: send_email
+    label: {id: Kirim email, en: Send an email}
+    request:
+      method: POST
+      url: https://api.mailketing.co.id/api/v2/send
+      headers:
+        Authorization: 'Bearer {auth.api_token}'
+        Content-Type: application/json
+      body:
+        from_name: '{input.from_name}'
+        from_email: '{input.from_email}'
+        subject: '{input.subject}'
+        recipient: '{input.recipient}'
+        content: '{input.content}'
+        attach1: '{input.attach1}'
+        attach2: '{input.attach2}'
+        attach3: '{input.attach3}'
+    input:
+      - {name: from_name, type: data, required: true}
+      - {name: from_email, type: email, required: true, help: {id: 'Domain harus sudah terverifikasi di Mailketing'}}
+      - {name: subject, type: data, required: true}
+      - {name: recipient, type: email, required: true}
+      - {name: content, type: text, required: true, help: {id: 'HTML atau teks biasa'}}
+      - {name: attach1, type: data, help: {id: URL lampiran}}
+      - {name: attach2, type: data}
+      - {name: attach3, type: data}
+    output:
+      message_id: data.message_id
+      message: message
+limits:
+  rate: 30 failed requests per minute per IP (only failed requests are limited; headers X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After)
+  note: {id: 'Kontak adalah data pribadi (UU PDP): hanya yang sudah opt-in'}
+experimental:
+  # Custom fields are sent by Mailketing as extra top-level body keys named after the field (for example alamat_lengkap),
+  # which a fixed body cannot express: the owner would need a body that merges a json input into the object.
+  custom_fields: merge a json input into the body of subscriber_add
+  # Not read by the kernel. What the flags would be once the webhooks can be verified: Mailketing documents no signature,
+  # secret or token header for them.
+  flags:
+    subscriber_unsubscribed:
+      unsubscribed: "type == 'unsubscribe'"
+    email_bounced:
+      bounced: "type == 'bounce'"
+  verification_needed: a shared-secret header or an HMAC that Mailketing documents (none today); until then confirm by reading the list in the dashboard or API.

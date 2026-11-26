@@ -1,0 +1,7 @@
+{
+ "audiences_list.json": {"total": 1},
+ "member_upsert.json": {"member_id": "0d5b8a4f9c3e2a1b7c6d5e4f3a2b1c0d", "status": "pending", "email": "budi@contoh.example", "tags_count": 1},
+ "member_get.json": {"status": "subscribed", "email": "budi@contoh.example", "unsubscribe_reason": null},
+ "member_get_unsubscribed.json": {"status": "unsubscribed", "unsubscribe_reason": "N/A"},
+ "member_unsubscribe.json": {"status": "unsubscribed", "email": "budi@contoh.example"}
+}

@@ -1,0 +1,134 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Kirim.Email (Indonesian email marketing): read lists, add, read and remove a subscriber (with tags and custom fields).
+# BLOCKED UNTIL THE KERNEL CAN SIGN AND SEND FORMS: see "Blocked" below and README. No webhook is documented for the
+# marketing API, so there are no triggers.
+# Docs (official Postman documentation "Aplikasi KIRIM.EMAIL", linked from https://docs.kirim.email/developer/ as the
+# Marketing API, https://www.kontakapi.com/ redirects to it; read 27 Nov 2026 through its published collection JSON):
+#   https://documenter.getpostman.com/view/23706886/2s83zduQge  (Authentication, List, Subscriber, Broadcast ...)
+# Base: https://api.kirim.email/v3 .
+#   list      GET /list                      (Get All Lists; answer code, status, data[{id, name, slug}], count, total_page)
+#   subscriber POST /subscriber/             (Create Subscriber: lists, full_name, email, fields[name], tags)
+#             GET /subscriber/email/{email}  (Get By Subscriber by Email)
+#             DELETE /subscriber/email/{email} (Delete By Subscriber by Email)
+# Not declared although documented: broadcast create/update/delete (POST/PUT/DELETE /broadcast, a multipart form with
+# messages[0][subject] and messages[0][content]; a broadcast is created for a list and a send_at time), subscriber update
+# (PUT /subscriber/{id} and /subscriber/email/{email}, email and tags only), forms, landing pages, subscriber fields
+# and "New Automation" external triggers (GET only in the collection). The collection shows no response example for the
+# subscriber methods, so those actions have no output: fields are not guessed.
+#
+# Auth (documented): headers Auth-Id = the account user name, Auth-Token = hex HMAC-SHA256 with the API key as key over
+# "<username>::<api key>::<unix time>", and Timestamp = that unix time. The API key comes from the application page.
+#
+# Blocked (rule 5, experimental below):
+#  1. The token is computed per request from the current unix time and put in a header; auth.sign signs canonical lines
+#     with {request.timestamp} (UTC "Z" text, not epoch seconds), joins lines with "\n" (the message here is joined with
+#     "::") and cannot also send the time as a plain Timestamp header.
+#  2. The write methods are application/x-www-form-urlencoded (fields[name] keys, tags separated by commas); the kernel
+#     sends JSON only. The body keys below are the form fields, as a placeholder of what the form must carry.
+# subscriber_add is therefore under experimental.actions (rule 14).
+# Until both land, the owner's calls are refused by Kirim.Email (401) and nothing here claims otherwise.
+name: kirim_email
+label: {id: Kirim.Email}
+summary:
+  id: Tambah, lihat dan hapus subscriber di list Kirim.Email (tag dan field kustom).
+  en: Add, read and remove subscribers in Kirim.Email lists (tags and custom fields).
+category: sales
+icon: mail-star-line
+version: 0.1.0
+vendor: Kirim.Email
+docs: https://documenter.getpostman.com/view/23706886/2s83zduQge
+auth:
+  type: token
+  fields:
+    - name: username
+      label: {id: Username Kirim.Email}
+      required: true
+      help: {id: 'Dikirim sebagai header Auth-Id'}
+    - name: api_key
+      label: {id: API key Kirim.Email}
+      secret: true
+      required: true
+      help: {id: 'Halaman aplikasi Kirim.Email (pengaturan API). Dipakai membuat Auth-Token, lihat experimental.sign'}
+actions:
+  # GET /list. https://documenter.getpostman.com/view/23706886/2s83zduQge (List > Get All Lists)
+  - name: lists_get
+    label: {id: Daftar list, en: Get lists}
+    request:
+      method: GET
+      url: https://api.kirim.email/v3/list
+      headers:
+        Auth-Id: '{auth.username}'
+      query:
+        limit: '{input.limit}'
+        offset: '{input.offset}'
+    input:
+      - {name: limit, type: data, help: {id: Ukuran halaman}}
+      - {name: offset, type: data, help: {id: Mulai dari data ke}}
+    output:
+      lists: data
+      count: count
+    retry:
+      max: 3
+      backoff: exponential
+      on: [500, 503]
+  # GET /subscriber/email/{email} (Subscriber > Get By Subscriber by Email)
+  - name: subscriber_get
+    label: {id: Lihat subscriber, en: Get a subscriber}
+    request:
+      method: GET
+      url: https://api.kirim.email/v3/subscriber/email/{input.email}
+      headers:
+        Auth-Id: '{auth.username}'
+    input:
+      - {name: email, type: email, required: true}
+    retry:
+      max: 3
+      backoff: exponential
+      on: [500, 503]
+limits:
+  note: {id: 'Kontak adalah data pribadi (UU PDP): hanya yang sudah opt-in'}
+experimental:
+  # Not read by the kernel. Rule 14: an action whose vendor takes only a form body cannot run, so it is listed here, not under actions:.
+  actions:
+    # POST /subscriber/ (Subscriber > Create Subscriber). The collection's own note: the list id goes in `lists`.
+    - name: subscriber_add
+      label: {id: Tambah subscriber, en: Add a subscriber}
+      request:
+        method: POST
+        url: https://api.kirim.email/v3/subscriber/
+        headers:
+          Auth-Id: '{auth.username}'
+        body:
+          lists: '{input.list_id}'
+          full_name: '{input.full_name}'
+          email: '{input.email}'
+          tags: '{input.tags}'
+          fields: '{input.fields}'
+      input:
+        - {name: list_id, type: data, required: true, help: {id: 'ID list, dari lists_get'}}
+        - {name: email, type: email, required: true, help: {id: 'Hanya untuk kontak yang sudah setuju menerima email (UU PDP)'}}
+        - {name: full_name, type: data}
+        - {name: tags, type: data, help: {id: 'Tag dipisah koma, contoh "pelanggan, promo"'}}
+        - {name: fields, type: json, help: {id: 'Field kustom, contoh {"no_hp":"+6281200000001","alamat":"Jakarta"}; dikirim sebagai fields[no_hp]'}}
+      retry:
+        max: 0
+    # DELETE /subscriber/email/{email} (Subscriber > Delete By Subscriber by Email). The collection says it deletes by email and
+    # list id, but shows neither where the list id goes nor what happens without it. Destructive with unknown semantics, so it
+    # is listed here, not under actions:, until confirmed on an account.
+    - name: subscriber_delete
+      label: {id: Hapus subscriber, en: Remove a subscriber}
+      request:
+        method: DELETE
+        url: https://api.kirim.email/v3/subscriber/email/{input.email}
+        headers:
+          Auth-Id: '{auth.username}'
+      input:
+        - {name: email, type: email, required: true}
+      retry:
+        max: 0
+  sign:
+    headers:
+      Auth-Id: '{auth.username}'
+      Timestamp: '{request.epoch}'
+      Auth-Token: 'hex(hmac-sha256(key={auth.api_key}, message={auth.username}::{auth.api_key}::{request.epoch}))'
+  body_encoding: application/x-www-form-urlencoded (nested keys fields[name]; tags as one comma-separated text)

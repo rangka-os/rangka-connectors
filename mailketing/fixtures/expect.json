@@ -1,0 +1,8 @@
+{
+ "subscriber_added.json": {"event_ref": "newsubscriber:1:budi@contoh.example", "type": "newsubscriber", "email": "budi@contoh.example", "list_id": "1", "occurred_at": "2026-11-27 03:00:00"},
+ "subscriber_unsubscribed.json": {"event_ref": "unsubscribe:budi@contoh.example:2026-11-27 04:00:00", "type": "unsubscribe"},
+ "email_bounced.json": {"event_ref": "bounce:<api.contoh0001@contoh.example>:salah@contoh.example", "reason": "mailbox does not exist"},
+ "subscriber_add.json": {"status": "added", "email_list_id": 123, "list_id": 1},
+ "subscriber_add_exists.json": {"status": "already_exists", "email_list_id": null},
+ "send_email.json": {"message_id": "<api.a1b2c3d4e5f67890123456@contoh.example>", "message": "Email queued successfully"}
+}

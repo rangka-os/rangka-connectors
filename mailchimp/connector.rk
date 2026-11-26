@@ -1,0 +1,275 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Mailchimp (marketing email): add or update a contact in an audience (list) with merge fields and tags, read a
+# contact, unsubscribe it, add or remove tags, send a campaign, start a classic automation. EXPERIMENTAL: the list
+# webhook (subscribe, unsubscribe, cleaned) cannot be received by the 0.5 kernel yet, see experimental below and README.
+# Docs (Marketing API reference, read 27 Nov 2026; every page also exists as .md):
+#   authentication  https://mailchimp.com/developer/marketing/api-concepts/authentication
+#   audiences       https://mailchimp.com/developer/marketing/api/lists/list
+#   add or update   https://mailchimp.com/developer/marketing/api/list-members/add-or-update-list-member
+#   member info     https://mailchimp.com/developer/marketing/api/list-members/get-member-info
+#   update member   https://mailchimp.com/developer/marketing/api/list-members/update-list-member
+#   archive member  https://mailchimp.com/developer/marketing/api/list-members/archive-list-member
+#   member tags     https://mailchimp.com/developer/marketing/api/list-member-tags/add-or-remove-member-tags
+#   send campaign   https://mailchimp.com/developer/marketing/api/campaigns/send-campaign
+#   start automation emails https://mailchimp.com/developer/marketing/api/automations/create-action-start-all-email
+#   webhooks        https://mailchimp.com/developer/marketing/api-concepts/webhooks
+#   limits          https://mailchimp.com/developer/marketing/api-concepts/rate-limits-and-timeouts
+#
+# PRIMARY RISK, UNVERIFIED: THE HOST. The current reference shows only https://api.mailchimp.com/3.0 and says nothing about
+# a data-center prefix, but the official client libraries and older guides require https://<dc>.api.mailchimp.com/3.0 with
+# <dc> the suffix of the key (us19 ...), and no source read says the bare host accepts a key. Test the bare host with a real
+# key FIRST (GET /3.0/ping). The declared host stays api.mailchimp.com for now; the owner enters `dc` as an auth field for
+# the day the kernel accepts {auth.dc} in a host (per-account host, as infobip needs). Until then, if the bare host refuses
+# the key, every action is blocked.
+#
+# Auth: an API key (or OAuth access token) sent as `Authorization: Bearer <key>` (the docs also allow HTTP Basic with any
+# user name and the key as password). Host: the bare api.mailchimp.com is declared (the allowed host is taken from the action
+# URLs) but UNVERIFIED, see the primary risk above; the <dc>.api.mailchimp.com host needs a per-account host in the kernel
+# (hosts: matches exactly, a templated host never carries a secret), listed under "Needs from the kernel" in the README.
+#
+# Subscriber hash: the member path segment is the MD5 of the lowercase email; the get, update and archive pages say they also
+# accept the email or contact_id, and member_upsert's page does too (read). The kernel has no md5, so those actions put the
+# lowercase email in the path (enter it in lowercase). The tags page names only the hash, so member_tags_set is under
+# experimental.actions (needs md5). member_upsert's `tags` adds tags today.
+#
+# Idempotency: PUT member and PATCH member are idempotent by nature; tags set a state; campaign_send uses the campaign
+# id (Mailchimp refuses a second send of the same campaign).
+name: mailchimp
+label: {id: Mailchimp}
+summary:
+  id: Tambah atau ubah kontak di audience Mailchimp (merge field dan tag), berhenti langganan, kirim campaign.
+  en: Add or update contacts in a Mailchimp audience (merge fields and tags), unsubscribe, send campaigns.
+category: sales
+icon: mail-star-line
+version: 0.1.0
+vendor: Mailchimp (Intuit)
+docs: https://mailchimp.com/developer/marketing/api
+auth:
+  type: token
+  fields:
+    - name: api_key
+      label: {id: API key Mailchimp}
+      secret: true
+      required: true
+      help: {id: 'Mailchimp > Profile > Extras > API keys > Create A Key. Dikirim sebagai "Authorization: Bearer <key>"'}
+    - name: dc
+      label: {id: Data center (dc)}
+      help: {id: 'Akhiran API key setelah tanda minus, misalnya us19. Belum dipakai: menunggu host per akun di kernel'}
+actions:
+  # GET /lists: the account's audiences (id is the list_id every other action takes).
+  - name: audiences_list
+    label: {id: Daftar audience, en: List audiences}
+    request:
+      method: GET
+      url: https://api.mailchimp.com/3.0/lists
+      headers:
+        Authorization: 'Bearer {auth.api_key}'
+      query:
+        count: '{input.count}'
+        offset: '{input.offset}'
+        fields: lists.id,lists.name,lists.double_optin,total_items
+    input:
+      - {name: count, type: data, default: "'50'", help: {id: Jumlah audience per halaman}}
+      - {name: offset, type: data, default: "'0'"}
+    output:
+      audiences: lists
+      total: total_items
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 500, 502, 503]
+  # PUT /lists/{list_id}/members/{email}: add the contact, or update it when it is already on the list. status_if_new is
+  # how a NEW contact enters: `pending` sends Mailchimp's confirmation email (double opt-in), `subscribed` is only for a
+  # contact who already gave consent (UU PDP, see README). status (optional) changes an existing contact.
+  - name: member_upsert
+    label: {id: Tambah atau ubah kontak, en: Add or update a contact}
+    request:
+      method: PUT
+      url: https://api.mailchimp.com/3.0/lists/{input.list_id}/members/{input.email}
+      headers:
+        Authorization: 'Bearer {auth.api_key}'
+        Content-Type: application/json
+      body:
+        email_address: '{input.email}'
+        status_if_new: '{input.status_if_new}'
+        status: '{input.status}'
+        merge_fields: '{input.merge_fields}'
+        tags: '{input.tags}'
+        language: '{input.language}'
+        ip_signup: '{input.ip_signup}'
+        timestamp_signup: '{input.consented_at}'
+    input:
+      - {name: list_id, type: data, required: true, help: {id: 'ID audience, dari audiences_list'}}
+      - {name: email, type: email, required: true, help: {id: 'Huruf kecil semua (Mailchimp memakai MD5 dari email huruf kecil)'}}
+      - {name: status_if_new, type: data, default: "'pending'", help: {id: 'pending = Mailchimp kirim email konfirmasi (double opt-in); subscribed hanya bila kontak sudah setuju'}}
+      - {name: status, type: data, help: {id: 'Kosong = status kontak lama tidak diubah. subscribed, unsubscribed, pending'}}
+      - {name: merge_fields, type: json, help: {id: 'Contoh {"FNAME":"Budi","LNAME":"Contoh"}'}}
+      - {name: tags, type: json, help: {id: 'Daftar nama tag, contoh ["pelanggan","promo-nov"]'}}
+      - {name: language, type: data}
+      - {name: ip_signup, type: data, help: {id: 'IP saat kontak mendaftar (bukti persetujuan)'}}
+      - {name: consented_at, type: data, help: {id: 'Waktu persetujuan, ISO 8601 (timestamp_signup)'}}
+    output:
+      member_id: id
+      contact_id: contact_id
+      list_id: list_id
+      email: email_address
+      status: status
+      tags_count: tags_count
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 500, 502, 503]
+  # GET /lists/{list_id}/members/{email}
+  - name: member_get
+    label: {id: Lihat kontak, en: Get a contact}
+    request:
+      method: GET
+      url: https://api.mailchimp.com/3.0/lists/{input.list_id}/members/{input.email}
+      headers:
+        Authorization: 'Bearer {auth.api_key}'
+    input:
+      - {name: list_id, type: data, required: true}
+      - {name: email, type: email, required: true, help: {id: Huruf kecil semua}}
+    output:
+      member_id: id
+      contact_id: contact_id
+      email: email_address
+      status: status
+      unsubscribe_reason: unsubscribe_reason
+      last_changed: last_changed
+      merge_fields: merge_fields
+      tags: tags
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 500, 502, 503]
+  # PATCH /lists/{list_id}/members/{email} with status unsubscribed. The contact stays in the audience, marked
+  # unsubscribed, so it is never re-added by mistake (an archive would let it be imported again).
+  - name: member_unsubscribe
+    label: {id: Berhenti langganan kontak, en: Unsubscribe a contact}
+    request:
+      method: PATCH
+      url: https://api.mailchimp.com/3.0/lists/{input.list_id}/members/{input.email}
+      headers:
+        Authorization: 'Bearer {auth.api_key}'
+        Content-Type: application/json
+      body:
+        status: unsubscribed
+    input:
+      - {name: list_id, type: data, required: true}
+      - {name: email, type: email, required: true, help: {id: Huruf kecil semua}}
+    output:
+      member_id: id
+      email: email_address
+      status: status
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 500, 502, 503]
+  # DELETE /lists/{list_id}/members/{email}: archive (204). The contact can be re-added later; a permanent erasure
+  # (UU PDP deletion request) is the separate delete-permanent action, not in this connector.
+  - name: member_archive
+    label: {id: Arsipkan kontak, en: Archive a contact}
+    request:
+      method: DELETE
+      url: https://api.mailchimp.com/3.0/lists/{input.list_id}/members/{input.email}
+      headers:
+        Authorization: 'Bearer {auth.api_key}'
+    input:
+      - {name: list_id, type: data, required: true}
+      - {name: email, type: email, required: true, help: {id: Huruf kecil semua}}
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 500, 502, 503]
+  # POST /campaigns/{campaign_id}/actions/send (204). Sends the prepared campaign to its whole audience at once and cannot
+  # be undone: create and check the campaign in Mailchimp first. An RSS campaign follows its own schedule instead.
+  - name: campaign_send
+    label: {id: Kirim campaign, en: Send a campaign}
+    request:
+      method: POST
+      url: https://api.mailchimp.com/3.0/campaigns/{input.campaign_id}/actions/send
+      headers:
+        Authorization: 'Bearer {auth.api_key}'
+    input:
+      - {name: campaign_id, type: data, required: true, help: {id: 'ID campaign yang sudah disiapkan di Mailchimp. Terkirim ke seluruh audience, tidak bisa dibatalkan'}}
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429]
+    idempotency: input.campaign_id
+  # POST /automations/{workflow_id}/actions/start-all-emails (204): starts every email of a classic automation workflow.
+  - name: automation_start
+    label: {id: Jalankan automation, en: Start an automation}
+    request:
+      method: POST
+      url: https://api.mailchimp.com/3.0/automations/{input.workflow_id}/actions/start-all-emails
+      headers:
+        Authorization: 'Bearer {auth.api_key}'
+    input:
+      - {name: workflow_id, type: data, required: true, help: {id: ID workflow automation klasik}}
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 500, 502, 503]
+    idempotency: input.workflow_id
+limits:
+  rate: 10 simultaneous connections per user (Mailchimp's documented limit); a 429 means wait
+  note: {id: 'Kontak adalah data pribadi (UU PDP): hanya yang sudah opt-in'}
+experimental:
+  # Rule: the tags endpoint takes only subscriber_hash = MD5(lowercase email); the kernel has no md5, so it is listed here.
+  actions:
+    # NEEDS md5 of the lowercase email: the tags page documents only the hash (no email in the path). POST /lists/{list_id}/members/{email}/tags (204). tags is [{"name":"vip","status":"active"}]; inactive removes the tag.
+    # A tag that does not exist and is set active is created. is_syncing true stops automations from firing on the tag.
+    - name: member_tags_set
+      label: {id: Tambah atau hapus tag kontak, en: Add or remove contact tags}
+      request:
+        method: POST
+        url: https://api.mailchimp.com/3.0/lists/{input.list_id}/members/{input.subscriber_hash}/tags
+        headers:
+          Authorization: 'Bearer {auth.api_key}'
+          Content-Type: application/json
+        body:
+          tags: '{input.tags}'
+          is_syncing: '{input.is_syncing}'
+      input:
+        - {name: list_id, type: data, required: true}
+        - {name: subscriber_hash, type: data, required: true, help: {id: 'MD5 dari email huruf kecil (kernel belum punya md5)'}}
+        - {name: tags, type: json, required: true, help: {id: 'Contoh [{"name":"vip","status":"active"},{"name":"lama","status":"inactive"}]'}}
+        - {name: is_syncing, type: boolean, help: {id: 'true = automation berbasis tag tidak dijalankan'}}
+      retry:
+        max: 3
+        backoff: exponential
+        on: [429, 500, 502, 503]
+  # Not read by the kernel. The list webhook (Audience > Settings > Webhooks, or POST /lists/{list_id}/webhooks):
+  # events subscribe, unsubscribe, profile, cleaned (bounce), upemail, campaign; sources user, admin, api.
+  # Refused by the 0.5 kernel for two reasons, so it is not declared under triggers: (1) the body is
+  # application/x-www-form-urlencoded, not JSON (the kernel refuses a form body), with the nested shape type, fired_at,
+  # data[id], data[list_id], data[email], data[merges][FNAME], data[reason] ... (2) the optional HMAC (signing_enabled,
+  # secret shown once) is header X-Mailchimp-Signature: t=<unix seconds>,v1=<hex>, HMAC-SHA256(key=secret,
+  # message="<t>.<raw body>"), which verify: cannot express (a prefix-joined timestamp and a t=,v1= header).
+  webhook:
+    url: /hooks/<org>/mailchimp/list_event
+    one_url: true   # one URL per webhook receives every event the owner ticked (rule 12): one trigger, a type flow filter
+    body: application/x-www-form-urlencoded
+    verify:
+      header: X-Mailchimp-Signature
+      format: 't=<unix seconds>,v1=<hex>'
+      alg: hmac-sha256
+      key: signing_secret
+      message: '{t}.{raw_body}'
+      tolerance: 5m
+    trigger:
+      name: list_event
+      emit:
+        member_ref: data.id
+        type: type
+        fired_at: fired_at
+        list_id: data.list_id
+        email: data.email
+        reason: data.reason
+        first_name: data.merges.FNAME
+        last_name: data.merges.LNAME
+        action: data.action
+  md5:
+    note: 'md5(lower(email)) as a CEL function, or the contact_id from member_get, for member_tags_set.'
