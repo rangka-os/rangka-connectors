@@ -1,0 +1,2 @@
+{"MessageSid": "SMcontoh0000000000000000000000001", "AccountSid": "ACcontoh0000000000000000000000001", "From": "whatsapp:+6281200000001", "To": "whatsapp:+6281200000000", "Body": "Terima kasih", "NumMedia": "0", "ProfileName": "Pelanggan Contoh", "WaId": "6281200000001",
+ "confirmed": {"status": "received", "direction": "inbound", "from": "whatsapp:+6281200000001", "to": "whatsapp:+6281200000000", "body": "Terima kasih", "error_code": null, "error_message": null}}

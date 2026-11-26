@@ -1,0 +1,133 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Gupshup (WhatsApp Business API, self-serve app): send an approved template or a session text message, receive
+# customers' messages and the delivery events of what was sent (enqueued, sent, delivered, read, failed).
+# Docs: https://docs.gupshup.io/docs/template-messages (template send: POST /wa/api/v1/template/msg),
+# https://docs.gupshup.io/reference/session-text-message.md (session text: POST /wa/api/v1/msg),
+# https://docs.gupshup.io/docs/message-events.md (V2 message events), https://docs.gupshup.io/docs/text (inbound text),
+# https://docs.gupshup.io/docs/webhooks and https://docs.gupshup.io/docs/set-webhookcallback-url.md (callback URL).
+#
+# Auth: the account API key in the `apikey` header; requests are form-encoded (application/x-www-form-urlencoded),
+# `template` and `message` are JSON texts inside the form; the answer is JSON {status: "submitted", messageId}.
+#
+# Webhook: Gupshup posts one JSON shape per event, version 2: type "message" (inbound) or "message-event" (delivery),
+# all to the ONE callback URL the owner adds under Webhooks, and the kernel runs only the trigger named in the URL, so
+# there is ONE trigger, message_event. `kind` says which it is (message or status); the other shape's fields are null.
+# Gupshup documents NO signature, token or header for callbacks; the only protection it names is an IP allowlist (the
+# list comes from Gupshup support). The kernel cannot check an IP, and no status fetch is documented, so by rule 11
+# delivered, read and failed are the constant "false == true" and the raw `status` is exposed; the real expressions sit
+# under experimental. A flow must not treat this trigger as proof of delivery. Gupshup also asks for a 2xx answer.
+# message_ref is the Gupshup message id (the `messageId` of the send answer): `payload.gsId` on sent, delivered, read
+# and async failed events, `payload.id` on enqueued and sync failed. For an inbound message it is the WhatsApp id.
+name: gupshup
+label: {id: Gupshup}
+summary:
+  id: Kirim pesan template dan teks sesi WhatsApp lewat Gupshup, terima pesan pelanggan dan status pesan.
+  en: Send WhatsApp template and session text messages through Gupshup, receive customer messages and message events.
+category: messaging
+icon: whatsapp-line
+version: 0.1.0
+vendor: Gupshup
+docs: https://docs.gupshup.io/docs/template-messages
+hosts: [api.gupshup.io]
+auth:
+  type: token
+  fields:
+    - name: api_key
+      label: {id: API key}
+      secret: true
+      required: true
+      help: {id: 'Gupshup console > akun > API key'}
+    - name: source
+      label: {id: Nomor WhatsApp bisnis}
+      required: true
+      help: {id: 'Nomor terdaftar format E.164 tanpa +, misalnya 6281200000000'}
+    - name: app_name
+      label: {id: Nama aplikasi Gupshup}
+      required: true
+      help: {id: 'Nama app yang terhubung ke nomor (src.name)'}
+triggers:
+  - name: message_event
+    label: {id: Pesan masuk dan status pesan (Gupshup)}
+    via: webhook
+    emit:
+      kind: "type == 'message' ? 'message' : 'status'"
+      message_ref: "type == 'message' ? payload.id : ('gsId' in payload ? payload.gsId : payload.id)"
+      from: "type == 'message' ? payload.sender.phone : null"
+      text: "type == 'message' && payload.type == 'text' ? payload.payload.text : null"
+      message_type: "type == 'message' ? payload.type : null"
+      profile_name: "type == 'message' ? payload.sender.name : null"
+      # message-event: enqueued, failed, sent, delivered or read (raw, unauthenticated)
+      status: "type == 'message-event' ? payload.type : null"
+      to: "type == 'message-event' ? payload.destination : null"
+      error_code: "type == 'message-event' && payload.type == 'failed' ? payload.payload.code : null"
+      error: "type == 'message-event' && payload.type == 'failed' ? payload.payload.reason : null"
+      at: timestamp
+      # unverifiable callback: constant false (rule 11); the real flags are under experimental.flags
+      delivered: "false == true"
+      read: "false == true"
+      failed: "false == true"
+actions:
+  # https://docs.gupshup.io/docs/template-messages
+  - name: send_template
+    label: {id: Kirim pesan template}
+    request:
+      method: POST
+      url: https://api.gupshup.io/wa/api/v1/template/msg
+      headers: {apikey: '{auth.api_key}', Content-Type: application/x-www-form-urlencoded}
+      body:
+        source: '{auth.source}'
+        destination: '{input.to}'
+        template: '{input.template}'
+        'src.name': '{auth.app_name}'
+        channel: whatsapp
+    input:
+      - {name: to, type: phone, required: true, help: {id: 'Nomor tujuan tanpa +, misalnya 6281200000001'}}
+      - {name: template, type: data, required: true, help: {id: 'Teks JSON {"id":"<id template>","params":["nilai1","nilai2"]}, parameter sesuai urutan'}}
+      - {name: idempotency_key, type: data}
+    output:
+      message_ref: messageId
+      status: status
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 500, 502, 503]
+    idempotency: input.idempotency_key
+  # Only inside the 24-hour window after the customer's last message.
+  # https://docs.gupshup.io/reference/session-text-message.md
+  - name: send_text
+    label: {id: Kirim pesan teks (jendela 24 jam)}
+    request:
+      method: POST
+      url: https://api.gupshup.io/wa/api/v1/msg
+      headers: {apikey: '{auth.api_key}', Content-Type: application/x-www-form-urlencoded}
+      body:
+        source: '{auth.source}'
+        destination: '{input.to}'
+        message: '{input.message}'
+        'src.name': '{auth.app_name}'
+        channel: whatsapp
+    input:
+      - {name: to, type: phone, required: true}
+      - {name: message, type: data, required: true, help: {id: 'Teks JSON {"type":"text","text":"Halo"}'}}
+      - {name: idempotency_key, type: data}
+    output:
+      message_ref: messageId
+      status: status
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 500, 502, 503]
+    idempotency: input.idempotency_key
+limits:
+  note: {id: 'Template hanya untuk pengguna yang sudah opt-in. Pesan teks bebas hanya dalam jendela 24 jam.'}
+experimental:
+  request_body_encoding: form
+  # What the flags would be once the callback can be authenticated (an IP allowlist check, or a signature Gupshup adds).
+  flags:
+    delivered: "type == 'message-event' && (payload.type == 'delivered' || payload.type == 'read')"
+    read: "type == 'message-event' && payload.type == 'read'"
+    failed: "type == 'message-event' && payload.type == 'failed'"
+  webhook_verify:
+    needs: source IP allowlist (addresses from Gupshup support) or a callback secret; neither is documented as a header
+  webhook_split:
+    by: type == 'message' routes to message_received, message-event to message_status

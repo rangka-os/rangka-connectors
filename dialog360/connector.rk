@@ -1,0 +1,133 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# 360dialog (WhatsApp Business Solution Provider, Cloud API on waba-v2.360dialog.io): send an approved template or a
+# session text message, receive customers' messages and delivery status (sent, delivered, read, failed).
+# Docs: https://docs.360dialog.com/docs/waba-messaging/messaging (send),
+# https://docs.360dialog.com/docs/messaging-api/api-reference/messages.md (auth header, bodies, answer),
+# https://docs.360dialog.com/docs/messaging/webhook/webhook-reference.md (payloads),
+# https://docs.360dialog.com/docs/waba-messaging/webhook and https://docs.360dialog.com/docs/hub/webhook-url.md (webhook setup).
+#
+# Auth: the channel's API key in the D360-API-KEY header.
+#
+# Webhook: 360dialog forwards the Meta Cloud API payloads unchanged (entry[].changes[].value with messages[] or
+# statuses[]) and has no signature. It lets the owner set custom headers on the webhook, and documents Basic auth as
+# the way to require authentication, so the owner sets an Authorization header and the connector compares it with
+# auth.webhook_authorization (a shared static header: verified under rule 11, so delivered/read/failed are real flags).
+# ONE webhook URL exists per phone number (or per WABA) and it receives messages and statuses alike, and the kernel
+# runs only the trigger named in the URL, so there is ONE trigger, message_event, one item per `value` block. `kind`
+# says which shape it is (message or status); the fields of the other shape are null. A flow filters on kind.
+# A `value` block normally holds one message or one status; the first is read (see README, Needs from the kernel).
+name: dialog360
+label: {id: 360dialog}
+summary:
+  id: Kirim pesan template dan teks sesi WhatsApp lewat 360dialog, terima pesan pelanggan dan status terkirimnya.
+  en: Send WhatsApp template and session text messages through 360dialog, receive customer messages and delivery status.
+category: messaging
+icon: whatsapp-line
+version: 0.1.0
+vendor: 360dialog
+docs: https://docs.360dialog.com/docs/waba-messaging/messaging
+hosts: [waba-v2.360dialog.io]
+auth:
+  type: token
+  fields:
+    - name: api_key
+      label: {id: API key}
+      secret: true
+      required: true
+      help: {id: '360dialog Hub > nomor WhatsApp > API Settings > API key'}
+    - name: webhook_authorization
+      label: {id: Header Authorization webhook}
+      secret: true
+      required: true
+      help: {id: 'Nilai utuh header Authorization yang Anda daftarkan di webhook 360dialog, misalnya "Basic " + base64(user:sandi)'}
+triggers:
+  - name: message_event
+    label: {id: Pesan masuk dan status pesan (360dialog)}
+    via: webhook
+    verify:
+      header: authorization
+      equals: auth.webhook_authorization
+    for_each: entry[].changes[].value
+    emit:
+      kind: "'messages' in item ? 'message' : 'status'"
+      # inbound: the wamid of the customer's message; status: the wamid of our message (same id the send answer gave)
+      message_ref: "'messages' in item ? item.messages[0].id : item.statuses[0].id"
+      from: "'messages' in item ? item.messages[0].from : null"
+      text: "'messages' in item && item.messages[0].type == 'text' ? item.messages[0].text.body : null"
+      message_type: "'messages' in item ? item.messages[0].type : null"
+      profile_name: "'messages' in item ? item.contacts[0].profile.name : null"
+      status: "'statuses' in item ? item.statuses[0].status : null"
+      to: "'statuses' in item ? item.statuses[0].recipient_id : null"
+      at: "'messages' in item ? item.messages[0].timestamp : item.statuses[0].timestamp"
+      error_code: "'statuses' in item && 'errors' in item.statuses[0] ? item.statuses[0].errors[0].code : null"
+      error: "'statuses' in item && 'errors' in item.statuses[0] ? item.statuses[0].errors[0].title : null"
+      # read implies delivered; both are false for an inbound message
+      delivered: "'statuses' in item && (item.statuses[0].status == 'delivered' || item.statuses[0].status == 'read')"
+      read: "'statuses' in item && item.statuses[0].status == 'read'"
+      failed: "'statuses' in item && item.statuses[0].status == 'failed'"
+actions:
+  # https://docs.360dialog.com/docs/messaging-api/api-reference/messages.md
+  - name: send_template
+    label: {id: Kirim pesan template}
+    request:
+      method: POST
+      url: https://waba-v2.360dialog.io/messages
+      headers: {D360-API-KEY: '{auth.api_key}', Content-Type: application/json}
+      body:
+        messaging_product: whatsapp
+        recipient_type: individual
+        to: '{input.to}'
+        type: template
+        template:
+          name: '{input.template}'
+          language: {code: '{input.language}'}
+          components: '{input.components}'
+    input:
+      - {name: to, type: phone, required: true, help: {id: 'Nomor tujuan format internasional, misalnya 6281200000001'}}
+      - {name: template, type: data, required: true}
+      - {name: language, type: data, required: true, help: {id: 'Kode bahasa template, misalnya id atau en_US'}}
+      - {name: components, type: json}
+      - {name: idempotency_key, type: data}
+    output:
+      message_ref: messages[0].id
+      status: messages[0].message_status
+      wa_id: contacts[0].wa_id
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 500, 502, 503]
+    idempotency: input.idempotency_key
+  # Only inside the 24-hour window after the customer's last message.
+  - name: send_text
+    label: {id: Kirim pesan teks (jendela 24 jam)}
+    request:
+      method: POST
+      url: https://waba-v2.360dialog.io/messages
+      headers: {D360-API-KEY: '{auth.api_key}', Content-Type: application/json}
+      body:
+        messaging_product: whatsapp
+        recipient_type: individual
+        to: '{input.to}'
+        type: text
+        text: {body: '{input.text}'}
+    input:
+      - {name: to, type: phone, required: true}
+      - {name: text, type: text, required: true}
+      - {name: idempotency_key, type: data}
+    output:
+      message_ref: messages[0].id
+      status: messages[0].message_status
+      wa_id: contacts[0].wa_id
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 500, 502, 503]
+    idempotency: input.idempotency_key
+limits:
+  note: {id: 'Pesan di luar jendela 24 jam wajib template yang disetujui. Webhook harus dijawab 200 dalam 5 detik; 360dialog mengulang sampai 7 hari.'}
+experimental:
+  # Not read by the kernel: split one webhook URL into per-type triggers, and read every item of a block.
+  webhook_split:
+    by: '"messages" in value ? message_received : message_status'
+    note: one URL per number, so the kernel would route inside the connector
+  for_each_nested: entry[].changes[].value.messages[] and entry[].changes[].value.statuses[] in one trigger

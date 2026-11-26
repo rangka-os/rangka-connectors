@@ -1,0 +1,54 @@
+{
+ "message_event_inbound.json": {
+  "kind": "message",
+  "message_ref": "wamid.CONTOH0009",
+  "from": "6281200000001",
+  "text": "Terima kasih",
+  "message_type": "text",
+  "profile_name": "Pelanggan Contoh",
+  "status": null,
+  "delivered": false,
+  "read": false,
+  "failed": false
+ },
+ "message_event.json": {
+  "kind": "status",
+  "message_ref": "GSID-CONTOH-0001",
+  "status": "delivered",
+  "to": "6281200000001",
+  "delivered": false,
+  "read": false,
+  "failed": false,
+  "text": null
+ },
+ "message_event_enqueued.json": {
+  "kind": "status",
+  "message_ref": "GSID-CONTOH-0001",
+  "status": "enqueued",
+  "failed": false
+ },
+ "message_event_sent.json": {
+  "message_ref": "GSID-CONTOH-0001",
+  "status": "sent"
+ },
+ "message_event_read.json": {
+  "message_ref": "GSID-CONTOH-0001",
+  "status": "read",
+  "read": false,
+  "delivered": false
+ },
+ "message_event_failed.json": {
+  "message_ref": "GSID-CONTOH-0001",
+  "status": "failed",
+  "failed": false,
+  "error_code": 470
+ },
+ "send_template.json": {
+  "message_ref": "GSID-CONTOH-0001",
+  "status": "submitted"
+ },
+ "send_text.json": {
+  "message_ref": "GSID-CONTOH-0001",
+  "status": "submitted"
+ }
+}

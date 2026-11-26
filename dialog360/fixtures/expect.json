@@ -1,0 +1,9 @@
+{
+  "message_event.json": {"kind": "message", "message_ref": "wamid.CONTOH0001", "from": "6281200000001", "text": "Terima kasih", "message_type": "text", "profile_name": "Pelanggan Contoh", "status": null, "delivered": false, "read": false, "failed": false, "error_code": null},
+  "message_event_delivered.json": {"kind": "status", "message_ref": "wamid.CONTOH0002", "status": "delivered", "to": "6281200000001", "delivered": true, "read": false, "failed": false, "text": null, "from": null},
+  "message_event_read.json": {"kind": "status", "status": "read", "delivered": true, "read": true, "failed": false},
+  "message_event_sent.json": {"kind": "status", "status": "sent", "delivered": false, "read": false, "failed": false},
+  "message_event_failed.json": {"kind": "status", "status": "failed", "delivered": false, "read": false, "failed": true, "error_code": 131026, "error": "Message undeliverable"},
+  "send_template.json": {"message_ref": "wamid.CONTOH0002", "status": "accepted", "wa_id": "6281200000001"},
+  "send_text.json": {"message_ref": "wamid.CONTOH0002", "status": "accepted"}
+}

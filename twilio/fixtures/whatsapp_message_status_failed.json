@@ -1,0 +1,18 @@
+{
+ "MessageSid": "SMcontoh0000000000000000000000002",
+ "MessageStatus": "undelivered",
+ "AccountSid": "ACcontoh0000000000000000000000001",
+ "From": "whatsapp:+6281200000000",
+ "To": "whatsapp:+6281200000001",
+ "ChannelPrefix": "whatsapp",
+ "ErrorCode": "63016",
+ "confirmed": {
+  "status": "undelivered",
+  "direction": "outbound-api",
+  "from": "whatsapp:+6281200000000",
+  "to": "whatsapp:+6281200000001",
+  "body": "Pesanan siap",
+  "error_code": 63016,
+  "error_message": "Failed to send freeform message because you are outside the allowed window"
+ }
+}

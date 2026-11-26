@@ -1,0 +1,65 @@
+{
+ "object": "whatsapp_business_account",
+ "entry": [
+  {
+   "id": "WABA_CONTOH",
+   "changes": [
+    {
+     "field": "messages",
+     "value": {
+      "messaging_product": "whatsapp",
+      "metadata": {
+       "display_phone_number": "6281200000000",
+       "phone_number_id": "PNID_CONTOH"
+      },
+      "contacts": [
+       {
+        "profile": {
+         "name": "Pelanggan Contoh"
+        },
+        "wa_id": "6281200000001"
+       }
+      ],
+      "messages": [
+       {
+        "from": "6281200000001",
+        "id": "wamid.CONTOH0001",
+        "timestamp": "1795600000",
+        "type": "text",
+        "text": {
+         "body": "Terima kasih"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "item": {
+  "messaging_product": "whatsapp",
+  "metadata": {
+   "display_phone_number": "6281200000000",
+   "phone_number_id": "PNID_CONTOH"
+  },
+  "contacts": [
+   {
+    "profile": {
+     "name": "Pelanggan Contoh"
+    },
+    "wa_id": "6281200000001"
+   }
+  ],
+  "messages": [
+   {
+    "from": "6281200000001",
+    "id": "wamid.CONTOH0001",
+    "timestamp": "1795600000",
+    "type": "text",
+    "text": {
+     "body": "Terima kasih"
+    }
+   }
+  ]
+ }
+}

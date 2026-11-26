@@ -1,0 +1,10 @@
+{
+  "whatsapp_message_received.json": {"message_ref": "SMcontoh0000000000000000000000001", "from": "whatsapp:+6281200000001", "text": "Terima kasih", "kind": "text", "profile_name": "Pelanggan Contoh", "delivered": false, "read": false, "failed": false},
+  "whatsapp_message_status.json": {"message_ref": "SMcontoh0000000000000000000000002", "status": "delivered", "delivered": true, "read": false, "failed": false, "error_code": null},
+  "whatsapp_message_status_read.json": {"status": "read", "delivered": true, "read": true, "failed": false},
+  "whatsapp_message_status_sent.json": {"status": "sent", "delivered": false, "read": false, "failed": false},
+  "whatsapp_message_status_failed.json": {"status": "undelivered", "delivered": false, "read": false, "failed": true, "error_code": 63016},
+  "whatsapp_send_template.json": {"message_ref": "SMcontoh0000000000000000000000002", "status": "queued"},
+  "whatsapp_send_text.json": {"message_ref": "SMcontoh0000000000000000000000002", "status": "queued"},
+  "get_message.json": {"status": "read", "direction": "outbound-api"}
+}

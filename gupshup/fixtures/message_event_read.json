@@ -1,0 +1,15 @@
+{
+ "app": "AppContoh",
+ "timestamp": 1795600000000,
+ "version": 2,
+ "type": "message-event",
+ "payload": {
+  "id": "wamid.CONTOH0002",
+  "gsId": "GSID-CONTOH-0001",
+  "type": "read",
+  "destination": "6281200000001",
+  "payload": {
+   "ts": 1795600003
+  }
+ }
+}

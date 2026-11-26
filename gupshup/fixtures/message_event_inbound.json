@@ -1,0 +1,20 @@
+{
+ "app": "AppContoh",
+ "timestamp": 1795600000000,
+ "version": 2,
+ "type": "message",
+ "payload": {
+  "id": "wamid.CONTOH0009",
+  "source": "6281200000001",
+  "type": "text",
+  "payload": {
+   "text": "Terima kasih"
+  },
+  "sender": {
+   "phone": "6281200000001",
+   "name": "Pelanggan Contoh",
+   "country_code": "62",
+   "dial_code": "81200000001"
+  }
+ }
+}
