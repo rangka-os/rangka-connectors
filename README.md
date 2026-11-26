@@ -188,6 +188,13 @@ Part of the Rangka family: [rangka-os](https://github.com/rangka-os/rangka-os) Â
 | [`intercom`](intercom/connector.rk) | Intercom: Open tickets from an invoice or order, reply or add a note, read status and receive ticket updates in Intercom. | `ticket_event` | `create_ticket`, `get_ticket`, `reply_ticket` | Spec |
 | [`calendly`](calendly/connector.rk) | Calendly: Turn Calendly bookings into appointments and follow cancellations. | `booking_notified` | `get_current_user`, `list_events`, `get_event`, `get_invitee`, `list_invitees`, `cancel_event`, `create_webhook_subscription`, `list_webhook_subscriptions` | Spec (needs kernel features, see README) |
 | [`cal_com`](cal_com/connector.rk) | Cal.com: Turn Cal.com bookings into appointments and follow cancellations and reschedules. | `booking_notified` | `list_bookings`, `get_booking`, `cancel_booking`, `reschedule_booking` | Spec (needs kernel features, see README) |
+| [`talenta`](talenta/connector.rk) | Mekari: Import employees, pull attendance, time off and payroll totals from Mekari Talenta (waiting for HMAC signing in the kernel). | none | `list_employees`, `get_employee`, `create_employee`, `list_attendance_activities`, `list_time_off`, `get_payroll_report`, `list_payslips`, `get_payroll_info` | Spec (needs kernel features, see README) |
+| [`gadjian`](gadjian/connector.rk) | Gadjian (API host unconfirmed): Pull employees, payroll slips (income and deduction components) and attendance from Gadjian through the Open API v2. | none | `list_employees`, `propose_employee_update`, `list_payrolls`, `get_payroll`, `add_income`, `update_income`, `delete_income`, `add_deduction`, `update_deduction`, `delete_deduction`, `list_attendances`, `get_attendance`, `set_attendance` | Spec (needs kernel features, see README) |
+| [`linovhr`](linovhr/README.md) | LinovHR (research note) | none | none | Research note |
+| [`jobstreet`](jobstreet/README.md) | JobStreet (SEEK API) (research note) | none | none | Research note |
+| [`glints`](glints/README.md) | Glints (research note) | none | none | Research note |
+| [`kalibrr`](kalibrr/README.md) | Kalibrr (research note) | none | none | Research note |
+| [`linkedin_jobs`](linkedin_jobs/README.md) | LinkedIn Jobs (Job Posting API, Apply Connect) (research note) | none | none | Research note |
 
 Specs with a `fixtures/` folder are checked without network or account: `python3 tests/check_fixtures.py` (needs PyYAML) resolves
 every emit and output against the synthetic payloads and the values pinned in `fixtures/expect.json`.
