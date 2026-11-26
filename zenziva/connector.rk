@@ -1,0 +1,167 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Zenziva (Indonesia): SMS masking, SMS OTP (priority lane), text-to-voice, balance, and a WhatsApp delivery-status webhook.
+# Docs (official, read 27 Nov 2026): https://www.zenziva.id/dokumentasi/  (sections "Zenziva Console" and "Callback")
+#   send SMS     POST {console}/masking/api/sendsms/    {userkey, passkey, to, message}  message <= 400 chars
+#   send OTP     POST {console}/masking/api/sendOTP/    same body; separate high-priority queue
+#   text to voice POST {console}/voice/api/sendvoice/   same body; message <= 250 chars
+#   balance      GET  {console}/api/balance/            userkey, passkey as query parameters
+#   WA status    webhook POST JSON {type, messageId, status}  (status SENT | DELIVERED | READED | FAILED)
+# Auth: userkey + passkey travel in the request (JSON body for the POSTs, query for balance). Both are secrets. The kernel
+# refuses secrets in a body, so only get_balance (query, allow_secret_in: [query], warning accepted) and the WhatsApp status
+# trigger are active; send_sms, send_otp and send_voice are written out under experimental.actions_needing_body_secret.
+# Host: the docs write {CONSOLE_BASEURL} and give no literal host; it is per account, so the owner enters it as
+# auth.console_host (rule 13). The kernel drops templated hosts, so no hosts: is declared (experimental.hosts_needed).
+# Answers: HTTP is not the signal. Success is the body `status: "1"` with `text: "Success"`; other status values are not
+# listed in the docs, so a flow checks `ok` of the answer.
+# Acceptance is not delivery: the send answer returns messageId. The docs describe NO delivery report for SMS, OTP or
+# voice (only WhatsApp has a status callback), so an SMS outcome cannot be read back (README open points).
+# WEBHOOK VERIFICATION: Zenziva documents no signature, secret or header on the callback, so it cannot be verified
+# (rule 11): delivered and failed are the constant false, status is emitted raw; real expressions under experimental.flags.
+# ONE URL: the callback has one URL field in the console, one trigger `wa_status` (rule 12).
+# Idempotency: none at Zenziva; the kernel's key is input.message_ref. The vendor's messageId is the message_ref of answers.
+name: zenziva
+label: {id: Zenziva}
+summary:
+  id: Kirim SMS masking, SMS OTP dan telepon suara lewat Zenziva, cek saldo, dan terima status pengiriman WhatsApp.
+  en: Send masked SMS, SMS OTP and voice calls through Zenziva, check the balance, and receive WhatsApp delivery status.
+category: messaging
+icon: message-2-line
+version: 0.1.0
+vendor: Zenziva
+docs: https://www.zenziva.id/dokumentasi/
+auth:
+  type: token
+  fields:
+    - name: console_host
+      label: {id: Host Console Zenziva, en: Zenziva console host}
+      required: true
+      help: {id: 'Host akun Zenziva Console Anda tanpa https://, seperti yang tertulis di dokumentasi akun ({CONSOLE_BASEURL})'}
+    - name: userkey
+      label: {id: Userkey}
+      secret: true
+      required: true
+      help: {id: 'Dashboard Zenziva > Setting API > Userkey'}
+    - name: passkey
+      label: {id: Passkey}
+      secret: true
+      required: true
+      help: {id: 'Dashboard Zenziva > Setting API > Passkey'}
+triggers:
+  # Console > webhook URL. Payload from the docs: {"type": "whatsapp", "messageId": "594512", "status": "Delivered"}
+  - name: wa_status
+    label: {id: Status pengiriman WhatsApp (Zenziva), en: WhatsApp delivery status (Zenziva)}
+    via: webhook
+    emit:
+      message_ref: messageId
+      type: type
+      status: status
+      delivered: 'false == true'
+      failed: 'false == true'
+actions:
+  # https://www.zenziva.id/dokumentasi/ (Cek balance): GET with query parameters.
+  - name: get_balance
+    label: {id: Cek saldo, en: Check balance}
+    allow_secret_in: [query]
+    request:
+      method: GET
+      url: https://{auth.console_host}/api/balance/
+      query:
+        userkey: '{auth.userkey}'
+        passkey: '{auth.passkey}'
+    output:
+      ok: status == '1'
+      balance: balance
+      status: status
+      text: text
+limits:
+  note:
+    id: 'Batas kecepatan tidak dipublikasikan. Pesan maksimal 400 karakter (SMS/OTP) dan 250 karakter (suara).'
+    en: 'No rate limit published. Messages are capped at 400 characters (SMS/OTP) and 250 (voice).'
+experimental:
+  hosts_needed: "the account's console host (auth.console_host), https only, in the allowlist for this connector"
+  flags:
+    delivered: "status == 'DELIVERED' || status == 'READED'"
+    failed: "status == 'FAILED'"
+    note: the docs give mixed casing ("Delivered" in the example, DELIVERED in the list), so compare case-insensitively
+  needs_verification: a shared secret or signature on the callback, which Zenziva does not document
+  waba_unified: POST {WABA_BASEURL}/api/messages/v1/send with an X-API-Key header (a different auth and host); not covered
+  # Spec-ready, NOT active: the docs send userkey and passkey in the JSON BODY of these three POSTs, and the 0.5 kernel
+  # refuses secrets in a body (secret_misplaced; allow_secret_in takes only `query`). Needs allow_secret_in: [body] (or the
+  # docs' own header option, if Zenziva adds one). Each action below is the full action as it would be written; fixtures
+  # send_sms.json, send_otp.json and send_voice.json are kept for the day they are enabled.
+  actions_needing_body_secret:
+    # https://www.zenziva.id/dokumentasi/ (Kirim SMS). `to` as 08... (the docs' example).
+    - name: send_sms
+      label: {id: Kirim SMS masking, en: Send masked SMS}
+      request:
+        method: POST
+        url: https://{auth.console_host}/masking/api/sendsms/
+        headers:
+          Content-Type: application/json
+        body:
+          userkey: '{auth.userkey}'
+          passkey: '{auth.passkey}'
+          to: '{input.to}'
+          message: '{input.text}'
+      input:
+        - {name: to, type: phone, required: true, help: {id: 'Satu nomor tujuan, contoh 08120000000'}}
+        - {name: text, type: text, required: true, help: {id: 'Maksimal 400 karakter'}}
+        - {name: message_ref, type: data, required: true, help: {id: 'ID unik pesan dari kita, kunci idempotensi kernel'}}
+      output:
+        ok: status == '1'
+        message_ref: messageId
+        to: to
+        status: status
+        text: text
+      retry: {max: 1, backoff: exponential, on: [429]}
+      idempotency: input.message_ref
+    # https://www.zenziva.id/dokumentasi/ (Kirim SMS OTP): same body, high-priority lane. The code is part of `text`.
+    - name: send_otp
+      label: {id: Kirim SMS OTP, en: Send an SMS OTP}
+      request:
+        method: POST
+        url: https://{auth.console_host}/masking/api/sendOTP/
+        headers:
+          Content-Type: application/json
+        body:
+          userkey: '{auth.userkey}'
+          passkey: '{auth.passkey}'
+          to: '{input.to}'
+          message: '{input.text}'
+      input:
+        - {name: to, type: phone, required: true}
+        - {name: text, type: text, required: true, help: {id: 'Isi pesan beserta kode, contoh "Kode Anda 385948". Maksimal 400 karakter'}}
+        - {name: message_ref, type: data, required: true}
+      output:
+        ok: status == '1'
+        message_ref: messageId
+        to: to
+        status: status
+        text: text
+      retry: {max: 1, backoff: exponential, on: [429]}
+      idempotency: input.message_ref
+    # https://www.zenziva.id/dokumentasi/ (Text to Voice): calls the number and reads the text aloud.
+    - name: send_voice
+      label: {id: Telepon suara (text to voice), en: Text-to-voice call}
+      request:
+        method: POST
+        url: https://{auth.console_host}/voice/api/sendvoice/
+        headers:
+          Content-Type: application/json
+        body:
+          userkey: '{auth.userkey}'
+          passkey: '{auth.passkey}'
+          to: '{input.to}'
+          message: '{input.text}'
+      input:
+        - {name: to, type: phone, required: true}
+        - {name: text, type: text, required: true, help: {id: 'Maksimal 250 karakter'}}
+        - {name: message_ref, type: data, required: true}
+      output:
+        ok: status == '1'
+        message_ref: messageId
+        to: to
+        status: status
+        text: text
+      retry: {max: 1, backoff: exponential, on: [429]}
+      idempotency: input.message_ref

@@ -1,0 +1,13 @@
+{
+  "msisdn": "62812000000013",
+  "to": "Contoh",
+  "network-code": "51010",
+  "messageId": "0A0000000123ABCD1",
+  "price": "0.03330000",
+  "status": "delivered",
+  "scts": "2611271530",
+  "err-code": "0",
+  "api-key": "contoh",
+  "message-timestamp": "2026-11-27 08:30:00",
+  "client-ref": "sms-contoh-1"
+}

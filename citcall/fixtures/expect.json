@@ -1,0 +1,44 @@
+{
+ "send_miscall_otp.json": {
+  "ok": true,
+  "message_ref": "20261127083044690027711524",
+  "token": "622120000011",
+  "to": "+62812000000011"
+ },
+ "send_sms.json": {
+  "ok": true,
+  "message_ref": "20261127152922",
+  "price": "450"
+ },
+ "send_sms_otp.json": {
+  "ok": true,
+  "message_ref": "20261127152923"
+ },
+ "delivery_report_miscall.json": {
+  "kind": "miscall",
+  "message_ref": "20261127083044690027711524",
+  "client_ref": "otp-contoh-1",
+  "dial_status": "ANSWERED",
+  "call_status": "CALLED",
+  "description": null,
+  "delivered": false,
+  "failed": false
+ },
+ "delivery_report_sms.json": {
+  "kind": "sms",
+  "message_ref": "20261127152922",
+  "result": "1",
+  "description": "Delivered",
+  "dial_status": null,
+  "msisdn": null,
+  "delivered": false,
+  "failed": false
+ },
+ "delivery_report_sms_failed.json": {
+  "kind": "sms",
+  "result": "0",
+  "client_ref": null,
+  "delivered": false,
+  "failed": false
+ }
+}

@@ -1,0 +1,10 @@
+{
+  "msisdn": "62812000000014",
+  "to": "Contoh",
+  "messageId": "0A0000000123ABCD2",
+  "price": "0.00000000",
+  "status": "failed",
+  "scts": "2611271531",
+  "err-code": "3",
+  "message-timestamp": "2026-11-27 08:31:00"
+}

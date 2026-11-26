@@ -1,0 +1,32 @@
+{
+ "send_sms.json": {
+  "ok": true,
+  "message_ref": "157365",
+  "status": "1"
+ },
+ "send_otp.json": {
+  "ok": true,
+  "message_ref": "157366"
+ },
+ "send_voice.json": {
+  "ok": true,
+  "message_ref": "157367"
+ },
+ "get_balance.json": {
+  "ok": true,
+  "balance": "999999"
+ },
+ "wa_status.json": {
+  "message_ref": "594512",
+  "type": "whatsapp",
+  "status": "Delivered",
+  "delivered": false,
+  "failed": false
+ },
+ "wa_status_failed.json": {
+  "message_ref": "594513",
+  "status": "FAILED",
+  "delivered": false,
+  "failed": false
+ }
+}

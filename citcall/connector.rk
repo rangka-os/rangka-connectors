@@ -1,0 +1,159 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Citcall (Indonesia): miscall OTP (a missed call whose caller number is the one-time code), SMS and SMS OTP, with a
+# delivery report callback.
+# Docs (official, read 27 Nov 2026): https://docs.citcall.com  (sections Authorization, API reference, Callback, Response Code)
+#   miscall OTP  POST https://citcall.pub/v3/motp    {msisdn, retry 0-4, callback_url?, client_id?}
+#   SMS          POST https://citcall.pub/v3/sms     {msisdn, senderid, text, callback_url?, client_id?}
+#   SMS OTP      POST https://citcall.pub/v3/smsotp  same body as SMS
+#   alternate host https://pub.citcall.com
+# Auth: `Authorization: Apikey <key>` (the docs recommend it; Basic is discouraged). The server IP must be whitelisted in
+# dashboard.citcall.com. Bodies are JSON. A failed request answers with `rc` != 0 (code table: 14 insufficient balance, 42 invalid
+# msisdn, 44 sender id closed, 96 API key not found, 98 authorization failed, ...), so a flow checks `ok` of the answer.
+# Miscall OTP: the answer's `token` is the caller number the user's phone will show; the user types its last digits and
+# the flow compares them with `token` itself. The docs have no verify endpoint and no balance endpoint, so there are none here.
+# Acceptance is not delivery: the delivery report comes through the callback (trxid).
+# WEBHOOK VERIFICATION: the callback carries no signature or secret (only IP whitelisting on the sending side is described), so it
+# cannot be verified (rule 11): delivered and failed are constant false and the raw result fields are emitted; real expressions
+# under experimental.flags. A flow takes the outcome only from its own record of the send.
+# ONE URL, ONE TRIGGER (rule 12): the callback URL is a single default in the dashboard (or callback_url per request) and
+# the three report shapes arrive on it, so `delivery_report` emits all of them (`kind` = miscall | sms) with nullable fields.
+# Idempotency: Citcall has none; the kernel's key is input.message_ref, which is also sent as client_id and returned in the callback.
+name: citcall
+label: {id: Citcall}
+summary:
+  id: Kirim OTP missed call, SMS dan SMS OTP lewat Citcall dan terima laporan pengiriman.
+  en: Send missed-call OTP, SMS and SMS OTP through Citcall and receive delivery reports.
+category: messaging
+icon: message-2-line
+version: 0.1.0
+vendor: Citcall
+docs: https://docs.citcall.com
+hosts: [citcall.pub, pub.citcall.com]
+auth:
+  type: token
+  fields:
+    - name: api_key
+      label: {id: API key, en: API key}
+      secret: true
+      required: true
+      help: {id: 'Login portal.citcall.com untuk membuat API key. Daftarkan juga IP server di dashboard.citcall.com'}
+triggers:
+  # Dashboard > default callback URL. Fields: https://docs.citcall.com (Callback). Retries are not described.
+  - name: delivery_report
+    label: {id: Laporan pengiriman Citcall, en: Citcall delivery report}
+    via: webhook
+    emit:
+      kind: "'dial_status' in body ? 'miscall' : 'sms'"
+      message_ref: trxid
+      client_ref: "'client_id' in body ? client_id : null"
+      result: result
+      description: "'description' in body ? description : null"
+      rc: "'rc' in body ? rc : null"
+      msisdn: "'msisdn' in body ? msisdn : null"
+      via: "'via' in body ? via : null"
+      dial_status: "'dial_status' in body ? dial_status : null"
+      call_status: "'call_status' in body ? call_status : null"
+      price: price
+      currency: "'currency' in body ? currency : null"
+      reported_at: reported_date_iso
+      delivered: 'false == true'
+      failed: 'false == true'
+actions:
+  # https://docs.citcall.com (Miscall OTP). retry = how many times Citcall redials (0-4).
+  - name: send_miscall_otp
+    label: {id: Kirim OTP missed call, en: Send a missed-call OTP}
+    request:
+      method: POST
+      url: https://citcall.pub/v3/motp
+      headers:
+        Authorization: 'Apikey {auth.api_key}'
+        Content-Type: application/json
+        Accept: application/json
+      body:
+        msisdn: '{input.to}'
+        retry: '{input.retry}'
+        client_id: '{input.message_ref}'
+    input:
+      - {name: to, type: phone, required: true, help: {id: 'Nomor tujuan format internasional, contoh +6281200000000'}}
+      - {name: retry, type: data, required: true, default: '0', help: {id: 'Jumlah panggilan ulang, 0 sampai 4'}}
+      - {name: message_ref, type: data, required: true, help: {id: 'ID unik dari kita, dikirim sebagai client_id'}}
+    output:
+      ok: rc == 0
+      rc: rc
+      message_ref: trxid
+      to: msisdn
+      token: token
+      gateway: gateway
+    retry: {max: 1, backoff: exponential, on: [429]}
+    idempotency: input.message_ref
+  # https://docs.citcall.com (SMS). senderid must be an approved sender id (code 44 = closed).
+  - name: send_sms
+    label: {id: Kirim SMS, en: Send an SMS}
+    request:
+      method: POST
+      url: https://citcall.pub/v3/sms
+      headers:
+        Authorization: 'Apikey {auth.api_key}'
+        Content-Type: application/json
+        Accept: application/json
+      body:
+        msisdn: '{input.to}'
+        senderid: '{input.sender_id}'
+        text: '{input.text}'
+        client_id: '{input.message_ref}'
+    input:
+      - {name: to, type: phone, required: true}
+      - {name: sender_id, type: data, required: true, help: {id: 'Sender ID yang sudah disetujui Citcall'}}
+      - {name: text, type: text, required: true}
+      - {name: message_ref, type: data, required: true}
+    output:
+      ok: rc == 0
+      rc: rc
+      info: info
+      message_ref: trxid
+      to: msisdn
+      sms_count: sms_count
+      currency: currency
+      price: price
+    retry: {max: 1, backoff: exponential, on: [429]}
+    idempotency: input.message_ref
+  # https://docs.citcall.com (SMS OTP): same request and answer as SMS, on the OTP route.
+  - name: send_sms_otp
+    label: {id: Kirim SMS OTP, en: Send an SMS OTP}
+    request:
+      method: POST
+      url: https://citcall.pub/v3/smsotp
+      headers:
+        Authorization: 'Apikey {auth.api_key}'
+        Content-Type: application/json
+        Accept: application/json
+      body:
+        msisdn: '{input.to}'
+        senderid: '{input.sender_id}'
+        text: '{input.text}'
+        client_id: '{input.message_ref}'
+    input:
+      - {name: to, type: phone, required: true}
+      - {name: sender_id, type: data, required: true}
+      - {name: text, type: text, required: true, help: {id: 'Isi pesan beserta kode OTP'}}
+      - {name: message_ref, type: data, required: true}
+    output:
+      ok: rc == 0
+      rc: rc
+      info: info
+      message_ref: trxid
+      to: msisdn
+      sms_count: sms_count
+      currency: currency
+      price: price
+    retry: {max: 1, backoff: exponential, on: [429]}
+    idempotency: input.message_ref
+limits:
+  note:
+    id: 'Batas kecepatan tidak dipublikasikan. IP server wajib didaftarkan (whitelist) di dashboard.'
+    en: 'No rate limit published. The server IP must be whitelisted in the dashboard.'
+experimental:
+  flags:
+    delivered: not documented. The `result` values are not listed (see the Appendix of dial codes for miscall); confirm against a real callback
+    failed: not documented, same reason
+  needs_verification: a shared secret or signature on the callback, which Citcall does not document

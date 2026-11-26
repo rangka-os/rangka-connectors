@@ -1,0 +1,15 @@
+{
+  "rc": 0,
+  "trxid": "20261127083044690027711524",
+  "msisdn": "+62812000000011",
+  "via": "gsm",
+  "token": "622120000011",
+  "dial_code": "200",
+  "dial_status": "ANSWERED",
+  "call_status": "CALLED",
+  "price": "300",
+  "result": "0",
+  "reported_date": "2026-11-27 08:31:00",
+  "reported_date_iso": "2026-11-27T08:31:00+07:00",
+  "client_id": "otp-contoh-1"
+}

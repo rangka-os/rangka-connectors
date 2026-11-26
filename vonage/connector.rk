@@ -1,0 +1,167 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Vonage (formerly Nexmo): SMS API, Verify API v1 (OTP request and check), account balance, and the SMS delivery receipt webhook.
+# Docs (official, read 27 Nov 2026):
+#   send SMS          https://developer.vonage.com/en/api/sms            (POST https://rest.nexmo.com/sms/json)
+#   delivery receipts https://developer.vonage.com/en/messaging/sms/guides/delivery-receipts
+#   balance           https://developer.vonage.com/en/api/account        (GET https://rest.nexmo.com/account/get-balance)
+#   Verify v1         https://developer.vonage.com/en/api/verify         (https://api.nexmo.com/verify/json, /verify/check/json)
+# Auth: HTTP Basic, api key as user and api secret as password (the docs allow this header on SMS, Account and Verify v1).
+# Verify v2 (JWT, application auth) is not covered.
+# Answers: the SMS answer is HTTP 200 with messages[] each carrying a `status` ("0" = accepted, anything else is the error code), so a flow
+# checks `ok`. Verify answers `status` "0" on success. Hyphenated keys are read as ['message-id'].
+# Acceptance is not delivery: the DLR arrives later at the callback (messageId).
+# WEBHOOK VERIFICATION: SMS-API DLR signing is not confirmed either way. Vonage's signed-webhook guide (HS256 JWT in the
+# Authorization header, key = the signature secret from the dashboard settings) lists Messages, Dispatch, Verify and Voice,
+# not the SMS API; the legacy SMS-API `sig` HMAC for DLRs is unconfirmed. So the receipt cannot be verified today (rule 11):
+# delivered and failed are the constant false and the raw status / err-code are emitted; real expressions under
+# experimental.flags. Set the URL in Dashboard > Settings > SMS settings > Delivery receipts (or the `callback` field
+# per send). The delivery-receipts guide read does not name the method options; the account must be set to POST-JSON, the
+# only shape the kernel hook parses (a GET or form receipt emits nothing). Vonage retries until it gets 200 or 204.
+# ONE URL, ONE TRIGGER (rule 12): `delivery_receipt` is the only webhook.
+# Idempotency: Vonage has none; the kernel's key is input.message_ref, also sent as client-ref and echoed in the DLR.
+name: vonage
+label: {id: Vonage}
+summary:
+  id: Kirim SMS dan OTP (Verify) lewat Vonage, cek saldo, dan terima laporan pengiriman SMS.
+  en: Send SMS and OTP (Verify) through Vonage, check the balance, and receive SMS delivery receipts.
+category: messaging
+icon: message-2-line
+version: 0.1.0
+vendor: Vonage
+docs: https://developer.vonage.com/en/api/sms
+hosts: [rest.nexmo.com, api.nexmo.com]
+auth:
+  type: basic
+  fields:
+    - name: api_key
+      label: {id: API key}
+      required: true
+      help: {id: 'Vonage API Dashboard > Getting started > API key'}
+    - name: api_secret
+      label: {id: API secret}
+      secret: true
+      required: true
+      help: {id: 'Vonage API Dashboard > Getting started > API secret'}
+triggers:
+  # https://developer.vonage.com/en/api/sms (Delivery receipt): when the account is set to POST-JSON, a JSON POST with msisdn, to, network-code, messageId,
+  # price, status, scts, err-code, api-key, message-timestamp, client-ref.
+  - name: delivery_receipt
+    label: {id: Laporan pengiriman SMS Vonage, en: Vonage SMS delivery receipt}
+    via: webhook
+    emit:
+      message_ref: messageId
+      client_ref: "'client-ref' in body ? body['client-ref'] : null"
+      msisdn: msisdn
+      to: to
+      status: status
+      err_code: "'err-code' in body ? body['err-code'] : null"
+      network_code: "'network-code' in body ? body['network-code'] : null"
+      price: price
+      sent_at: "'scts' in body ? scts : null"
+      delivered: 'false == true'
+      failed: 'false == true'
+actions:
+  # https://developer.vonage.com/en/api/sms : form-encoded; `to` in E.164 without + (7-15 chars).
+  - name: send_sms
+    label: {id: Kirim SMS, en: Send an SMS}
+    request:
+      method: POST
+      url: https://rest.nexmo.com/sms/json
+      headers:
+        Content-Type: application/x-www-form-urlencoded
+      body:
+        from: '{input.from}'
+        to: '{input.to}'
+        text: '{input.text}'
+        type: '{input.type}'
+        client-ref: '{input.message_ref}'
+    input:
+      - {name: from, type: data, required: true, help: {id: 'Sender ID alfanumerik atau nomor Vonage'}}
+      - {name: to, type: phone, required: true, help: {id: 'E.164, contoh 6281200000000'}}
+      - {name: text, type: text, required: true}
+      - {name: type, type: data, default: "'text'", help: {id: 'text (bawaan), unicode atau binary. Pakai unicode untuk emoji'}}
+      - {name: message_ref, type: data, required: true, help: {id: 'ID unik dari kita, dikirim sebagai client-ref (maks 100 karakter)'}}
+    output:
+      ok: "messages[0].status == '0'"
+      message_ref: "messages[0]['message-id']"
+      to: messages[0].to
+      status: messages[0].status
+      error_text: "'error-text' in messages[0] ? messages[0]['error-text'] : null"
+      message_count: "body['message-count']"
+      remaining_balance: "messages[0]['remaining-balance']"
+      price: "messages[0]['message-price']"
+    retry: {max: 1, backoff: exponential, on: [429]}
+    idempotency: input.message_ref
+  # https://developer.vonage.com/en/api/account : EUR value.
+  - name: get_balance
+    label: {id: Cek saldo, en: Check balance}
+    request:
+      method: GET
+      url: https://rest.nexmo.com/account/get-balance
+    output:
+      balance_eur: value
+      auto_reload: autoReload
+  # https://developer.vonage.com/en/api/verify (Verify v1, request). status "0" = started; request_id goes to check_otp.
+  - name: send_otp
+    label: {id: Kirim OTP (Verify), en: Send an OTP (Verify)}
+    request:
+      method: POST
+      url: https://api.nexmo.com/verify/json
+      headers:
+        Content-Type: application/x-www-form-urlencoded
+      body:
+        number: '{input.to}'
+        brand: '{input.brand}'
+        code_length: '{input.code_length}'
+        lg: '{input.language}'
+        pin_expiry: '{input.pin_expiry}'
+        workflow_id: '{input.workflow_id}'
+    input:
+      - {name: to, type: phone, required: true, help: {id: 'E.164, contoh 6281200000000'}}
+      - {name: brand, type: data, required: true, help: {id: 'Nama merek di pesan, maksimal 18 karakter'}}
+      - {name: code_length, type: data, default: "'6'", help: {id: '4 atau 6'}}
+      - {name: language, type: data, help: {id: 'Kode bahasa, bawaan en-us'}}
+      - {name: pin_expiry, type: data, help: {id: '60 sampai 3600 detik, bawaan 300'}}
+      - {name: workflow_id, type: data, help: {id: '1 sampai 7: urutan SMS dan telepon, bawaan 1'}}
+      - {name: message_ref, type: data, required: true, help: {id: 'ID unik dari kita untuk idempotensi kernel (Verify tidak punya)'}}
+    output:
+      ok: status == '0'
+      request_id: request_id
+      status: status
+      error_text: "'error_text' in body ? error_text : null"
+    idempotency: input.message_ref
+  # https://developer.vonage.com/en/api/verify (Verify v1, check). status "0" = the code is correct.
+  - name: check_otp
+    label: {id: Cek kode OTP (Verify), en: Check an OTP code (Verify)}
+    request:
+      method: POST
+      url: https://api.nexmo.com/verify/check/json
+      headers:
+        Content-Type: application/x-www-form-urlencoded
+      body:
+        request_id: '{input.request_id}'
+        code: '{input.code}'
+    input:
+      - {name: request_id, type: data, required: true, help: {id: 'request_id dari send_otp'}}
+      - {name: code, type: data, required: true, help: {id: 'Kode 4 sampai 6 karakter dari pengguna'}}
+    output:
+      verified: status == '0'
+      status: status
+      request_id: request_id
+      price: price
+      currency: currency
+      error_text: "'error_text' in body ? error_text : null"
+limits:
+  note:
+    id: 'Batas kecepatan tidak dikutip di sini; lihat halaman SMS API Vonage untuk batas akun Anda.'
+    en: 'Rate limits are not quoted here; see the Vonage SMS API page for your account limits.'
+experimental:
+  flags:
+    delivered: "status == 'delivered'"
+    failed: "status == 'failed' || status == 'rejected' || status == 'expired'"
+    note: other statuses are accepted, buffered, unknown; a non-zero err-code means not delivered
+  needs_verification: >-
+    SMS-API DLR signing is not confirmed either way. Route 1: the signature secret (Dashboard > Settings) with an HS256 JWT in
+    the Authorization header, documented for Messages, Dispatch, Verify and Voice but not listed for SMS; the kernel would
+    need JWT HS256 verification. Route 2: the legacy SMS-API `sig` HMAC on receipts, unconfirmed; the kernel would need
+    that scheme (params in alphabetical order plus the signature secret) once Vonage documents it for DLRs.
