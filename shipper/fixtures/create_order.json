@@ -1,0 +1,24 @@
+{
+ "metadata": {
+  "path": "/v3/x",
+  "http_status_code": 201,
+  "http_status": "Created",
+  "timestamp": 1790000000
+ },
+ "data": {
+  "coverage": "domestic",
+  "order_id": "SHPCONTOH0001",
+  "external_id": "SJ-2026-00001",
+  "payment_type": "postpay",
+  "courier": {
+   "rate_id": 4,
+   "rate_name": "Reguler",
+   "logistic_name": "JNE",
+   "amount": 18000,
+   "use_insurance": false,
+   "insurance_amount": 0,
+   "cod": false,
+   "is_drop_off": false
+  }
+ }
+}

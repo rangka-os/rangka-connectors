@@ -1,0 +1,11 @@
+{
+ "client_order_no": "SJ-2026-00001",
+ "order_reference_id": "REF-2026-0001",
+ "requested_price": 18000,
+ "requested_insurance_price": 500,
+ "requested_cod_price": 0,
+ "actual_price": 19000,
+ "actual_insurance_price": 500,
+ "actual_cod_price": null,
+ "calculated_weight": 0
+}

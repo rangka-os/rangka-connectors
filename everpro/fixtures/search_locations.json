@@ -1,0 +1,17 @@
+{
+ "message": "success",
+ "request_id": "req-contoh-1",
+ "status": "success",
+ "status_code": 200,
+ "timestamp": "2026-11-20T09:00:00Z",
+ "data": [
+  {
+   "postal_code": "11850",
+   "sub_district_id": 1,
+   "sub_district_name": "Semanan",
+   "district_name": "Kalideres",
+   "city_name": "Jakarta Barat",
+   "province_name": "DKI Jakarta"
+  }
+ ]
+}

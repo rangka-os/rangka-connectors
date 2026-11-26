@@ -1,0 +1,71 @@
+{
+ "shipment_event.json": {
+  "type": "finished_packages",
+  "shipment_ref": "SJ-2026-00001",
+  "waybill": "AWBCONTOH0001",
+  "payment_amount": 18000,
+  "delivered": true,
+  "failed": false,
+  "on_the_way": false,
+  "awb_assigned": false,
+  "problem": false
+ },
+ "shipment_event_processed.json": {
+  "type": "processed_packages",
+  "awb_assigned": true,
+  "delivered": false,
+  "failed": false,
+  "on_the_way": false
+ },
+ "shipment_event_shipped.json": {
+  "on_the_way": true,
+  "delivered": false,
+  "failed": false
+ },
+ "shipment_event_canceled.json": {
+  "failed": true,
+  "delivered": false,
+  "on_the_way": false
+ },
+ "shipment_event_returned.json": {
+  "failed": true,
+  "returned_at": "2026-11-25T10:00:00Z",
+  "delivered": false
+ },
+ "shipment_event_problem.json": {
+  "problem": true,
+  "failed": false,
+  "delivered": false,
+  "reason": "Penerima tidak ada"
+ },
+ "create_order.json": {
+  "payment_status": "pending",
+  "pickup_number": "EPR-CONTOH-1"
+ },
+ "get_tracking.json": {
+  "waybill": "AWBCONTOH0001",
+  "delivered": true,
+  "shipping_cost": 12000,
+  "cod": 0
+ },
+ "cancel_order.json": {
+  "status": "pending"
+ },
+ "set_callback.json": {},
+ "get_schedules.json": {},
+ "search_areas.json": {},
+ "get_rates.json": {},
+ "shipment_event_return_finished.json": {
+  "type": "return_finished_packages",
+  "shipment_ref": "SJ-2026-00006",
+  "failed": true,
+  "delivered": false,
+  "waybill": null,
+  "payment_ref": null,
+  "payment_amount": null,
+  "shipped_at": null,
+  "finished_at": null,
+  "returned_at": null,
+  "reason": null
+ }
+}

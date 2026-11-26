@@ -1,0 +1,25 @@
+{
+ "status": true,
+ "method": "shipping_price",
+ "text": "Success",
+ "results": [
+  {
+   "service": "jne",
+   "service_name": "JNE Express Reguler",
+   "service_type": "REG23",
+   "cost": "12000",
+   "etd": "2-3",
+   "cod": true,
+   "group": "regular",
+   "drop": true,
+   "setting": {
+    "cod_fee": "0.03",
+    "minimum_cod_fee": "2500",
+    "insurance_fee": "0.002",
+    "insurance_add_cost": 0,
+    "cod_fee_amount": 5466
+   },
+   "insurance": 2500
+  }
+ ]
+}

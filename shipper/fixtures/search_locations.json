@@ -1,0 +1,37 @@
+{
+ "metadata": {
+  "path": "/v3/x",
+  "http_status_code": 200,
+  "http_status": "OK",
+  "timestamp": 1790000000
+ },
+ "data": [
+  {
+   "adm_level_5": {
+    "id": 4711,
+    "level": 5,
+    "type": "area",
+    "name": "Area Contoh",
+    "code": "",
+    "postcode": "40132"
+   },
+   "adm_level_cur": {
+    "id": 4711,
+    "level": 5,
+    "type": "area",
+    "name": "Area Contoh",
+    "postcode": "40132"
+   },
+   "display_txt": "Area Contoh, Kota Contoh, Provinsi Contoh",
+   "postcodes": [
+    "40132"
+   ]
+  }
+ ],
+ "pagination": {
+  "current_page": 1,
+  "current_elements": 1,
+  "total_pages": 1,
+  "total_elements": 1
+ }
+}

@@ -1,0 +1,17 @@
+{
+ "metadata": {
+  "path": "/v3/x",
+  "http_status_code": 200,
+  "http_status": "OK",
+  "timestamp": 1790000000
+ },
+ "data": {
+  "order_activations": [
+   {
+    "order_id": "SHPCONTOH0001",
+    "is_activate": true,
+    "message": "Success"
+   }
+  ]
+ }
+}

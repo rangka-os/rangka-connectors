@@ -1,0 +1,289 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# KiriminAja (Indonesia), Mitra API: one REST API for 15+ express couriers (JNE, J&T, AnterAja, SiCepat, Lion Parcel,
+# Ninja, ID Express, SAP, Tiki and more; GoSend and Grab are a separate instant API, not covered here). Area search,
+# rates, order creation with pickup or drop-off and COD, pickup schedules, tracking, cancel and the status callback.
+# Docs: https://developer.kiriminaja.com/docs (source of the pages: https://github.com/kiriminaja/docs, read for this spec).
+# Auth: Authorization: Bearer <api key> (Dashboard > Integrasi). Sandbox https://tdev.kiriminaja.com (key from
+# sandbox.kiriminaja.com, after KiriminAja approves the account); production https://client.kiriminaja.com.
+# Status: spec, no flow calls it yet. The kernel does not run connectors (contract 0002). Fields follow the official docs;
+# nothing here was run against a live account. The page of create_order (v6.2) documents no answer, so its output is taken
+# from the earlier request_pickup page (to confirm on the sandbox).
+# Flow: search_areas (district and subdistrict ids) -> get_rates (service, service_type, cost) -> get_schedules (pickup)
+# -> create_order (shipping_cost = the rate's cost) -> shipment_event webhook / get_tracking.
+# COD and money: every amount is whole rupiah. cod = item_value + shipping_cost + insurance_amount + add_cost, where
+# add_cost = subtotal * the 3PL's cod fee percentage rounded up (docs, "Insurance, COD & Item Price"); get_rates returns
+# the fee as results[].setting.cod_fee_amount. Non-COD orders are paid from the KiriminAja balance or a QR the answer carries.
+# Idempotency: packages[].order_id must be unique per order (the docs), so create_order sends our reference as order_id
+# and a retried call is refused instead of shipping twice. Reads back with get_tracking (order_id or AWB).
+# Webhook (docs, "Register Callback", "Webhook Payload Express"): ONE callback URL per account, set with POST
+# /api/mitra/set_callback or by KiriminAja; so one trigger carries every event, with `type` (the payload's `method`):
+# processed_packages (AWB created), shipped_packages, finished_packages, canceled_packages, returned_packages,
+# problem_packages (not final). KiriminAja sends Authorization: Bearer <api key> on every callback; the trigger compares
+# it with auth.webhook_authorization (the owner pastes "Bearer <api key>"), a static shared secret the kernel checks, so
+# the flags are real. The `complete` callback format (with data[] timestamps and packages[]) must be the one set on the
+# account: the `short` format of processed_packages has only order_id, awb and sorting_code. The callback is
+# retried by KiriminAja; a flow keys on shipment_ref + type. Answer HTTP 200.
+# Method names come from docs/6.webhook/1.event.md of github.com/kiriminaja/docs (commit 4d19ac2). To confirm on a
+# sandbox: problem_packages and the express canceled_packages payload (unsourced in an older copy of the docs).
+# Which token the callback's Authorization carries ("Bearer {your_token}" per the docs) is also to confirm.
+name: kiriminaja
+label: {id: KiriminAja}
+summary:
+  id: Kirim paket lewat banyak ekspedisi dengan KiriminAja, cek ongkir, COD, jadwal jemput dan lacak resi.
+  en: Ship through many express couriers with KiriminAja, with rates, COD, pickup schedules and tracking.
+category: operations
+icon: truck-line
+version: 0.1.0
+vendor: KiriminAja
+docs: https://developer.kiriminaja.com/docs
+hosts: [client.kiriminaja.com, tdev.kiriminaja.com]
+auth:
+  type: token
+  fields:
+    - name: api_key
+      label: {id: API key}
+      secret: true
+      required: true
+      help: {id: 'Dashboard KiriminAja > Integrasi. Kunci sandbox dan produksi berbeda'}
+    - name: api_host
+      label: {id: Server KiriminAja}
+      required: true
+      help: {id: 'tdev.kiriminaja.com untuk uji, client.kiriminaja.com untuk pengiriman nyata'}
+    - name: webhook_authorization
+      label: {id: Header Authorization callback}
+      secret: true
+      required: true
+      help: {id: 'Tulis "Bearer " lalu API key yang sama; KiriminAja mengirim nilai ini di header Authorization tiap callback'}
+triggers:
+  # one URL per account: every event type arrives here. Set it with set_callback.
+  - name: shipment_event
+    label: {id: Status pengiriman KiriminAja berubah}
+    via: webhook
+    verify:
+      header: Authorization
+      equals: auth.webhook_authorization
+    # one event per data[] entry; fixtures carry that entry as `item`, as the kernel binds it
+    for_each: data[]
+    emit:
+      type: method
+      shipment_ref: item.order_id
+      waybill: item.awb
+      event_at: item.date
+      shipped_at: item.shipped_at
+      finished_at: item.finished_at
+      returned_at: item.returned_at
+      reason: item.reason
+      payment_ref: payment.payment_id
+      payment_amount: payment.amount
+      awb_assigned: method == 'processed_packages'
+      on_the_way: method == 'shipped_packages'
+      delivered: method == 'finished_packages'
+      # Sources (github.com/kiriminaja/docs @4d19ac2, docs/6.webhook/1.event.md, "Events Overview" and sections 1-7):
+      # processed_packages (1), shipped_packages (2), canceled_packages (3, express: "canceled by the system or the 3PL"),
+      # finished_packages (4), returned_packages (5), problem_packages (6, "New"), return_finished_packages (7,
+      # deprecated, body only order_id and date). docs/6.webhook/2.event-instant.md has canceled_packages for instant.
+      # TO CONFIRM on a sandbox callback: problem_packages and the express canceled_packages payload (a reviewer's copy of
+      # the docs did not list them; the repo above does). rejected_packages is in no page read (only a rejected_at field
+      # of data[]): such an event is received, emits type, and sets no flag.
+      # a cancelled shipment, or one flagged for return (returned_at filled when the return to sender is done)
+      failed: method == 'canceled_packages' || method == 'returned_packages' || method == 'return_finished_packages'
+      # a delivery problem (status 500): not final, a finished, returned or canceled event follows
+      problem: method == 'problem_packages'
+actions:
+  # https://developer.kiriminaja.com/docs (Coverage Area > Subdistrict by Keyword): query parameters, not a body
+  - name: search_areas
+    label: {id: Cari area}
+    request:
+      method: GET
+      url: https://{auth.api_host}/api/mitra/v6.1/addresses
+      headers: {Authorization: 'Bearer {auth.api_key}', Accept: application/json}
+      query: {search: '{input.query}'}
+    input:
+      - {name: query, type: data, required: true, help: {id: 'Nama kelurahan, kecamatan, kota, provinsi atau kode pos, minimal 3 huruf'}}
+    # data[]: province_id, city_id, district_id, subdistrict_id, full_address
+    output: {areas: data}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    # the docs warn that excessive calls suspend API access
+  # Pricing > Get Pricing Express: weight in grams, dimensions in cm, item_value in rupiah
+  - name: get_rates
+    label: {id: Cek ongkir}
+    request:
+      method: POST
+      url: https://{auth.api_host}/api/mitra/v6.1/shipping_price
+      headers: {Authorization: 'Bearer {auth.api_key}', Accept: application/json}
+      body:
+        origin: '{input.origin_district_id}'
+        subdistrict_origin: '{input.origin_subdistrict_id}'
+        destination: '{input.destination_district_id}'
+        subdistrict_destination: '{input.destination_subdistrict_id}'
+        weight: '{input.weight}'
+        length: '{input.length}'
+        width: '{input.width}'
+        height: '{input.height}'
+        item_value: '{input.item_value}'
+        insurance: '{input.insurance}'
+        courier: '{input.couriers}'
+    input:
+      - {name: origin_district_id, type: int, required: true, help: {id: 'district_id asal dari Cari area'}}
+      - {name: origin_subdistrict_id, type: int, help: {id: 'Dipakai RPX, POS dan Paxel'}}
+      - {name: destination_district_id, type: int, required: true}
+      - {name: destination_subdistrict_id, type: int}
+      - {name: weight, type: int, required: true, help: {id: 'Gram'}}
+      - {name: length, type: int, help: {id: 'cm'}}
+      - {name: width, type: int, help: {id: 'cm'}}
+      - {name: height, type: int, help: {id: 'cm'}}
+      - {name: item_value, type: currency, help: {id: 'Nilai barang, rupiah bulat; wajib bila asuransi, dan untuk biaya COD'}}
+      - {name: insurance, type: int, help: {id: '1 pakai asuransi, 0 tidak'}}
+      - {name: couriers, type: json, help: {id: 'Filter kurir, misalnya ["jne"]'}}
+    # results[]: service, service_name, service_type, cost (a text), etd, cod, drop, group, insurance,
+    # setting.cod_fee_amount; the chosen row's cost is the shipping_cost of create_order
+    output: {results: results}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Pickup > Pickup Schedule
+  - name: get_schedules
+    label: {id: Jadwal penjemputan}
+    request:
+      method: POST
+      url: https://{auth.api_host}/api/mitra/v2/schedules
+      headers: {Authorization: 'Bearer {auth.api_key}', Accept: application/json}
+    # schedules[]: clock (YYYY-MM-DD HH:mm:ss), until (HH:mm), expired (unix), libur
+    output: {schedules: schedules}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Order > Create Express Package (v6.2). One package per call here; the endpoint takes a list
+  - name: create_order
+    label: {id: Buat pengiriman}
+    request:
+      method: POST
+      url: https://{auth.api_host}/api/mitra/v6.2/request_pickup
+      headers: {Authorization: 'Bearer {auth.api_key}', Accept: application/json}
+      body:
+        name: '{input.sender_name}'
+        phone: '{input.sender_phone}'
+        address: '{input.sender_address}'
+        kecamatan_id: '{input.sender_district_id}'
+        kelurahan_id: '{input.sender_subdistrict_id}'
+        zipcode: '{input.sender_zipcode}'
+        latitude: '{input.sender_latitude}'
+        longitude: '{input.sender_longitude}'
+        schedule: '{input.schedule}'
+        packages:
+          - order_id: '{input.reference}'
+            destination_name: '{input.destination_name}'
+            destination_phone: '{input.destination_phone}'
+            destination_address: '{input.destination_address}'
+            destination_kecamatan_id: '{input.destination_district_id}'
+            destination_kelurahan_id: '{input.destination_subdistrict_id}'
+            destination_zipcode: '{input.destination_zipcode}'
+            destination_latitude: '{input.destination_latitude}'
+            destination_longitude: '{input.destination_longitude}'
+            weight: '{input.weight}'
+            length: '{input.length}'
+            width: '{input.width}'
+            height: '{input.height}'
+            qty: '{input.qty}'
+            item_value: '{input.item_value}'
+            shipping_cost: '{input.shipping_cost}'
+            service: '{input.service}'
+            service_type: '{input.service_type}'
+            insurance_amount: '{input.insurance_amount}'
+            cod: '{input.cod_amount}'
+            package_type_id: '{input.package_type_id}'
+            item_name: '{input.item_name}'
+            drop: '{input.drop}'
+            note: '{input.note}'
+            items: '{input.items}'
+    input:
+      - {name: reference, type: data, required: true, help: {id: 'Nomor surat jalan atau faktur (order_id); harus unik per pesanan'}}
+      - {name: sender_name, type: data, required: true}
+      - {name: sender_phone, type: phone, required: true}
+      - {name: sender_address, type: text, required: true}
+      - {name: sender_district_id, type: int, required: true, help: {id: 'district_id dari Cari area'}}
+      - {name: sender_subdistrict_id, type: int, required: true}
+      - {name: sender_zipcode, type: data, required: true}
+      - {name: sender_latitude, type: float, required: true}
+      - {name: sender_longitude, type: float, required: true}
+      - {name: schedule, type: data, required: true, help: {id: 'Waktu jemput YYYY-MM-DD HH:mm:ss, dari Jadwal penjemputan'}}
+      - {name: destination_name, type: data, required: true}
+      - {name: destination_phone, type: phone, required: true}
+      - {name: destination_address, type: text, required: true}
+      - {name: destination_district_id, type: int, required: true}
+      - {name: destination_subdistrict_id, type: int, required: true}
+      - {name: destination_zipcode, type: data, required: true}
+      - {name: destination_latitude, type: float, required: true}
+      - {name: destination_longitude, type: float, required: true}
+      - {name: weight, type: int, required: true, help: {id: 'Gram'}}
+      - {name: length, type: int, required: true}
+      - {name: width, type: int, required: true}
+      - {name: height, type: int, required: true}
+      - {name: qty, type: int, default: '1'}
+      - {name: item_value, type: currency, required: true, help: {id: 'Total nilai barang, rupiah bulat'}}
+      - {name: shipping_cost, type: currency, required: true, help: {id: 'cost dari Cek ongkir, rupiah bulat'}}
+      - {name: service, type: data, required: true, help: {id: 'Kode kurir dari Cek ongkir, misalnya jnt'}}
+      - {name: service_type, type: data, required: true, help: {id: 'service_type dari Cek ongkir, misalnya EZ'}}
+      - {name: insurance_amount, type: currency, default: '0', help: {id: 'Rupiah bulat; 0 bila tanpa asuransi'}}
+      - {name: cod_amount, type: currency, default: '0', help: {id: 'Nilai COD rupiah bulat: barang + ongkir + asuransi + biaya COD; 0 bila bukan COD'}}
+      - {name: package_type_id, type: int, required: true, help: {id: 'Contoh dokumentasi: 7'}}
+      - {name: item_name, type: data, required: true}
+      - {name: drop, type: bool, default: 'false', help: {id: 'true bila paket diantar ke gerai kurir'}}
+      - {name: note, type: data}
+      - {name: items, type: json, required: true, help: {id: 'Daftar barang: [{name, price, weight, width, height, length, qty}]'}}
+    # answer as documented for the earlier request_pickup (to confirm): details[] {order_id, kj_order_id, awb (null until
+    # the AWB webhook), service, service_type}, pickup_number, payment_status (pending, paid), qr_url
+    output:
+      status: status
+      text: text
+      details: details
+      pickup_number: pickup_number
+      payment_status: payment_status
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    # order_id is unique per order: a retried call is refused instead of shipping twice
+    idempotency: input.reference
+  # Order > Tracking Order Express: order_id or AWB (max 20 characters)
+  - name: get_tracking
+    label: {id: Lacak paket}
+    request:
+      method: POST
+      url: https://{auth.api_host}/api/mitra/tracking
+      headers: {Authorization: 'Bearer {auth.api_key}', Accept: application/json}
+      body: {order_id: '{input.reference}'}
+    input:
+      - {name: reference, type: data, required: true, help: {id: 'order_id kita atau nomor resi'}}
+    output:
+      text: text
+      waybill: details.awb
+      service: details.service
+      delivered: details.delivered
+      shipped_at: details.shipped_at
+      delivered_at: details.delivered_at
+      shipping_cost: details.costs.shipping_cost
+      cod: details.costs.cod
+      history: histories
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Order > Cancel Order Express: by AWB, only before pickup; non-COD is voided within 48 hours, COD at once
+  - name: cancel_order
+    label: {id: Batalkan pengiriman}
+    request:
+      method: POST
+      url: https://{auth.api_host}/api/mitra/v3/cancel_shipment
+      headers: {Authorization: 'Bearer {auth.api_key}', Accept: application/json}
+      body: {awb: '{input.waybill}', reason: '{input.reason}'}
+    input:
+      - {name: waybill, type: data, required: true, help: {id: 'Nomor resi (bukan order_id)'}}
+      - {name: reason, type: data, required: true, help: {id: '5 sampai 200 karakter'}}
+    output: {status: data.success, at: data.date, text: text}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: "'cancel:' + input.waybill"
+  # Webhook > Register Callback: one URL per account, the new one replaces the old; it must have an A or AAAA record
+  - name: set_callback
+    label: {id: Daftarkan URL callback}
+    request:
+      method: POST
+      url: https://{auth.api_host}/api/mitra/set_callback
+      headers: {Authorization: 'Bearer {auth.api_key}', Accept: application/json}
+      body: {url: '{input.url}'}
+    input:
+      - {name: url, type: data, required: true, help: {id: 'URL lengkap trigger shipment_event'}}
+    output: {text: text}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  note: {id: 'Sandbox dibatasi laju (429). Pencarian area yang berlebihan bisa menangguhkan akses API. Kurir instan (GoSend, Grab) memakai API terpisah'}

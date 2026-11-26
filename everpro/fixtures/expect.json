@@ -1,0 +1,65 @@
+{
+ "tracking_updated.json": {
+  "shipment_ref": "SJ-2026-00001",
+  "reference": "REF-2026-0001",
+  "waybill": "AWBCONTOH0001",
+  "tracking_code": "DELIVERED",
+  "delivered": true,
+  "failed": false,
+  "on_the_way": false
+ },
+ "tracking_updated_pickedup.json": {
+  "delivered": false,
+  "failed": false,
+  "on_the_way": true
+ },
+ "tracking_updated_waiting.json": {
+  "delivered": false,
+  "failed": false,
+  "on_the_way": false
+ },
+ "tracking_updated_canceled.json": {
+  "cancel_reason": "Cancel by user",
+  "delivered": false,
+  "failed": true,
+  "on_the_way": false
+ },
+ "tracking_updated_return.json": {
+  "delivered": false,
+  "failed": true
+ },
+ "tracking_updated_trouble.json": {
+  "delivered": false,
+  "failed": false,
+  "on_the_way": false
+ },
+ "awb_assigned.json": {
+  "shipment_ref": "SJ-2026-00001",
+  "waybill": "AWBCONTOH0001",
+  "logistic_reference": "REFLOG-CONTOH"
+ },
+ "last_mile.json": {
+  "shipment_ref": "SJ-2026-00001",
+  "status": "WITH DELIVERY COURIER [JAKARTA]"
+ },
+ "create_order.json": {
+  "shipment_ref": "SJ-2026-00001",
+  "requested_price": 18000,
+  "actual_price": 19000
+ },
+ "get_awb.json": {
+  "waybill": "AWBCONTOH0001"
+ },
+ "get_order.json": {
+  "shipment_ref": "SJ-2026-00001",
+  "status_id": 500,
+  "tracking_code": "DELIVERED",
+  "total_cod": 0
+ },
+ "get_tracking.json": {
+  "tracking_code": "DELIVERED",
+  "status_id": 500
+ },
+ "request_awb.json": {},
+ "cancel_order.json": {}
+}

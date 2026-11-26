@@ -1,0 +1,13 @@
+{
+ "status": true,
+ "method": "schedules",
+ "text": "Success",
+ "schedules": [
+  {
+   "clock": "2026-11-21 14:00:00",
+   "until": "16:00",
+   "expired": 1790000000,
+   "libur": false
+  }
+ ]
+}

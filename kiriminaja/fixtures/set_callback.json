@@ -1,0 +1,5 @@
+{
+ "status": true,
+ "method": "set_callback",
+ "text": "Callback di set ke https://contoh.example.test/hook"
+}

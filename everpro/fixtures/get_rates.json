@@ -1,0 +1,37 @@
+{
+ "message": "success",
+ "request_id": "req-contoh-1",
+ "status": "success",
+ "status_code": 200,
+ "timestamp": "2026-11-20T09:00:00Z",
+ "data": {
+  "express": [
+   {
+    "logistic_code": "JNE",
+    "logistic_name": "JNE",
+    "rate_code": "REG23",
+    "rate_name": "Reguler",
+    "price": 18000,
+    "insurance_price": 500,
+    "min_duration": 1,
+    "max_duration": 3,
+    "duration_type": "day",
+    "signed_key": "contoh"
+   },
+   {
+    "logistic_code": "SCP",
+    "logistic_name": "SCP",
+    "rate_code": "SIUNT",
+    "rate_name": "Reguler",
+    "price": 16000,
+    "insurance_price": 500,
+    "min_duration": 1,
+    "max_duration": 3,
+    "duration_type": "day",
+    "signed_key": "contoh"
+   }
+  ],
+  "cargo": [],
+  "instant": []
+ }
+}

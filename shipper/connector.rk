@@ -1,0 +1,277 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Shipper (Indonesia), Logistics API v3 ("Merchant API"): one aggregator for JNE, J&T, SiCepat, AnterAja, Ninja, Lion
+# Parcel, GoSend, Grab, Lalamove and more. Location search (area_id), rates, create order (regular or instant, COD),
+# pickup request, order detail (with the Shipper status), cancel, and the order-status webhook.
+# Docs: https://logistics-docs.shipper.id/ (Redoc, OpenAPI of API v3.0.2; also the Postman collection linked there).
+# Auth: header X-API-Key with the API key of the Shipper dashboard (API menu). Sandbox: merchant-api-sandbox.shipper.id,
+# key from bos.sandbox.shipper.id; production: merchant-api.shipper.id, key from dashboard.shipper.id after the UAT,
+# the onboarding call and the Letter of Agreement (the docs, "API Integration Journey"). COD needs a whitelist by Shipper.
+# Status: spec, no flow calls it yet. The kernel does not run connectors (contract 0002). Fields follow the OpenAPI the
+# docs page embeds; nothing here was run against a live account.
+# Flow: search_locations (area_id of origin and destination, level 5) -> get_rates (rate.id, final_price) -> create_order
+# (courier.rate_id, courier.amount, external_id) -> request_pickup (an order is inactive until its pickup is requested)
+# -> order_status webhook / get_order. A cancelled order id is dead: create a new order and a new pickup request.
+# Idempotency: create_order sends our reference as external_id; Shipper refuses a second order with the same ExternalID
+# (error 26033 "ExternalID has existed"), so a retried call cannot ship twice. Read it back with get_order.
+# Webhook (docs, "Webhook Configuration"): the owner sets one URL in Dashboard > API > Set Webhook (type JSON). Shipper
+# POSTs order_id, tracking_id, external_id, status_date, awb (only once attached), external_status {code, name} and an
+# `auth` field = md5(api_key + endpoint_url + "json"). The kernel's body-field signature knows no md5 (webhook.go
+# hashOf: sha1, sha256, sha512), so the body cannot be verified today (experimental.verify). The trigger therefore
+# confirms every callback with get_order (a GET, as Midtrans does): the outcome flags and the status code come from
+# Shipper's own answer for that order id, never from the unsigned body (rule 11). Shipper expects no answer body and
+# does not retry on the response (the docs say the engine ignores it). A flow keys on shipment_ref + status_code.
+name: shipper
+label: {id: Shipper}
+summary:
+  id: Kirim paket lewat banyak kurir dan instan lewat Shipper, cek ongkir, COD, lacak status dan batalkan.
+  en: 'Ship through many couriers and instant carriers with Shipper: rates, COD, status tracking and cancellation.'
+category: operations
+icon: truck-line
+version: 0.1.0
+vendor: Shipper
+docs: https://logistics-docs.shipper.id/
+hosts: [merchant-api.shipper.id, merchant-api-sandbox.shipper.id]
+auth:
+  type: token
+  fields:
+    - name: api_key
+      label: {id: API key}
+      secret: true
+      required: true
+      help: {id: 'Dashboard Shipper > menu API. Sandbox dan produksi punya kunci berbeda'}
+    - name: api_host
+      label: {id: Server Shipper}
+      required: true
+      help: {id: 'merchant-api-sandbox.shipper.id untuk uji, merchant-api.shipper.id untuk pengiriman nyata'}
+triggers:
+  # Order status changed. Registered in Dashboard > API > Set Webhook with the URL of this trigger.
+  - name: order_status
+    label: {id: Status pengiriman Shipper berubah}
+    via: webhook
+    # no verify: the body hash is md5, which the kernel cannot check (experimental.verify); confirm re-reads the order
+    confirm:
+      action: get_order
+      input: {order_id: order_id}
+    emit:
+      # Shipper's order id (the key of get_order and cancel_order) and our reference (external_id) from the answer
+      shipment_ref: order_id
+      reference: confirmed.reference
+      tracking_id: tracking_id
+      waybill: confirmed.waybill
+      # the status Shipper reports now (its answer), the raw status of this callback is kept apart
+      status_code: confirmed.status_code
+      status: confirmed.status
+      callback_status_code: external_status.code
+      callback_status: external_status.name
+      status_at: status_date
+      price: confirmed.price
+      # Shipper status codes (docs, "Shipper Status"): 2000, 2010, 3000 delivered (final); 999 cancelled, 1340 returned,
+      # 1370 failed delivery, 1380 lost or damaged at the courier, 1410 and 1420 return in transit / arrived at the sender's
+      # city: counted as `failed` by our choice (the parcel is coming back), not a Shipper-defined final state
+      delivered: "confirmed.order_id == order_id && (confirmed.status_code == 2000 || confirmed.status_code == 2010 || confirmed.status_code == 3000)"
+      failed: "confirmed.order_id == order_id && (confirmed.status_code == 999 || confirmed.status_code == 1340 || confirmed.status_code == 1370 || confirmed.status_code == 1380 || confirmed.status_code == 1410 || confirmed.status_code == 1420)"
+      # picked up by the courier or a hub and moving: 1050 (at hub) to 1190 (arrived at the destination city)
+      on_the_way: "confirmed.order_id == order_id && confirmed.status_code >= 1050 && confirmed.status_code <= 1190"
+actions:
+  # https://logistics-docs.shipper.id/ (Location > Search Location by Keyword): adm_level 5 answers an area whose id
+  # is used directly as area_id in get_rates and create_order
+  - name: search_locations
+    label: {id: Cari area}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v3/location
+      headers: {X-API-Key: '{auth.api_key}'}
+      query: {keyword: '{input.query}', adm_level: '{input.level}', limit: '{input.limit}'}
+    input:
+      - {name: query, type: data, required: true, help: {id: 'Nama kelurahan, kecamatan, kota atau kode pos'}}
+      - {name: level, type: int, default: '5', help: {id: '5 = area (dipakai untuk ongkir dan order)'}}
+      - {name: limit, type: int, default: '10'}
+    # data[]: adm_level_1..5, adm_level_cur {id, name, postcode}, display_txt
+    output: {areas: data}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Pricing > Domestic Pricing. Weight in kg, dimensions in cm, item_value and cod_amount in whole rupiah
+  - name: get_rates
+    label: {id: Cek ongkir}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v3/pricing/domestic
+      headers: {X-API-Key: '{auth.api_key}'}
+      body:
+        origin: {area_id: '{input.origin_area_id}'}
+        destination: {area_id: '{input.destination_area_id}'}
+        weight: '{input.weight}'
+        length: '{input.length}'
+        width: '{input.width}'
+        height: '{input.height}'
+        item_value: '{input.item_value}'
+        for_order: true
+        cod_amount: '{input.cod_amount}'
+        drop_off: '{input.drop_off}'
+        rate_type: '{input.rate_types}'
+        limit: '{input.limit}'
+    input:
+      - {name: origin_area_id, type: int, required: true, help: {id: 'area_id gudang pengirim, dari Cari area'}}
+      - {name: destination_area_id, type: int, required: true}
+      - {name: weight, type: float, required: true, help: {id: 'Berat paket dalam kg'}}
+      - {name: length, type: int, required: true, help: {id: 'cm'}}
+      - {name: width, type: int, required: true, help: {id: 'cm'}}
+      - {name: height, type: int, required: true, help: {id: 'cm'}}
+      - {name: item_value, type: currency, required: true, help: {id: 'Nilai barang, rupiah bulat'}}
+      - {name: cod_amount, type: currency, help: {id: 'Nilai COD, rupiah bulat; COD harus diaktifkan Shipper dulu'}}
+      - {name: drop_off, type: bool, help: {id: 'true bila paket diantar ke gerai kurir'}}
+      - {name: rate_types, type: json, help: {id: 'Filter jenis layanan, misalnya ["regular","express","instant"]'}}
+      - {name: limit, type: int, default: '20'}
+    # data.pricings[]: logistic {id, name, code, cod_fee, cod_min_amount, cod_max_amount}, rate {id, name, type},
+    # min_day, max_day, final_price (use it as courier.amount), insurance_fee, must_use_insurance, cod_fee_amount
+    output: {pricing: data.pricings}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Order > Create Order. The order stays inactive until request_pickup. COD: cod_amount must exceed final_price
+  - name: create_order
+    label: {id: Buat pengiriman}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v3/order
+      headers: {X-API-Key: '{auth.api_key}'}
+      body:
+        external_id: '{input.reference}'
+        coverage: domestic
+        payment_type: '{input.payment_type}'
+        consigner: {name: '{input.shipper_name}', phone_number: '{input.shipper_phone}'}
+        consignee: {name: '{input.consignee_name}', phone_number: '{input.consignee_phone}'}
+        origin:
+          area_id: '{input.origin_area_id}'
+          address: '{input.origin_address}'
+          direction: '{input.origin_note}'
+        destination:
+          area_id: '{input.destination_area_id}'
+          address: '{input.destination_address}'
+          direction: '{input.destination_note}'
+        courier:
+          rate_id: '{input.rate_id}'
+          amount: '{input.rate_amount}'
+          use_insurance: '{input.use_insurance}'
+          cod_amount: '{input.cod_amount}'
+        package:
+          weight: '{input.weight}'
+          length: '{input.length}'
+          width: '{input.width}'
+          height: '{input.height}'
+          price: '{input.item_value}'
+          package_type: '{input.package_type}'
+          items: '{input.items}'
+        drop_off: '{input.drop_off}'
+    input:
+      - {name: reference, type: data, required: true, help: {id: 'Nomor surat jalan atau faktur; Shipper menolak external_id yang sudah dipakai'}}
+      - {name: payment_type, type: data, default: "'postpay'", help: {id: 'postpay (tagih nanti) atau cash'}}
+      - {name: shipper_name, type: data, required: true}
+      - {name: shipper_phone, type: phone, required: true}
+      - {name: consignee_name, type: data, required: true}
+      - {name: consignee_phone, type: phone, required: true}
+      - {name: origin_area_id, type: int, required: true}
+      - {name: origin_address, type: text, required: true}
+      - {name: origin_note, type: data, help: {id: 'Patokan alamat, maksimal 100 karakter'}}
+      - {name: destination_area_id, type: int, required: true}
+      - {name: destination_address, type: text, required: true}
+      - {name: destination_note, type: data, help: {id: 'Patokan alamat, maksimal 100 karakter'}}
+      - {name: rate_id, type: int, required: true, help: {id: 'rate.id dari Cek ongkir'}}
+      - {name: rate_amount, type: currency, required: true, help: {id: 'final_price dari Cek ongkir'}}
+      - {name: use_insurance, type: bool, default: 'false', help: {id: 'Wajib true bila layanan bertanda must_use_insurance'}}
+      - {name: cod_amount, type: currency, help: {id: 'Nilai yang ditagih ke penerima, rupiah bulat, lebih besar dari final_price; kosong berarti bukan COD'}}
+      - {name: weight, type: float, required: true, help: {id: 'kg'}}
+      - {name: length, type: int, required: true}
+      - {name: width, type: int, required: true}
+      - {name: height, type: int, required: true}
+      - {name: item_value, type: currency, required: true}
+      - {name: package_type, type: int, default: '1', help: {id: '1, 2 atau 3 (jenis paket menurut dokumentasi Shipper)'}}
+      - {name: items, type: json, required: true, help: {id: 'Daftar barang: [{name, price, qty}]'}}
+      - {name: drop_off, type: bool, default: 'false'}
+    output:
+      shipment_ref: data.order_id
+      reference: data.external_id
+      price: data.courier.amount
+      cod: data.courier.cod
+      payment_type: data.payment_type
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    # a second order with the same ExternalID is refused (26033), so a retried call cannot ship twice
+    idempotency: input.reference
+  # Pickup > Create Request Pickup (order activation), at most 30 order ids per call
+  - name: request_pickup
+    label: {id: Minta penjemputan}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v3/pickup
+      headers: {X-API-Key: '{auth.api_key}'}
+      body:
+        data:
+          order_activation:
+            order_id: '{input.order_ids}'
+            address_id: '{input.address_id}'
+            agent_id: '{input.agent_id}'
+            pickup_time: '{input.pickup_time}'
+    input:
+      - {name: order_ids, type: json, required: true, help: {id: 'Daftar order_id Shipper, maksimal 30'}}
+      - {name: address_id, type: int, help: {id: 'ID alamat jemput'}}
+      - {name: agent_id, type: int, help: {id: 'ID agen jemput'}}
+      - {name: pickup_time, type: data, help: {id: 'Waktu jemput, misalnya 2021-03-29T15:30:00+07:00'}}
+    # data.order_activations[]: order_id, is_activate, message
+    output: {activations: data.order_activations}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Order > Get Order Details by Order Id. Also the trigger's confirm action
+  - name: get_order
+    label: {id: Ambil data pengiriman}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v3/order/{input.order_id}
+      headers: {X-API-Key: '{auth.api_key}'}
+    input:
+      - {name: order_id, type: data, required: true, help: {id: 'order_id Shipper (bukan external_id)'}}
+    output:
+      order_id: data.order_id
+      reference: data.external_id
+      status_code: data.tracking.shipper_status.code
+      status: data.tracking.shipper_status.name
+      waybill: data.awb_number
+      price: data.courier.amount
+      is_cod: data.is_cod
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Order > Get Order Details by External Id: our reference in, Shipper's order out (to recover after a lost answer)
+  - name: get_order_by_reference
+    label: {id: Ambil pengiriman dari nomor referensi}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v3/order/external-id/{input.reference}
+      headers: {X-API-Key: '{auth.api_key}'}
+    input:
+      - {name: reference, type: data, required: true}
+    output:
+      order_id: data.order_id
+      reference: data.external_id
+      status_code: data.tracking.shipper_status.code
+      status: data.tracking.shipper_status.name
+      waybill: data.awb_number
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Order > Cancel Order: DELETE with a reason; status becomes 999 and the order id cannot be reused
+  - name: cancel_order
+    label: {id: Batalkan pengiriman}
+    request:
+      method: DELETE
+      url: https://{auth.api_host}/v3/order/{input.order_id}
+      headers: {X-API-Key: '{auth.api_key}'}
+      body: {reason: '{input.reason}'}
+    input:
+      - {name: order_id, type: data, required: true}
+      - {name: reason, type: data, required: true}
+    output: {order_id: data.cancel_order.order_id, cancelled: data.cancel_order.cancel}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: "'cancel:' + input.order_id"
+experimental:
+  # Needs from the kernel: the webhook `auth` field is md5(api_key + endpoint_url + "json"). With md5 in hashOf and the
+  # endpoint URL as a non-secret auth field (webhook_url), this would verify the callback and confirm could go:
+  verify:
+    signature:
+      field: auth
+      alg: md5
+      key: api_key
+      concat: ['{auth.api_key}', '{auth.webhook_url}', 'json']
+limits:
+  note: {id: 'Sandbox tidak mengirim paket nyata; COD perlu persetujuan Shipper'}

@@ -1,0 +1,28 @@
+{
+ "status": true,
+ "text": "Delivered to PENERIMA | 22-11-2026 10:00",
+ "method": "shTracking",
+ "status_code": 200,
+ "details": {
+  "awb": "AWBCONTOH0001",
+  "order_id": "SJ-2026-00001",
+  "service": "jne",
+  "delivered": true,
+  "shipped_at": "2026-11-20 08:00:00",
+  "delivered_at": "2026-11-22 10:00:00",
+  "costs": {
+   "cod": 0,
+   "shipping_cost": 12000,
+   "insurance_amount": 0
+  }
+ },
+ "histories": [
+  {
+   "created_at": "2026-11-22 10:00:00",
+   "status": "Delivered",
+   "status_code": 200,
+   "driver": "",
+   "receiver": "PENERIMA"
+  }
+ ]
+}

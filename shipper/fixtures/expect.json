@@ -1,0 +1,60 @@
+{
+ "order_status.json": {
+  "shipment_ref": "SHPCONTOH0001",
+  "reference": "SJ-2026-00001",
+  "waybill": "AWBCONTOH0001",
+  "status_code": 2000,
+  "delivered": true,
+  "failed": false,
+  "on_the_way": false,
+  "callback_status_code": 2000
+ },
+ "order_status_transit.json": {
+  "status_code": 1180,
+  "delivered": false,
+  "failed": false,
+  "on_the_way": true
+ },
+ "order_status_failed.json": {
+  "status_code": 1370,
+  "delivered": false,
+  "failed": true,
+  "on_the_way": false
+ },
+ "order_status_cancelled.json": {
+  "status_code": 999,
+  "waybill": "",
+  "delivered": false,
+  "failed": true,
+  "on_the_way": false
+ },
+ "order_status_forged.json": {
+  "callback_status_code": 2000,
+  "status_code": 1000,
+  "delivered": false,
+  "failed": false,
+  "on_the_way": false
+ },
+ "create_order.json": {
+  "shipment_ref": "SHPCONTOH0001",
+  "reference": "SJ-2026-00001",
+  "price": 18000,
+  "cod": false,
+  "payment_type": "postpay"
+ },
+ "get_order.json": {
+  "order_id": "SHPCONTOH0001",
+  "status_code": 1180,
+  "waybill": "AWBCONTOH0001",
+  "price": 18000
+ },
+ "get_order_by_reference.json": {
+  "order_id": "SHPCONTOH0001",
+  "reference": "SJ-2026-00001"
+ },
+ "cancel_order.json": {
+  "order_id": "SHPCONTOH0001",
+  "cancelled": true
+ },
+ "request_pickup.json": {}
+}

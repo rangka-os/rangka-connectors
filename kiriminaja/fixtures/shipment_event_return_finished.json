@@ -1,0 +1,13 @@
+{
+ "method": "return_finished_packages",
+ "data": [
+  {
+   "order_id": "SJ-2026-00006",
+   "date": "2026-11-25 00:00:00"
+  }
+ ],
+ "item": {
+  "order_id": "SJ-2026-00006",
+  "date": "2026-11-25 00:00:00"
+ }
+}

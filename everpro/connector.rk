@@ -1,0 +1,327 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Everpro (Indonesia; Evermos group): a multi-courier shipping API for partners. Location lookup by postal code, rates,
+# shipment orders (pickup or drop, COD, insurance), AWB request, order detail with tracking, cancel, and callbacks.
+# Docs: https://developer.everpro.id/ (Open API 1.0.0, Redoc; the prepaid flavour is at https://developer.everpro.id/prepaid/).
+# Status: spec, no flow calls it yet. The kernel does not run connectors (contract 0002). Fields follow the OpenAPI the
+# docs page embeds; nothing here was run against a live account. Access is by contract: Everpro gives the client key
+# and secret, the production host and the callback key at onboarding (docs: "Contact Everpro to get these keys").
+# Auth: POST /auth/v1/token with client_key and client_secret answers a Bearer token that lives 24 hours
+# (expires: 86400); every other call sends it in Authorization. The kernel cannot run that exchange (a token-type
+# connector holds a static secret; oauth.go refreshes only with grant_type=refresh_token), so access_token is an owner
+# field that has to be renewed daily by hand until the kernel gains it: experimental.token_exchange below.
+# Host: only the sandbox host (client-api-sandbox.everpro.id) is in the docs; the owner enters the host Everpro gives.
+# Flow: search_locations (postal code check) -> get_rates (rate_code, price) -> create_order (client_order_no is ours)
+# -> request_awb (assign an AWB with a pickup time) -> callbacks / get_order / get_tracking.
+# Idempotency: client_order_no is unique per shipment order (the docs; an existing one answers 409), and a cancelled
+# one cannot be reused. We always send it, set from the Rangka reference, so a retried create_order cannot ship twice.
+# Callbacks (docs, "Callback AWB", "Callback Tracking", "Callback Last Mile"): Everpro POSTs JSON to a URL the owner
+# sets in the Everpro dashboard (Pengaturan > Konfigurasi) and sends a static header x-everpro-key, the secret shared
+# at onboarding; the trigger compares it (verify header/equals), so the status flags are real. Delivery is at least
+# once and retried up to 6 times over 24 hours (15 minutes first, growing), so a flow keys on shipment_ref + tracking_code.
+# The docs name a separate URL for each callback (awb, tracking, last mile, bulk order), hence one trigger each; the bulk
+# order callback is not declared here (its body is not read).
+name: everpro
+label: {id: Everpro}
+summary:
+  id: Kirim paket lewat banyak kurir dengan Everpro, cek ongkir, COD, nomor resi dan lacak status.
+  en: Ship through many couriers with Everpro, with rates, COD, AWB numbers and tracking.
+category: operations
+icon: truck-line
+version: 0.1.0
+vendor: Everpro
+docs: https://developer.everpro.id/
+hosts: [client-api-sandbox.everpro.id]
+auth:
+  type: token
+  fields:
+    - name: api_host
+      label: {id: Server Everpro}
+      required: true
+      help: {id: 'client-api-sandbox.everpro.id untuk uji; host produksi diberikan Everpro saat onboarding'}
+    - name: access_token
+      label: {id: Token akses}
+      secret: true
+      required: true
+      help: {id: 'Hasil POST /auth/v1/token dengan client key dan secret dari Everpro. Berlaku 24 jam; ganti tiap hari sampai Rangka bisa menukarnya sendiri'}
+    - name: webhook_key
+      label: {id: Kunci callback}
+      secret: true
+      required: true
+      help: {id: 'Nilai header x-everpro-key yang dikirim Everpro; diberikan di email onboarding'}
+triggers:
+  # Callback Tracking: sent when tracking_code changes. URL set in Pengaturan > Konfigurasi.
+  - name: tracking_updated
+    label: {id: Status pengiriman Everpro berubah}
+    via: webhook
+    verify:
+      header: x-everpro-key
+      equals: auth.webhook_key
+    emit:
+      shipment_ref: client_order_no
+      reference: order_reference_id
+      waybill: awb_number
+      # WAITING, FAILED PICKUP, PICKEDUP, IN PROCESS RETURN, DELIVERED, REJECTED, IN TROUBLE, CANCELED, RETURN,
+      # LOST/BROKEN, FORCE MAJEURE (docs); CANCELED comes with cancel_reason
+      tracking_code: tracking_code
+      cancel_reason: cancel_reason
+      delivered: tracking_code == 'DELIVERED'
+      failed: tracking_code in ['CANCELED', 'REJECTED', 'RETURN', 'IN PROCESS RETURN', 'LOST/BROKEN', 'FORCE MAJEURE']
+      on_the_way: tracking_code == 'PICKEDUP'
+  # Callback AWB: the courier assigned the AWB (resi), which can come after create_order
+  - name: awb_assigned
+    label: {id: Nomor resi terbit}
+    via: webhook
+    verify:
+      header: x-everpro-key
+      equals: auth.webhook_key
+    emit:
+      shipment_ref: client_order_no
+      reference: order_reference_id
+      waybill: awb_number
+      logistic_reference: logistic_reference_number
+  # Callback Last Mile: only JNE, JNT, SiCepat, SAP and IDX; the owner asks Everpro Support to set the URL; no retry
+  - name: last_mile
+    label: {id: Paket masuk tahap antar terakhir}
+    via: webhook
+    verify:
+      header: x-everpro-key
+      equals: auth.webhook_key
+    emit:
+      shipment_ref: client_order_no
+      reference: order_reference_id
+      waybill: awb_number
+      # the courier's own last mile text, such as WITH DELIVERY COURIER [JAKARTA]
+      status: status
+actions:
+  # https://developer.everpro.id/ (Location > Get Location Detail): address or postal_code; postal_code wins
+  - name: search_locations
+    label: {id: Cek lokasi dan kode pos}
+    request:
+      method: POST
+      url: https://{auth.api_host}/location/v1/postalcode
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body: {address: '{input.address}', postal_code: '{input.postal_code}'}
+    input:
+      - {name: address, type: data, help: {id: 'Kelurahan, kecamatan atau kota; diabaikan bila kode pos diisi'}}
+      - {name: postal_code, type: data}
+    # data[]: postal_code, sub_district_id, sub_district_name, district_name, city_name, province_name
+    output: {locations: data}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Shipment > Get Logistic Rates (v2). Weight in kg, dimensions in cm, money in whole rupiah
+  - name: get_rates
+    label: {id: Cek ongkir}
+    request:
+      method: POST
+      url: https://{auth.api_host}/shipment/v2/rates
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        origin_postal_code: '{input.origin_postal_code}'
+        origin_sub_district_name: '{input.origin_sub_district}'
+        destination_postal_code: '{input.destination_postal_code}'
+        destination_sub_district_name: '{input.destination_sub_district}'
+        weight: '{input.weight}'
+        length: '{input.length}'
+        width: '{input.width}'
+        height: '{input.height}'
+        package_type_id: '{input.package_type_id}'
+        shipment_type: '{input.shipment_type}'
+        item_price: '{input.item_value}'
+        is_use_insurance: '{input.use_insurance}'
+        is_cod: '{input.is_cod}'
+        cod_price: '{input.cod_amount}'
+        logistic_codes: '{input.logistic_codes}'
+        rate_codes: '{input.rate_codes}'
+    input:
+      - {name: origin_postal_code, type: data, required: true}
+      - {name: origin_sub_district, type: data, help: {id: 'Kelurahan asal, menambah akurasi'}}
+      - {name: destination_postal_code, type: data, required: true}
+      - {name: destination_sub_district, type: data}
+      - {name: weight, type: float, required: true, help: {id: 'kg, boleh desimal'}}
+      - {name: length, type: int, help: {id: 'cm'}}
+      - {name: width, type: int, help: {id: 'cm'}}
+      - {name: height, type: int, help: {id: 'cm'}}
+      - {name: package_type_id, type: int, default: '1', help: {id: '1 Regular, 2 Organik, 3 Mudah pecah, 4 Cairan, 5 Elektronik, 6 Motor, 7 Frozen food'}}
+      - {name: shipment_type, type: data, default: "'PICKUP'", help: {id: 'PICKUP (kurir menjemput) atau DROP'}}
+      - {name: item_value, type: currency, help: {id: 'Nilai barang untuk asuransi, rupiah bulat'}}
+      - {name: use_insurance, type: bool, default: 'false'}
+      - {name: is_cod, type: bool, default: 'false'}
+      - {name: cod_amount, type: currency, help: {id: 'Rupiah bulat: nilai barang + ongkir + asuransi'}}
+      - {name: logistic_codes, type: json, help: {id: 'Filter kurir, misalnya ["JNE"]'}}
+      - {name: rate_codes, type: json, help: {id: 'Filter layanan, misalnya ["REG23"]'}}
+    # data.express / data.cargo / data.instant: rows with logistic_code, rate_code, rate_name, price, insurance_price,
+    # min_duration, max_duration, duration_type, signed_key
+    output: {express: data.express, cargo: data.cargo, instant: data.instant}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Shipment > Create Shipment Order (v1). The answer is documented without a data wrapper (to confirm on a test account)
+  - name: create_order
+    label: {id: Buat pengiriman}
+    request:
+      method: POST
+      url: https://{auth.api_host}/shipment/v1/orders
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        client_order_no: '{input.reference}'
+        order_reference_id: '{input.order_reference}'
+        rate_code: '{input.rate_code}'
+        shipment_type: '{input.shipment_type}'
+        pickup_time: '{input.pickup_time}'
+        shipment_price: '{input.shipment_price}'
+        shipper_name: '{input.shipper_name}'
+        shipper_phone: '{input.shipper_phone}'
+        shipper_address: '{input.shipper_address}'
+        shipper_address_note: '{input.shipper_address_note}'
+        shipper_postal_code: '{input.shipper_postal_code}'
+        shipper_sub_district_name: '{input.shipper_sub_district}'
+        receiver_name: '{input.receiver_name}'
+        receiver_phone: '{input.receiver_phone}'
+        receiver_address: '{input.receiver_address}'
+        receiver_address_note: '{input.receiver_address_note}'
+        receiver_postal_code: '{input.receiver_postal_code}'
+        receiver_sub_district_name: '{input.receiver_sub_district}'
+        receiver_latitude: '{input.receiver_latitude}'
+        receiver_longitude: '{input.receiver_longitude}'
+        package_desc: '{input.package_desc}'
+        package_price: '{input.item_value}'
+        package_type_id: '{input.package_type_id}'
+        package_count: '{input.package_count}'
+        weight: '{input.weight}'
+        length: '{input.length}'
+        width: '{input.width}'
+        height: '{input.height}'
+        is_use_insurance: '{input.use_insurance}'
+        insurance_price: '{input.insurance_price}'
+        is_cod: '{input.is_cod}'
+        cod_price: '{input.cod_amount}'
+        shipping_note: '{input.note}'
+    input:
+      - {name: reference, type: data, required: true, help: {id: 'Nomor surat jalan atau faktur (client_order_no); unik, tidak bisa dipakai lagi bila dibatalkan'}}
+      - {name: order_reference, type: data, help: {id: 'Referensi tambahan, tidak harus unik; huruf, angka dan - , . / ( )'}}
+      - {name: rate_code, type: data, required: true, help: {id: 'rate_code dari Cek ongkir'}}
+      - {name: shipment_type, type: data, default: "'PICKUP'", help: {id: 'PICKUP atau DROP'}}
+      - {name: pickup_time, type: int, help: {id: 'Unix timestamp UTC; wajib bila PICKUP'}}
+      - {name: shipment_price, type: currency, required: true, help: {id: 'price dari Cek ongkir; dihitung ulang Everpro'}}
+      - {name: shipper_name, type: data, required: true}
+      - {name: shipper_phone, type: phone, required: true}
+      - {name: shipper_address, type: text, required: true}
+      - {name: shipper_address_note, type: data}
+      - {name: shipper_postal_code, type: data, required: true}
+      - {name: shipper_sub_district, type: data}
+      - {name: receiver_name, type: data, required: true}
+      - {name: receiver_phone, type: phone, required: true}
+      - {name: receiver_address, type: text, required: true}
+      - {name: receiver_address_note, type: data}
+      - {name: receiver_postal_code, type: data, required: true}
+      - {name: receiver_sub_district, type: data}
+      - {name: receiver_latitude, type: float, help: {id: 'Wajib untuk kurir instan seperti GoSend dan Grab'}}
+      - {name: receiver_longitude, type: float}
+      - {name: package_desc, type: data, required: true}
+      - {name: item_value, type: currency, required: true, help: {id: 'Nilai barang, rupiah bulat'}}
+      - {name: package_type_id, type: int, default: '1'}
+      - {name: package_count, type: int, help: {id: 'Multi koli; bawaan 1'}}
+      - {name: weight, type: float, required: true, help: {id: 'kg'}}
+      - {name: length, type: int}
+      - {name: width, type: int}
+      - {name: height, type: int}
+      - {name: use_insurance, type: bool, default: 'false'}
+      - {name: insurance_price, type: currency, help: {id: 'insurance_price dari Cek ongkir; wajib bila asuransi dipakai'}}
+      - {name: is_cod, type: bool, default: 'false'}
+      - {name: cod_amount, type: currency, help: {id: 'Wajib bila COD, rupiah bulat: nilai barang + asuransi + ongkir'}}
+      - {name: note, type: data}
+    output:
+      shipment_ref: client_order_no
+      reference: order_reference_id
+      requested_price: requested_price
+      actual_price: actual_price
+      actual_cod_price: actual_cod_price
+      actual_insurance_price: actual_insurance_price
+      calculated_weight: calculated_weight
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    # client_order_no is unique per shipment order: a retried call is refused instead of shipping twice
+    idempotency: input.reference
+  # Shipment > Request Generate Air Way Bill with Pickup Time: the docs list no body and no answer fields
+  - name: request_awb
+    label: {id: Minta nomor resi}
+    request:
+      method: POST
+      url: https://{auth.api_host}/shipment/v1/orders/{input.reference}/generate
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+    input:
+      - {name: reference, type: data, required: true, help: {id: 'client_order_no'}}
+    output: {status: status, message: message}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: "'awb:' + input.reference"
+  # Shipment > Get AWB Number: the poll answer to Callback AWB
+  - name: get_awb
+    label: {id: Ambil nomor resi}
+    request:
+      method: GET
+      url: https://{auth.api_host}/shipment/v1/orders/{input.reference}/awb
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+    input:
+      - {name: reference, type: data, required: true, help: {id: 'client_order_no'}}
+    output: {waybill: data.awb_number, logistic_reference: data.logistic_reference_number}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Shipment > Get Order Detail By Order Number (client_order_no or AWB): details and tracking history
+  - name: get_order
+    label: {id: Ambil data pengiriman}
+    request:
+      method: GET
+      url: https://{auth.api_host}/shipment/v1/orders/{input.reference}
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+    input:
+      - {name: reference, type: data, required: true, help: {id: 'client_order_no atau nomor resi'}}
+    # status_id: 100 Unpaid .. 200 Paid, 300 Waiting for pick up, 400 In process, 500 Completed, 700 Cancelled (docs list)
+    output:
+      shipment_ref: data.client_order_no
+      waybill: data.awb_number
+      status: data.status
+      status_id: data.status_id
+      tracking_code: data.tracking_code
+      tracking_url: data.tracking_url
+      total_price: data.total_price
+      total_cod: data.total_cod
+      history: data.tracking_history
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Shipment > Get Tracking Shipment Order (by AWB)
+  - name: get_tracking
+    label: {id: Lacak paket}
+    request:
+      method: GET
+      url: https://{auth.api_host}/shipment/v1/orders/{input.waybill}/track
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+    input:
+      - {name: waybill, type: data, required: true}
+    output:
+      waybill: data.awb_number
+      tracking_code: data.tracking_code
+      status_id: data.status_id
+      delivered_at: data.delivered_at
+      history: data.tracking_history
+      tracking_url: data.tracking_url
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Shipment > Cancel Shipment Order: only before the courier picked it up; AWB or client_order_no in the path
+  - name: cancel_order
+    label: {id: Batalkan pengiriman}
+    request:
+      method: POST
+      url: https://{auth.api_host}/shipment/v1/orders/{input.reference}/cancel
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body: {cancel_reason: '{input.reason}'}
+    input:
+      - {name: reference, type: data, required: true, help: {id: 'client_order_no atau nomor resi'}}
+      - {name: reason, type: data, required: true}
+    output: {status: status, message: message}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: "'cancel:' + input.reference"
+experimental:
+  # Needs from the kernel: POST /auth/v1/token {client_key, client_secret} -> data.token (Bearer, expires 86400 s).
+  # The kernel would keep client_key and client_secret, call this before the first request and when the token is
+  # within a minute of expiry, and read data.token into the Authorization header; access_token above goes away.
+  token_exchange:
+    method: POST
+    url: https://{auth.api_host}/auth/v1/token
+    body: {client_key: '{auth.client_key}', client_secret: '{auth.client_secret}'}
+    token: data.token
+    expires_in: data.expires
+limits:
+  note: {id: 'Callback dikirim ulang sampai 6 kali dalam 24 jam bila tidak dijawab HTTP 200. Callback last mile tidak dikirim ulang'}

@@ -1,0 +1,11 @@
+{
+ "message": "success",
+ "request_id": "req-contoh-1",
+ "status": "success",
+ "status_code": 200,
+ "timestamp": "2026-11-20T09:00:00Z",
+ "data": {
+  "awb_number": "AWBCONTOH0001",
+  "logistic_reference_number": "REFLOG-CONTOH"
+ }
+}

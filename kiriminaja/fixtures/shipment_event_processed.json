@@ -1,0 +1,62 @@
+{
+ "method": "processed_packages",
+ "data": [
+  {
+   "order_id": "SJ-2026-00001",
+   "awb": "AWBCONTOH0001",
+   "date": "2026-11-20T06:02:03.000000Z",
+   "shipped_at": null,
+   "finished_at": null,
+   "returned_at": null,
+   "rejected_at": null,
+   "reason": null
+  }
+ ],
+ "payment": {
+  "payment_id": "PID-CONTOH-1",
+  "amount": 18000,
+  "status_code": 0,
+  "qr_content": null,
+  "pay_time": null
+ },
+ "packages": [
+  {
+   "awb": "AWBCONTOH0001",
+   "order_id": "SJ-2026-00001",
+   "service": "jne",
+   "service_type": "REG23",
+   "status": 105,
+   "live_tracking_url": null,
+   "poly_line": null,
+   "origin": {
+    "name": "Toko Contoh",
+    "address": "Jl. Contoh 1",
+    "phone": "081200000000",
+    "latitude": 0,
+    "longitude": 0
+   },
+   "destination": {
+    "name": "Penerima Contoh",
+    "address": "Jl. Contoh 2",
+    "phone": "081200000001",
+    "latitude": null,
+    "longitude": null
+   },
+   "driver": {
+    "name": null,
+    "phone": null,
+    "image": null
+   }
+  }
+ ],
+ "item": {
+  "order_id": "SJ-2026-00001",
+  "awb": "AWBCONTOH0001",
+  "date": "2026-11-20T06:02:03.000000Z",
+  "shipped_at": null,
+  "finished_at": null,
+  "returned_at": null,
+  "rejected_at": null,
+  "reason": null
+ }
+}

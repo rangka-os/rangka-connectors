@@ -1,0 +1,14 @@
+{
+ "status": true,
+ "text": "Success",
+ "data": [
+  {
+   "province_id": 11,
+   "city_id": 164,
+   "district_id": 2275,
+   "subdistrict_id": 46310,
+   "full_address": "Kelurahan Contoh, Kecamatan Contoh, Kota Contoh, Provinsi Contoh, 61475"
+  }
+ ],
+ "method": "getAddresses"
+}

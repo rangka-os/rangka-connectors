@@ -1,0 +1,9 @@
+{
+ "status": true,
+ "method": "cancel_shipment",
+ "text": "Paket akan dibatalkan dalam 2x24jam",
+ "data": {
+  "success": "pending",
+  "date": "2026-11-21 02:00:00"
+ }
+}

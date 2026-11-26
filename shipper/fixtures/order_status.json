@@ -1,0 +1,38 @@
+{
+ "auth": "00000000000000000000000000000000",
+ "order_id": "SHPCONTOH0001",
+ "tracking_id": "TRKCONTOH1",
+ "order_tracking_id": "ot-contoh-0001",
+ "external_id": "SJ-2026-00001",
+ "status_date": "2026-11-20T09:43:21+00:00",
+ "internal": {
+  "id": 3,
+  "name": "Contoh",
+  "description": "Contoh"
+ },
+ "external": {
+  "id": 99,
+  "name": "Contoh",
+  "description": "Contoh"
+ },
+ "internal_status": {
+  "code": 1001,
+  "name": "Valid",
+  "description": "Valid"
+ },
+ "external_status": {
+  "code": 2000,
+  "name": "Paket Terkirim",
+  "description": "Paket Terkirim"
+ },
+ "awb": "AWBCONTOH0001",
+ "confirmed": {
+  "order_id": "SHPCONTOH0001",
+  "reference": "SJ-2026-00001",
+  "status_code": 2000,
+  "status": "Paket Terkirim",
+  "waybill": "AWBCONTOH0001",
+  "price": 18000,
+  "is_cod": false
+ }
+}

@@ -1,0 +1,38 @@
+{
+ "auth": "00000000000000000000000000000000",
+ "order_id": "SHPCONTOH0003",
+ "tracking_id": "TRKCONTOH3",
+ "order_tracking_id": "ot-contoh-0003",
+ "external_id": "SJ-2026-00003",
+ "status_date": "2026-11-20T09:43:21+00:00",
+ "internal": {
+  "id": 3,
+  "name": "Contoh",
+  "description": "Contoh"
+ },
+ "external": {
+  "id": 99,
+  "name": "Contoh",
+  "description": "Contoh"
+ },
+ "internal_status": {
+  "code": 1001,
+  "name": "Valid",
+  "description": "Valid"
+ },
+ "external_status": {
+  "code": 1370,
+  "name": "Gagal Kirim (FINAL)",
+  "description": "Gagal Kirim (FINAL)"
+ },
+ "awb": "AWBCONTOH0003",
+ "confirmed": {
+  "order_id": "SHPCONTOH0003",
+  "reference": "SJ-2026-00003",
+  "status_code": 1370,
+  "status": "Gagal Kirim (FINAL)",
+  "waybill": "AWBCONTOH0003",
+  "price": 18000,
+  "is_cod": false
+ }
+}

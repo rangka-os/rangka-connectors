@@ -1,0 +1,63 @@
+{
+ "metadata": {
+  "path": "/v3/x",
+  "http_status_code": 200,
+  "http_status": "OK",
+  "timestamp": 1790000000
+ },
+ "data": {
+  "origin": {
+   "area_id": 4711
+  },
+  "destination": {
+   "area_id": 4712
+  },
+  "pricings": [
+   {
+    "logistic": {
+     "id": 1,
+     "name": "JNE",
+     "code": "jne",
+     "cod_fee": 0.03,
+     "cod_min_amount": 10000,
+     "cod_max_amount": 5000000
+    },
+    "rate": {
+     "id": 4,
+     "name": "Reguler",
+     "type": "regular"
+    },
+    "weight": 1,
+    "final_weight": 1,
+    "min_day": 1,
+    "max_day": 2,
+    "final_price": 18000,
+    "insurance_fee": 0,
+    "must_use_insurance": false,
+    "currency": "IDR",
+    "cod_fee_amount": 1000
+   },
+   {
+    "logistic": {
+     "id": 2,
+     "name": "GoSend",
+     "code": "gosend",
+     "cod_fee": 0
+    },
+    "rate": {
+     "id": 12,
+     "name": "Instant",
+     "type": "instant"
+    },
+    "weight": 1,
+    "final_weight": 1,
+    "min_day": 0,
+    "max_day": 0,
+    "final_price": 32000,
+    "insurance_fee": 500,
+    "must_use_insurance": true,
+    "currency": "IDR"
+   }
+  ]
+ }
+}

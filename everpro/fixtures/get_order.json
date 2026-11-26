@@ -1,0 +1,25 @@
+{
+ "message": "success",
+ "request_id": "req-contoh-1",
+ "status": "success",
+ "status_code": 200,
+ "timestamp": "2026-11-20T09:00:00Z",
+ "data": {
+  "client_order_no": "SJ-2026-00001",
+  "awb_number": "AWBCONTOH0001",
+  "status": "Completed",
+  "status_id": 500,
+  "tracking_code": "DELIVERED",
+  "tracking_url": "https://track.example.test/AWBCONTOH0001",
+  "total_price": 18000,
+  "total_cod": 0,
+  "tracking_history": [
+   {
+    "date": "2026-11-20 09:00:00",
+    "description": "Paket diterima kurir",
+    "image_urls": [],
+    "status": "PICKEDUP"
+   }
+  ]
+ }
+}
