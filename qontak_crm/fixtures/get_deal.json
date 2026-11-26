@@ -1,0 +1,40 @@
+{
+  "meta": {
+    "status": 200,
+    "type": "OK",
+    "error_code": null,
+    "info": "https://developers.qontak.com/docs/api/response-codes#200",
+    "developer_message": "Success",
+    "message": "Success",
+    "timestamp": "2026-11-26T10:00:00.000+07:00",
+    "log_id": "00000000-0000-4000-8000-000000000001"
+  },
+  "response": {
+    "id": 1,
+    "name": "Pengadaan contoh",
+    "slug": "pengadaan-contoh-2934",
+    "created_at": "2026-11-13T00:00:00.000+07:00",
+    "updated_at": "2026-11-14T00:00:00.000+07:00",
+    "currency": "IDR",
+    "size": "10000000.0",
+    "closed_date": "2026-12-15T00:00:00.000+07:00",
+    "crm_source_id": null,
+    "crm_source_name": null,
+    "crm_lost_reason_id": null,
+    "crm_lost_reason_name": null,
+    "crm_pipeline_id": 1,
+    "crm_pipeline_name": "Sales Pipeline",
+    "crm_stage_id": 1,
+    "crm_stage_name": "Qualified",
+    "crm_company_id": [
+      1
+    ],
+    "crm_lead_ids": [
+      2
+    ],
+    "customer_ids": [
+      "000000000000000000000001"
+    ],
+    "additional_fields": []
+  }
+}

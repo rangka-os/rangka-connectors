@@ -1,0 +1,15 @@
+{
+  "item": {
+    "id": "4000000200001",
+    "First_Name": "Agus",
+    "Last_Name": "Contoh",
+    "Email": "agus.contoh@example.com",
+    "Phone": "0210000004",
+    "Mobile": "081200000001",
+    "Mailing_City": "Medan",
+    "Lead_Source": "Referral",
+    "Account_Name": {"id": "4000000300001", "name": "CV Contoh Jaya"},
+    "Owner": {"id": "4000000900001", "name": "Sales Contoh"},
+    "Modified_Time": "2026-11-26T11:00:00+07:00"
+  }
+}

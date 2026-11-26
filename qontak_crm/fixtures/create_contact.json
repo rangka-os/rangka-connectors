@@ -1,0 +1,42 @@
+{
+  "meta": {
+    "status": 200,
+    "type": "OK",
+    "error_code": null,
+    "info": "https://developers.qontak.com/docs/api/response-codes#200",
+    "developer_message": "Success",
+    "message": "Success",
+    "timestamp": "2026-11-26T10:00:00.000+07:00",
+    "log_id": "00000000-0000-4000-8000-000000000001"
+  },
+  "response": {
+    "id": 2,
+    "first_name": "Budi",
+    "last_name": "Contoh",
+    "slug": "budi-contoh-d2ab8886",
+    "created_at": "2026-11-26T10:00:00.000+07:00",
+    "updated_at": "2026-11-26T10:00:00.000+07:00",
+    "job_title": "",
+    "creator_id": 1,
+    "creator_name": "User 1",
+    "email": "budi@contoh.id",
+    "telephone": "02100000001",
+    "crm_status_id": null,
+    "crm_status_name": null,
+    "crm_source_id": null,
+    "crm_source_name": null,
+    "customer_id": "",
+    "crm_company_id": null,
+    "crm_company_name": null,
+    "crm_deal_ids": [],
+    "crm_deal_name": [],
+    "additional_fields": [
+      {
+        "id": 1,
+        "name": "additional_field_1",
+        "value": "",
+        "value_name": "nilai contoh"
+      }
+    ]
+  }
+}

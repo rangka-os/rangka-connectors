@@ -1,0 +1,50 @@
+{
+  "list_contacts.json": {
+    "status": 200,
+    "page": 1,
+    "total_page": 1
+  },
+  "create_contact.json": {
+    "contact_id": 2,
+    "status": 200
+  },
+  "update_contact.json": {
+    "status": 200
+  },
+  "list_deals.json": {
+    "status": 200,
+    "page": 1,
+    "total_page": 1
+  },
+  "get_deal.json": {
+    "deal_id": 1,
+    "deal_name": "Pengadaan contoh",
+    "stage_id": 1,
+    "stage_name": "Qualified",
+    "size": "10000000.0",
+    "lost_reason": null,
+    "status": 200
+  },
+  "create_deal.json": {
+    "deal_id": 1,
+    "status": 200
+  },
+  "update_deal.json": {
+    "status": 200
+  },
+  "list_pipelines.json": {
+    "status": 200
+  },
+  "list_stages.json": {
+    "status": 200
+  },
+  "list_tasks.json": {
+    "status": 200,
+    "page": 1,
+    "total_page": 1
+  },
+  "create_task.json": {
+    "task_id": "16",
+    "status": 200
+  }
+}

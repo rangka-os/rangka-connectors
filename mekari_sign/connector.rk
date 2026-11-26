@@ -12,8 +12,13 @@
 # Auth: HMAC-SHA256 per request. Authorization: hmac username="<client id>", algorithm="hmac-sha256",
 # headers="date request-line", signature="<base64 HMAC-SHA256(client secret, 'date: <Date>\n<METHOD> <path+query>
 # HTTP/1.1')>", plus a Date header (RFC 7231, 300 s clock skew) and, on POST/PUT/PATCH/DELETE with a JSON body, a Digest
-# header SHA-256=<base64 SHA-256(body)>. The kernel's hmac signer cannot build this exact header (RFC 7231 Date, the
-# composite hmac username=... value, a Digest header over the body), so it is described under experimental.sign.
+# header SHA-256=<base64 SHA-256(body)>. The kernel has no RFC 7231 date placeholder and cannot put the signature inside the
+# composed hmac username=..., algorithm=..., headers=..., signature=... value (auth.sign only prepends a prefix), so signing
+# stays experimental. The Digest header IS expressible: auth.sign.headers accepts Digest: SHA-256={request.digest} (it would
+# also go out on bodyless calls, which Mekari asks it for only on bodies). Signed request line: Mekari's general HMAC page
+# signs path plus query; the kernel's {request.target} leaves the query out, so a {request.target_query} would be needed.
+# OAuth2: this collection documents both flavours, HMAC at /v2/esign-hmac/v1 (used here) and OAuth2 authorization code at
+# /v2/esign/v1; only the HMAC one is written.
 # Webhooks: Mekari posts to the callback_url given in each request (request_sign, stamp_emeterai, ekyc_invite), so a
 # separate URL per kind (rule 12): document_event (signing and stamping) and kyc_event. The sample callbacks carry no
 # signature; the Postman sample URL holds a self-chosen ?validation_key=..., which the kernel's verify: cannot check in a

@@ -1,0 +1,26 @@
+{
+  "lead_modified.json": {
+    "lead_ref": "4000000100001:2026-11-26T10:00:00+07:00",
+    "zoho_id": "4000000100001",
+    "company_name": "CV Contoh Jaya",
+    "email": "siti.contoh@example.com",
+    "lead_status": "Contacted",
+    "source": "Website"
+  },
+  "contact_modified.json": {
+    "contact_ref": "4000000200001:2026-11-26T11:00:00+07:00",
+    "city": "Medan"
+  },
+  "deal_modified.json": {
+    "deal_ref": "4000000400001:2026-11-26T12:00:00+07:00",
+    "deal_name": "Pengadaan etalase contoh",
+    "amount": 25000000,
+    "stage": "Negotiation/Review",
+    "close_date": "2026-12-20",
+    "probability": 60
+  },
+  "upsert_records.json": {"first_id": "4000000100001", "first_action": "insert"},
+  "upsert_records_update.json": {"first_id": "4000000100001", "first_action": "update"},
+  "coql_query.json": {"more_records": false},
+  "get_record.json": {"zoho_id": "4000000400001", "modified_at": "2026-11-26T12:00:00+07:00"}
+}

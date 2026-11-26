@@ -56,6 +56,13 @@ developers.mekari.com/docs/kb/hmac-authentication answered with a "We'll be righ
    the `Date` header must be an RFC 7231 date and the kernel only offers `{request.timestamp}` as ISO `...Z`; `{request.target}`
    leaves out the query string, which Mekari signs; the signature must sit inside a longer `Authorization` value that ends with
    a closing quote, and `prefix` can only come before the signature, is not templated, and nothing can come after it.
+   Mekari HMAC facts, the same in `qontak_crm` and `mekari_sign`: (a) no RFC 7231 date placeholder and no way to put the signature
+   inside the composed `hmac username=..., algorithm=..., headers=..., signature=...` value, so signing stays experimental;
+   (b) `Digest: SHA-256={request.digest}` IS expressible through `auth.sign.headers` (Mekari's HMAC page requires it on
+   POST/PUT/PATCH/DELETE; it would also go out on bodyless calls); (c) signed request line: Mekari's general HMAC page signs path
+   plus query (the third-party repo above agrees); Qontak's Postman script signs the path only, and `{request.target}` excludes
+   the query; for Jurnal the general page applies, unconfirmed against a sandbox; (d) OAuth2: Mekari's pages for Jurnal were not
+   readable, so what Mekari documents for Jurnal is unknown; the OAuth2 claim is third-party only.
    Needs from the kernel: an HTTP-date placeholder (`{request.date}`), the query in a target placeholder (`{request.target_query}`),
    a `suffix`, and a templated `prefix` (or a whole-header template with `{signature}`).
 

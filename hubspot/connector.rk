@@ -1,0 +1,260 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# HubSpot CRM: two-way sync of contacts (leads and customers), companies and deals with the rangka-apps pipeline module
+# (lead, deal; see README for the field mapping). Actions upsert records by a unique property (batch upsert), search,
+# read one record and associate two records; triggers poll a search on the last-modified date.
+# Docs: https://developers.hubspot.com/docs/api/crm/contacts (create, update, batch upsert, get),
+# https://developers.hubspot.com/docs/api-reference/search/guide (search: filterGroups, sorts, paging, milliseconds),
+# https://developers.hubspot.com/docs/api/crm/search (operators, limits), https://developers.hubspot.com/docs/api/crm/associations,
+# https://developers.hubspot.com/docs/api/webhooks/validating-requests (signatures).
+#
+# Auth: a private app access token, sent as `Authorization: Bearer <token>` (type token applies nothing by itself, so each
+# action puts it in its headers). All calls go to api.hubapi.com.
+# Why polling and not webhooks: a private app has no CRM webhook subscription (those need a public/developer app), and
+# HubSpot's X-HubSpot-Signature-v3 cannot be checked by the 0.5 kernel: it is base64 HMAC-SHA256 over
+# method + full URI (scheme and host included, some percent-escapes decoded) + body + X-HubSpot-Request-Timestamp joined with
+# NO separator, while verify.signature.lines joins with newlines and {request.target} is the path only. v1 is a plain
+# SHA-256 of client secret + body (not an HMAC) compared in a header, also not expressible. See experimental.webhook.
+# So object_modified triggers are polls: the search filters `lastmodifieddate` (contacts) or `hs_lastmodifieddate`
+# (companies, deals) >= the cursor in epoch milliseconds, oldest first, 100 per poll; the cursor is the updatedAt of the last
+# record. A record that has not changed since the last poll is returned again (>=), the kernel drops it as a duplicate
+# because every emitted value is the same. Search is limited to 5 requests per second per account and 10,000 results per query.
+# Idempotency: batch upsert by idProperty repeats safely; the key is the caller's change_ref (use the model code + its
+# revision so a later edit is not answered from the old call).
+name: hubspot
+label: {id: HubSpot CRM}
+summary:
+  id: Sinkronkan kontak, perusahaan dan deal HubSpot dengan lead dan peluang di Rangka.
+  en: Sync HubSpot contacts, companies and deals with Rangka leads and deals.
+category: sales
+icon: contacts-book-2-line
+version: 0.1.0
+vendor: HubSpot
+docs: https://developers.hubspot.com/docs/api/crm/contacts
+hosts: [api.hubapi.com]
+auth:
+  type: token
+  fields:
+    - name: access_token
+      label: {id: Access token private app}
+      secret: true
+      required: true
+      help: {id: 'Settings > Integrations > Private Apps; scope crm.objects.contacts, companies, deals (read, write)'}
+triggers:
+  # https://developers.hubspot.com/docs/api-reference/search/guide (POST /crm/v3/objects/contacts/search)
+  - name: contact_modified
+    label: {id: Kontak HubSpot baru atau berubah}
+    via: poll
+    every: 5m
+    action: search_modified
+    input:
+      object_type: "'contacts'"
+      modified_property: "'lastmodifieddate'"
+      properties: "['email', 'firstname', 'lastname', 'phone', 'company', 'city', 'lifecyclestage', 'hs_lead_status', 'hs_analytics_source', 'hubspot_owner_id']"
+      since: "cursor != null ? cursor : string(epoch(string(today()) + 'T00:00:00Z') * 1000)"
+    cursor: "size(results) > 0 ? string(epoch(results[size(results) - 1].updatedAt) * 1000) : null"
+    for_each: results[]
+    emit:
+      contact_ref: "item.id + ':' + item.updatedAt"
+      hubspot_id: item.id
+      modified_at: item.updatedAt
+      archived: item.archived
+      email: item.properties.email
+      first_name: item.properties.firstname
+      last_name: item.properties.lastname
+      phone: item.properties.phone
+      company_name: item.properties.company
+      city: item.properties.city
+      lifecycle_stage: item.properties.lifecyclestage
+      lead_status: item.properties.hs_lead_status
+      source: item.properties.hs_analytics_source
+      owner_id: item.properties.hubspot_owner_id
+  - name: company_modified
+    label: {id: Perusahaan HubSpot baru atau berubah}
+    via: poll
+    every: 5m
+    action: search_modified
+    input:
+      object_type: "'companies'"
+      modified_property: "'hs_lastmodifieddate'"
+      properties: "['name', 'domain', 'phone', 'city', 'industry', 'hubspot_owner_id']"
+      since: "cursor != null ? cursor : string(epoch(string(today()) + 'T00:00:00Z') * 1000)"
+    cursor: "size(results) > 0 ? string(epoch(results[size(results) - 1].updatedAt) * 1000) : null"
+    for_each: results[]
+    emit:
+      company_ref: "item.id + ':' + item.updatedAt"
+      hubspot_id: item.id
+      modified_at: item.updatedAt
+      archived: item.archived
+      name: item.properties.name
+      domain: item.properties.domain
+      phone: item.properties.phone
+      city: item.properties.city
+      industry: item.properties.industry
+      owner_id: item.properties.hubspot_owner_id
+  - name: deal_modified
+    label: {id: Deal HubSpot baru atau berubah}
+    via: poll
+    every: 5m
+    action: search_modified
+    input:
+      object_type: "'deals'"
+      modified_property: "'hs_lastmodifieddate'"
+      properties: "['dealname', 'amount', 'dealstage', 'pipeline', 'closedate', 'hubspot_owner_id', 'hs_deal_stage_probability', 'closed_lost_reason']"
+      since: "cursor != null ? cursor : string(epoch(string(today()) + 'T00:00:00Z') * 1000)"
+    cursor: "size(results) > 0 ? string(epoch(results[size(results) - 1].updatedAt) * 1000) : null"
+    for_each: results[]
+    emit:
+      deal_ref: "item.id + ':' + item.updatedAt"
+      hubspot_id: item.id
+      modified_at: item.updatedAt
+      archived: item.archived
+      deal_name: item.properties.dealname
+      amount: item.properties.amount
+      stage: item.properties.dealstage
+      pipeline: item.properties.pipeline
+      close_date: item.properties.closedate
+      probability: item.properties.hs_deal_stage_probability
+      lost_reason: item.properties.closed_lost_reason
+      owner_id: item.properties.hubspot_owner_id
+actions:
+  # POST /crm/v3/objects/{contacts|companies|deals}/batch/upsert, up to 100 inputs; an existing record is updated, a missing one
+  # created. Partial upserts are not supported with email as idProperty: use a custom unique property for that.
+  # https://developers.hubspot.com/docs/api-reference/crm-contacts-v3/batch/post-crm-v3-objects-contacts-batch-upsert
+  # The answer's shape (status, results[] with id, properties, new) is not shown on that page: confirm in a sandbox portal.
+  - name: upsert_objects
+    label: {id: 'Simpan kontak, perusahaan atau deal (upsert)'}
+    request:
+      method: POST
+      url: https://api.hubapi.com/crm/v3/objects/{input.object_type}/batch/upsert
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+      body:
+        inputs: '{input.records}'
+    input:
+      - {name: object_type, type: data, required: true, help: {id: 'contacts, companies atau deals'}}
+      - {name: records, type: json, required: true, help: {id: 'Maks 100 item {id, idProperty, properties}; id = nilai properti unik (email atau properti buatan sendiri)'}}
+      - {name: change_ref, type: data, required: true, help: {id: 'Kode dokumen + revisi (mis. LEAD-00012:3), kunci idempotensi. Tidak dikirim ke HubSpot'}}
+    output:
+      status: status
+      results: results
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.change_ref
+  # POST /crm/v3/objects/{type}/search. https://developers.hubspot.com/docs/api-reference/search/guide
+  - name: search_objects
+    label: {id: 'Cari kontak, perusahaan atau deal'}
+    request:
+      method: POST
+      url: https://api.hubapi.com/crm/v3/objects/{input.object_type}/search
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+      body:
+        query: '{input.query}'
+        filterGroups: '{input.filter_groups}'
+        properties: '{input.properties}'
+        limit: '{input.limit}'
+        after: '{input.after}'
+    input:
+      - {name: object_type, type: data, required: true, help: {id: 'contacts, companies atau deals'}}
+      - {name: query, type: data, help: {id: 'Teks bebas pada properti teks bawaan'}}
+      - {name: filter_groups, type: json, help: {id: 'filterGroups HubSpot: [{filters: [{propertyName, operator, value}]}]; filter satu grup digabung AND, antar grup OR'}}
+      - {name: properties, type: json, help: {id: 'Daftar nama properti yang dikembalikan'}}
+      - {name: limit, type: int, default: '100', help: {id: 'Maks 200'}}
+      - {name: after, type: data, help: {id: 'Nilai next_after dari panggilan sebelumnya'}}
+    output:
+      total: total
+      results: results
+      next_after: "'paging' in response ? paging.next.after : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: "input.object_type + ':' + string(input.query) + ':' + string(input.after)"
+  # The poll action: records changed since a time in epoch milliseconds, oldest first (one sort rule only).
+  # filter values for dates are milliseconds: https://developers.hubspot.com/docs/api-reference/search/guide
+  - name: search_modified
+    label: {id: Cari yang berubah sejak}
+    request:
+      method: POST
+      url: https://api.hubapi.com/crm/v3/objects/{input.object_type}/search
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+      body:
+        filterGroups:
+          - filters:
+              - propertyName: '{input.modified_property}'
+                operator: GTE
+                value: '{input.since}'
+        sorts:
+          - propertyName: '{input.modified_property}'
+            direction: ASCENDING
+        properties: '{input.properties}'
+        limit: '{input.limit}'
+    input:
+      - {name: object_type, type: data, required: true, help: {id: 'contacts, companies atau deals'}}
+      - {name: modified_property, type: data, required: true, help: {id: 'lastmodifieddate untuk kontak, hs_lastmodifieddate untuk perusahaan dan deal'}}
+      - {name: since, type: data, required: true, help: {id: 'Milidetik epoch'}}
+      - {name: properties, type: json, help: {id: 'Properti yang dikembalikan'}}
+      - {name: limit, type: int, default: '100'}
+    output:
+      total: total
+      results: results
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: "input.object_type + ':' + input.since"
+  # GET /crm/v3/objects/{type}/{id}?idProperty=...&properties=a,b
+  # https://developers.hubspot.com/docs/api/crm/contacts (Get)
+  - name: get_object
+    label: {id: Baca satu record HubSpot}
+    request:
+      method: GET
+      url: https://api.hubapi.com/crm/v3/objects/{input.object_type}/{input.object_id}
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+      query:
+        idProperty: '{input.id_property}'
+        properties: '{input.properties}'
+    input:
+      - {name: object_type, type: data, required: true, help: {id: 'contacts, companies atau deals'}}
+      - {name: object_id, type: data, required: true, help: {id: 'Record ID HubSpot, atau nilai properti unik bila id_property diisi'}}
+      - {name: id_property, type: data, help: {id: 'Mis. email, bila object_id adalah email'}}
+      - {name: properties, type: data, help: {id: 'Nama properti dipisah koma'}}
+    output:
+      hubspot_id: id
+      properties: properties
+      updated_at: updatedAt
+      archived: archived
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.object_type + ':' + input.object_id
+  # PUT /crm/v4/objects/{from}/{fromId}/associations/default/{to}/{toId}: the default (unlabeled) association, for example
+  # contact to company or deal to contact. https://developers.hubspot.com/docs/api/crm/associations
+  # PUT repeats safely. The answer is not mapped.
+  - name: associate_objects
+    label: {id: 'Hubungkan dua record (kontak, perusahaan, deal)'}
+    request:
+      method: PUT
+      url: https://api.hubapi.com/crm/v4/objects/{input.from_type}/{input.from_id}/associations/default/{input.to_type}/{input.to_id}
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+    input:
+      - {name: from_type, type: data, required: true, help: {id: 'contacts, companies atau deals'}}
+      - {name: from_id, type: data, required: true}
+      - {name: to_type, type: data, required: true, help: {id: 'contacts, companies atau deals'}}
+      - {name: to_id, type: data, required: true}
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.from_type + ':' + input.from_id + ':' + input.to_type + ':' + input.to_id
+limits:
+  rate: 'search 5 requests per second per account, 10,000 results per query; batch 100 records per call'
+  note: {id: 'Batas panggilan lain mengikuti paket HubSpot (lihat halaman Usage di akun)'}
+experimental:
+  # Not read by the kernel. HubSpot webhooks (public app subscriptions, or a workflow "Send a webhook" action) with the
+  # signature check the kernel would need first.
+  webhook:
+    trigger: 'object_changed: one URL for every subscribed event type (a list of events with subscriptionType, objectId, propertyName, propertyValue, eventId, occurredAt)'
+    verify:
+      header: X-HubSpot-Signature-v3
+      timestamp_header: 'X-HubSpot-Request-Timestamp (reject when older than 5 minutes)'
+      alg: hmac-sha256
+      encoding: base64
+      key: client secret of the app
+      message: 'method + decoded request URI (https://host/path?query with %3A %2F %3F %40 %21 %24 %27 %28 %29 %2A %2C %3B decoded) + raw body + timestamp, no separator'
+    needs:
+      - a request URI placeholder with the public scheme and host
+      - concatenation without a separator
+      - percent-decoding of the URI
+      - a timestamp age check

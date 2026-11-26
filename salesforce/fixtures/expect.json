@@ -1,0 +1,51 @@
+{
+  "lead_modified.json": {
+    "lead_ref": "00Q000000000001AAA:2026-11-26T03:00:00.000+0000",
+    "company_name": "PT Contoh Sentosa",
+    "lead_status": "Working - Contacted",
+    "converted": false,
+    "owner_id": "005000000000001AAA"
+  },
+  "contact_modified.json": {
+    "city": "Yogyakarta",
+    "account_id": "001000000000001AAA"
+  },
+  "opportunity_modified.json": {
+    "deal_name": "Pengadaan mesin contoh",
+    "amount": 50000000.0,
+    "stage": "Negotiation/Review",
+    "close_date": "2026-12-31",
+    "closed": false,
+    "won": false
+  },
+  "opportunity_modified_lost.json": {
+    "stage": "Closed Lost",
+    "closed": true,
+    "won": false,
+    "source": null
+  },
+  "upsert_record.json": {
+    "created": true,
+    "salesforce_id": "00Q000000000001AAA"
+  },
+  "upsert_record_update.json": {
+    "created": false,
+    "salesforce_id": null
+  },
+  "soql_query.json": {
+    "total_size": 2500,
+    "done": false,
+    "locator": "01gcontoh00000001-2000"
+  },
+  "soql_query_last_page.json": {
+    "done": true,
+    "locator": null
+  },
+  "soql_query_more.json": {
+    "done": false,
+    "locator": "01gcontoh00000001-2000"
+  },
+  "get_record.json": {
+    "salesforce_id": "006000000000001AAA"
+  }
+}

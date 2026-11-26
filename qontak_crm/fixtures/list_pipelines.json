@@ -1,0 +1,22 @@
+{
+  "meta": {
+    "status": 200,
+    "type": "OK",
+    "error_code": null,
+    "info": "https://developers.qontak.com/docs/api/response-codes#200",
+    "developer_message": "Success",
+    "message": "Success",
+    "timestamp": "2026-11-26T10:00:00.000+07:00",
+    "log_id": "00000000-0000-4000-8000-000000000001"
+  },
+  "response": [
+    {
+      "id": 1,
+      "name": "Sales Pipeline",
+      "alias_name": "Sales Pipeline",
+      "slug": "sales-pipeline",
+      "active": true,
+      "team_id": 1
+    }
+  ]
+}

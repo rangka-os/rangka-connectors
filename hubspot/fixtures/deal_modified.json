@@ -1,0 +1,19 @@
+{
+  "item": {
+    "id": "601001",
+    "properties": {
+      "dealname": "Pengadaan rak contoh",
+      "amount": "15000000",
+      "dealstage": "contractsent",
+      "pipeline": "default",
+      "closedate": "2026-12-15T00:00:00.000Z",
+      "hs_deal_stage_probability": "0.6",
+      "closed_lost_reason": null,
+      "hubspot_owner_id": "9001",
+      "hs_lastmodifieddate": "2026-11-26T05:00:00.000Z"
+    },
+    "createdAt": "2026-11-10T02:00:00.000Z",
+    "updatedAt": "2026-11-26T05:00:00.000Z",
+    "archived": false
+  }
+}

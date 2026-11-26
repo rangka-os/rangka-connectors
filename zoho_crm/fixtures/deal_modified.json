@@ -1,0 +1,16 @@
+{
+  "item": {
+    "id": "4000000400001",
+    "Deal_Name": "Pengadaan etalase contoh",
+    "Amount": 25000000,
+    "Stage": "Negotiation/Review",
+    "Closing_Date": "2026-12-20",
+    "Probability": 60,
+    "Pipeline": "Standard (Standard)",
+    "Lead_Source": "Website",
+    "Account_Name": {"id": "4000000300001", "name": "CV Contoh Jaya"},
+    "Contact_Name": {"id": "4000000200001", "name": "Agus Contoh"},
+    "Owner": {"id": "4000000900001", "name": "Sales Contoh"},
+    "Modified_Time": "2026-11-26T12:00:00+07:00"
+  }
+}

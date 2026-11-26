@@ -1,0 +1,16 @@
+{
+  "item": {
+    "id": "4000000100001",
+    "First_Name": "Siti",
+    "Last_Name": "Contoh",
+    "Company": "CV Contoh Jaya",
+    "Email": "siti.contoh@example.com",
+    "Phone": "0210000003",
+    "Mobile": "081200000000",
+    "City": "Surabaya",
+    "Lead_Source": "Website",
+    "Lead_Status": "Contacted",
+    "Owner": {"id": "4000000900001", "name": "Sales Contoh"},
+    "Modified_Time": "2026-11-26T10:00:00+07:00"
+  }
+}

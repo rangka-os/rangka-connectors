@@ -1,0 +1,36 @@
+{
+  "contact_modified.json": {
+    "contact_ref": "401001:2026-11-26T03:00:00.000Z",
+    "hubspot_id": "401001",
+    "email": "budi.contoh@example.com",
+    "first_name": "Budi",
+    "company_name": "PT Contoh Maju",
+    "lifecycle_stage": "lead",
+    "lead_status": "NEW",
+    "owner_id": "9001",
+    "archived": false
+  },
+  "company_modified.json": {
+    "company_ref": "501001:2026-11-26T04:00:00.000Z",
+    "name": "PT Contoh Maju",
+    "domain": "contoh-maju.example.com"
+  },
+  "deal_modified.json": {
+    "deal_ref": "601001:2026-11-26T05:00:00.000Z",
+    "deal_name": "Pengadaan rak contoh",
+    "amount": "15000000",
+    "stage": "contractsent",
+    "probability": "0.6",
+    "lost_reason": null
+  },
+  "deal_modified_lost.json": {
+    "stage": "closedlost",
+    "lost_reason": "Harga terlalu tinggi",
+    "probability": "0.0"
+  },
+  "upsert_objects.json": {"status": "COMPLETE"},
+  "search_objects.json": {"total": 1, "next_after": "1"},
+  "search_objects_last_page.json": {"next_after": null},
+  "search_modified.json": {"total": 1},
+  "get_object.json": {"hubspot_id": "601001", "updated_at": "2026-11-26T05:00:00.000Z", "archived": false}
+}

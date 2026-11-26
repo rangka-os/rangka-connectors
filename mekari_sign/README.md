@@ -32,7 +32,14 @@ There is no `expired` status in the documents read.
 
 `experimental.sign`: Mekari's HMAC header is `Authorization: hmac username="<id>", algorithm="hmac-sha256",
 headers="date request-line", signature="<base64>"` with an RFC 7231 `Date` header and, on bodies, a `Digest:
-SHA-256=<base64>` header. The 0.5 hmac signer cannot build that. `experimental.verify`: the callback URL may carry a
+SHA-256=<base64>` header. Mekari HMAC facts, the same in `qontak_crm` and `jurnal`:
+(a) the kernel has no RFC 7231 date placeholder and cannot put the signature inside the composed `hmac username=..., algorithm=...,
+headers=..., signature=...` value, so signing stays experimental;
+(b) `Digest: SHA-256={request.digest}` IS expressible through `auth.sign.headers` (it would also be sent on bodyless calls);
+(c) the signed request line: Mekari's general HMAC page signs path plus query, and the kernel's `{request.target}` excludes the
+query, so a query-carrying call would need a `{request.target_query}`; this product follows the general page;
+(d) OAuth2: the Postman collection documents both an HMAC flavour (`/v2/esign-hmac/v1`, written here) and an OAuth2 authorization-code
+flavour (`/v2/esign/v1`, not written). `experimental.verify`: the callback URL may carry a
 self-chosen `?validation_key=` (the Postman samples do); the kernel would compare it. Binary answer of
 `download_document` (PDF) stored as an attachment.
 

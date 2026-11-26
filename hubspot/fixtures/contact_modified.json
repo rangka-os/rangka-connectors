@@ -1,0 +1,21 @@
+{
+  "item": {
+    "id": "401001",
+    "properties": {
+      "email": "budi.contoh@example.com",
+      "firstname": "Budi",
+      "lastname": "Contoh",
+      "phone": "0210000001",
+      "company": "PT Contoh Maju",
+      "city": "Bandung",
+      "lifecyclestage": "lead",
+      "hs_lead_status": "NEW",
+      "hs_analytics_source": "ORGANIC_SEARCH",
+      "hubspot_owner_id": "9001",
+      "lastmodifieddate": "2026-11-26T03:00:00.000Z"
+    },
+    "createdAt": "2026-11-25T02:00:00.000Z",
+    "updatedAt": "2026-11-26T03:00:00.000Z",
+    "archived": false
+  }
+}

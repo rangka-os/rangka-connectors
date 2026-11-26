@@ -1,0 +1,227 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Salesforce (REST API): two-way sync of Leads, Contacts and Opportunities with the rangka-apps pipeline module (lead, deal;
+# see README for the field mapping). Actions upsert one record by an external id field, run a SOQL query, read the next page
+# of a query and read one record; triggers poll SOQL on SystemModstamp.
+# Docs (the developer.salesforce.com pages answered HTTP 403 to the fetch tool on 27 Nov 2026, so paths and shapes below come
+# from the doc pages as indexed by search and from the stable REST API; confirm in a Developer Edition org):
+#   Upsert by external id  https://developer.salesforce.com/docs/platform/api-rest/guide/resources-sobject-upsert-patch.html
+#                          (PATCH /services/data/vXX.X/sobjects/{sObject}/{externalIdField}/{value})
+#   sObject Collections    https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_res/resources_composite_sobjects_collections_upsert.htm
+#                          (PATCH /composite/sobjects/{sObject}/{externalIdField}, up to 200 records: experimental here)
+#   SOQL query             https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/dome_query.htm
+#                          (GET /query?q=, totalSize, done, nextRecordsUrl, records; 2,000 rows per batch)
+#   Query more             https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api/resources_query_more_results.htm
+#   OAuth refresh          https://developer.salesforce.com/docs/atlas.en-us.188.0.api_rest.meta/api_rest/intro_understanding_refresh_token_oauth.htm
+#
+# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-ORG HOST: every Salesforce org has its own host (<my-domain>.my.salesforce.com, also
+# the instance_url of the token answer) and Salesforce documents no shared one. The kernel matches a request host exactly against
+# hosts: and refuses to send a token to a host it cannot match, so this connector declares NO hosts: and the owner enters the
+# host as the auth field instance_host (rule 13). The token is refused until hosts: accepts a wildcard (*.my.salesforce.com) or
+# an auth-derived host. Same gap as azure_blob and infobip. The OAuth refresh itself answers with a new instance_url, which the
+# kernel does not store.
+# Auth: OAuth 2 (connected app, owner-pasted access and refresh token, refresh at login.salesforce.com; a sandbox org refreshes
+# at test.salesforce.com, which a fixed token_url cannot do). Bearer header, applied by the kernel for oauth2.
+# Outbound Messages (workflow actions that POST SOAP/XML) cannot be received: webhook bodies must be JSON. See experimental.
+# Idempotency: PATCH by external id repeats safely; the key is the caller's change_ref (model code + revision).
+name: salesforce
+label: {id: Salesforce}
+summary:
+  id: Sinkronkan lead, kontak dan opportunity Salesforce dengan lead dan peluang di Rangka (menunggu dukungan host per org di kernel).
+  en: Sync Salesforce leads, contacts and opportunities with Rangka leads and deals (waiting for per-org host support in the kernel).
+category: sales
+icon: contacts-book-2-line
+version: 0.1.0
+vendor: Salesforce
+docs: https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/intro_what_is_rest_api.htm
+auth:
+  type: oauth2
+  token_url: https://login.salesforce.com/services/oauth2/token
+  fields:
+    - name: client_id
+      label: {id: Consumer key (connected app)}
+      required: true
+      help: {id: 'Setup > App Manager > connected app > Consumer Key'}
+    - name: client_secret
+      label: {id: Consumer secret}
+      secret: true
+      help: {id: 'Kosongkan bila connected app tidak memakai secret'}
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      required: true
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      required: true
+      help: {id: 'Scope api dan refresh_token (offline_access)'}
+    - name: instance_host
+      label: {id: Host org Salesforce}
+      required: true
+      help: {id: 'Tanpa https://, mis. perusahaan-contoh.my.salesforce.com (instance_url dari jawaban token)'}
+    - name: api_version
+      label: {id: Versi API}
+      required: true
+      help: {id: 'Mis. v62.0 atau lebih baru: Setup > Apex classes > Generate from WSDL menunjukkan versi, atau halaman /services/data di org Anda'}
+triggers:
+  # SOQL: WHERE SystemModstamp > <datetime literal> ORDER BY SystemModstamp ASC. The token answer gives +0000, a SOQL literal
+  # needs Z or +hh:mm, so the cursor replaces +0000 by Z.
+  - name: lead_modified
+    label: {id: Lead Salesforce baru atau berubah}
+    via: poll
+    every: 5m
+    action: soql_query
+    input:
+      soql: >-
+        "SELECT Id, FirstName, LastName, Company, Email, Phone, City, LeadSource, Status, OwnerId, IsConverted, SystemModstamp FROM Lead WHERE SystemModstamp > "
+        + (cursor != null ? cursor : string(today()) + "T00:00:00Z")
+        + " ORDER BY SystemModstamp ASC LIMIT 200"
+    cursor: "size(records) > 0 ? records[size(records) - 1].SystemModstamp.replace('+0000', 'Z') : null"
+    for_each: records[]
+    emit:
+      lead_ref: "item.Id + ':' + item.SystemModstamp"
+      salesforce_id: item.Id
+      modified_at: item.SystemModstamp
+      first_name: item.FirstName
+      last_name: item.LastName
+      company_name: item.Company
+      email: item.Email
+      phone: item.Phone
+      city: item.City
+      source: item.LeadSource
+      lead_status: item.Status
+      converted: item.IsConverted
+      owner_id: item.OwnerId
+  - name: contact_modified
+    label: {id: Kontak Salesforce baru atau berubah}
+    via: poll
+    every: 5m
+    action: soql_query
+    input:
+      soql: >-
+        "SELECT Id, FirstName, LastName, Email, Phone, MailingCity, AccountId, LeadSource, OwnerId, SystemModstamp FROM Contact WHERE SystemModstamp > "
+        + (cursor != null ? cursor : string(today()) + "T00:00:00Z")
+        + " ORDER BY SystemModstamp ASC LIMIT 200"
+    cursor: "size(records) > 0 ? records[size(records) - 1].SystemModstamp.replace('+0000', 'Z') : null"
+    for_each: records[]
+    emit:
+      contact_ref: "item.Id + ':' + item.SystemModstamp"
+      salesforce_id: item.Id
+      modified_at: item.SystemModstamp
+      first_name: item.FirstName
+      last_name: item.LastName
+      email: item.Email
+      phone: item.Phone
+      city: item.MailingCity
+      account_id: item.AccountId
+      source: item.LeadSource
+      owner_id: item.OwnerId
+  - name: opportunity_modified
+    label: {id: Opportunity Salesforce baru atau berubah}
+    via: poll
+    every: 5m
+    action: soql_query
+    input:
+      soql: >-
+        "SELECT Id, Name, Amount, StageName, CloseDate, Probability, LeadSource, AccountId, OwnerId, IsClosed, IsWon, SystemModstamp FROM Opportunity WHERE SystemModstamp > "
+        + (cursor != null ? cursor : string(today()) + "T00:00:00Z")
+        + " ORDER BY SystemModstamp ASC LIMIT 200"
+    cursor: "size(records) > 0 ? records[size(records) - 1].SystemModstamp.replace('+0000', 'Z') : null"
+    for_each: records[]
+    emit:
+      opportunity_ref: "item.Id + ':' + item.SystemModstamp"
+      salesforce_id: item.Id
+      modified_at: item.SystemModstamp
+      deal_name: item.Name
+      amount: item.Amount
+      stage: item.StageName
+      close_date: item.CloseDate
+      probability: item.Probability
+      source: item.LeadSource
+      account_id: item.AccountId
+      owner_id: item.OwnerId
+      closed: item.IsClosed
+      won: item.IsWon
+actions:
+  # PATCH /services/data/{version}/sobjects/{sObject}/{externalIdField}/{value}: updates the record with that external id
+  # value (answer 204, no body) or creates it (answer 201 with {id, success, errors}); the body holds the fields and no Id.
+  # More than one match answers 300. The external id field must be marked External ID on the object.
+  - name: upsert_record
+    label: {id: Simpan record Salesforce (upsert dengan external id)}
+    request:
+      method: PATCH
+      url: https://{auth.instance_host}/services/data/{auth.api_version}/sobjects/{input.sobject}/{input.external_id_field}/{input.external_id}
+      body: '{input.fields}'
+    input:
+      - {name: sobject, type: data, required: true, help: {id: 'Lead, Contact, Account atau Opportunity'}}
+      - {name: external_id_field, type: data, required: true, help: {id: 'Nama API field External ID, mis. Rangka_Code__c'}}
+      - {name: external_id, type: data, required: true, help: {id: 'Nilainya, mis. LEAD-00012'}}
+      - {name: fields, type: json, required: true, help: {id: 'Field yang diisi (LastName, Company, Email ...). Jangan sertakan Id'}}
+      - {name: change_ref, type: data, required: true, help: {id: 'Kode dokumen + revisi (mis. LEAD-00012:3), kunci idempotensi. Tidak dikirim ke Salesforce'}}
+    output:
+      # a 204 update has an empty body: the kernel binds response to null then, so test it before 'id' in response
+      created: "response != null && 'id' in response"
+      salesforce_id: "response != null && 'id' in response ? id : null"
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.change_ref
+  # GET /services/data/{version}/query?q=SOQL. https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/dome_query.htm
+  - name: soql_query
+    label: {id: Query SOQL Salesforce}
+    request:
+      method: GET
+      url: https://{auth.instance_host}/services/data/{auth.api_version}/query
+      query:
+        q: '{input.soql}'
+    input:
+      - {name: soql, type: text, required: true, help: {id: "Mis. SELECT Id, Name FROM Lead WHERE Email = 'a@contoh.id'"}}
+    output:
+      total_size: totalSize
+      done: done
+      # locator: the last path segment of nextRecordsUrl (01gD0000002HU6KIAW-2000), null when done. The kernel path-escapes
+      # placeholders, so a whole URL cannot be passed on. Output expressions cannot read auth.api_version, so the known
+      # prefix is cut for v55.0 to v70.0; for another version the whole path comes back and soql_query_more would fail.
+      locator: "'nextRecordsUrl' in response ? nextRecordsUrl.replace('/services/data/v55.0/query/', '').replace('/services/data/v56.0/query/', '').replace('/services/data/v57.0/query/', '').replace('/services/data/v58.0/query/', '').replace('/services/data/v59.0/query/', '').replace('/services/data/v60.0/query/', '').replace('/services/data/v61.0/query/', '').replace('/services/data/v62.0/query/', '').replace('/services/data/v63.0/query/', '').replace('/services/data/v64.0/query/', '').replace('/services/data/v65.0/query/', '').replace('/services/data/v66.0/query/', '').replace('/services/data/v67.0/query/', '').replace('/services/data/v68.0/query/', '').replace('/services/data/v69.0/query/', '').replace('/services/data/v70.0/query/', '') : null"
+      records: records
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.soql
+  # GET /services/data/{version}/query/{locator}: the next batch of a query. https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api/resources_query_more_results.htm
+  # The locator is the part of nextRecordsUrl after /query/ (soql_query outputs it); the version is the connector's api_version.
+  - name: soql_query_more
+    label: {id: Halaman berikut query SOQL}
+    request:
+      method: GET
+      url: https://{auth.instance_host}/services/data/{auth.api_version}/query/{input.locator}
+    input:
+      - {name: locator, type: data, required: true, help: {id: 'Nilai locator dari soql_query atau soql_query_more'}}
+    output:
+      total_size: totalSize
+      done: done
+      locator: "'nextRecordsUrl' in response ? nextRecordsUrl.replace('/services/data/v55.0/query/', '').replace('/services/data/v56.0/query/', '').replace('/services/data/v57.0/query/', '').replace('/services/data/v58.0/query/', '').replace('/services/data/v59.0/query/', '').replace('/services/data/v60.0/query/', '').replace('/services/data/v61.0/query/', '').replace('/services/data/v62.0/query/', '').replace('/services/data/v63.0/query/', '').replace('/services/data/v64.0/query/', '').replace('/services/data/v65.0/query/', '').replace('/services/data/v66.0/query/', '').replace('/services/data/v67.0/query/', '').replace('/services/data/v68.0/query/', '').replace('/services/data/v69.0/query/', '').replace('/services/data/v70.0/query/', '') : null"
+      records: records
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.locator
+  # GET /services/data/{version}/sobjects/{sObject}/{id}
+  - name: get_record
+    label: {id: Baca satu record Salesforce}
+    request:
+      method: GET
+      url: https://{auth.instance_host}/services/data/{auth.api_version}/sobjects/{input.sobject}/{input.record_id}
+    input:
+      - {name: sobject, type: data, required: true}
+      - {name: record_id, type: data, required: true}
+    output:
+      salesforce_id: Id
+      modified_at: SystemModstamp
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.sobject + ':' + input.record_id
+experimental:
+  hosts_needed: 'a wildcard host (*.my.salesforce.com, *.sandbox.my.salesforce.com) or a host taken from an auth field, so a token may be sent to the org host'
+  refresh:
+    needs: 'a per-org token_url (login.salesforce.com or test.salesforce.com, or the org My Domain), and storing the instance_url of the token answer'
+  composite_upsert:
+    request: 'PATCH {instance}/services/data/{version}/composite/sobjects/{sObject}/{externalIdField} {"allOrNone": false, "records": [{"attributes": {"type": "Lead"}, "<externalIdField>": "...", ...}]}'
+    note: 'up to 200 records; the answer is HTTP 200 with a list of {id, success, created, errors}, the Id field must be left out'
+  outbound_message:
+    what: 'a workflow Outbound Message POSTs a SOAP envelope (XML) to an endpoint URL and expects a SOAP Ack answer'
+    verify: 'no signature header; the org can be told by a client certificate or by the organization id (a value inside the XML)'
+    needs: [XML request bodies, an XML (SOAP Ack) answer, a check of a value inside the body]
+    instead: 'poll lead_modified, contact_modified and opportunity_modified'

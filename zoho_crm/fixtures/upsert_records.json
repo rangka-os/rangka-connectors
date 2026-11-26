@@ -1,0 +1,12 @@
+{
+  "data": [
+    {
+      "code": "SUCCESS",
+      "duplicate_field": null,
+      "action": "insert",
+      "status": "success",
+      "message": "record added",
+      "details": {"Modified_Time": "2026-11-26T10:00:00+07:00", "Created_Time": "2026-11-26T10:00:00+07:00", "id": "4000000100001"}
+    }
+  ]
+}

@@ -1,0 +1,228 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Zoho CRM (API v8): two-way sync of Leads, Contacts and Deals with the rangka-apps pipeline module (lead, deal; see README
+# for the field mapping). Actions upsert records (duplicate check fields), run a COQL query and read one record; triggers poll
+# COQL on Modified_Time.
+# Docs: https://www.zoho.com/crm/developer/docs/api/v8/upsert-records.html (POST /{module}/upsert),
+# https://www.zoho.com/crm/developer/docs/api/v8/COQL-Overview.html (select_query, 200 default and 2000 max rows),
+# https://www.zoho.com/crm/developer/docs/api/v8/get-records.html (GET /{module}/{id}),
+# https://www.zoho.com/crm/developer/docs/api/v8/oauth-overview.html (refresh, data centers),
+# https://www.zoho.com/crm/developer/docs/api/v8/multi-dc.html, https://www.zoho.com/crm/developer/docs/api/v8/notifications/enable.html.
+#
+# Data centers: Zoho serves each organization from one data center: API calls go to its api_domain (www.zohoapis.com,
+# .eu, .in, .com.au, .jp, .com.cn, .ca) and the OAuth refresh to its own accounts host. The owner enters api_domain
+# as an auth field; every data center's API host is declared in hosts below, so a call to any of them is allowed.
+# Auth: OAuth 2 with an owner-pasted access token (valid 1 hour) and refresh token (no expiry). Zoho wants
+# `Authorization: Zoho-oauthtoken <token>` instead of Bearer, so each action sets it (the kernel keeps an action's own header).
+# The kernel refreshes at ONE auth.token_url: accounts.zoho.com, the US data center. An organization in another data center
+# needs its own accounts host there (see experimental.refresh and README "Needs from the kernel").
+# Notifications (POST /actions/watch) carry a `token` INSIDE the JSON body that the kernel cannot compare, and a channel lives
+# one week at most (one hour by default), so polling is the supported route and the notification is experimental.
+# Idempotency: upsert repeats safely on the duplicate check fields; the key is the caller's change_ref (model code + revision).
+name: zoho_crm
+label: {id: Zoho CRM}
+summary:
+  id: Sinkronkan lead, kontak dan deal Zoho CRM dengan lead dan peluang di Rangka.
+  en: Sync Zoho CRM leads, contacts and deals with Rangka leads and deals.
+category: sales
+icon: contacts-book-2-line
+version: 0.1.0
+vendor: Zoho
+docs: https://www.zoho.com/crm/developer/docs/api/v8/
+hosts:
+  - www.zohoapis.com
+  - www.zohoapis.eu
+  - www.zohoapis.in
+  - www.zohoapis.com.au
+  - www.zohoapis.jp
+  - www.zohoapis.com.cn
+  - www.zohoapis.ca
+  - accounts.zoho.com
+  - accounts.zoho.eu
+  - accounts.zoho.in
+  - accounts.zoho.com.au
+  - accounts.zoho.jp
+  - accounts.zoho.com.cn
+  - accounts.zohocloud.ca
+auth:
+  type: oauth2
+  token_url: https://accounts.zoho.com/oauth/v2/token
+  fields:
+    - name: client_id
+      label: {id: Client ID}
+      required: true
+      help: {id: 'Zoho API Console (api-console.zoho.com) > Self Client atau Server-based Application'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+      required: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      required: true
+      help: {id: 'Berlaku 1 jam. Scope: ZohoCRM.modules.ALL, ZohoCRM.coql.READ'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      required: true
+      help: {id: 'Tidak kedaluwarsa sampai dicabut. Dibuat dari grant code Self Client'}
+    - name: api_domain
+      label: {id: Domain API data center}
+      required: true
+      help: {id: 'www.zohoapis.com, .eu, .in, .com.au, .jp, .com.cn atau .ca (api_domain dari jawaban token)'}
+triggers:
+  # https://www.zoho.com/crm/developer/docs/api/v8/COQL-Overview.html: Modified_Time > 'yyyy-MM-ddTHH:mm:ss+HH:mm', oldest first.
+  # Zoho users report 204 with no body when nothing matches (the COQL page does not mention 204); the kernel treats an empty body as no events.
+  - name: lead_modified
+    label: {id: Lead Zoho baru atau berubah}
+    via: poll
+    every: 5m
+    action: coql_query
+    input:
+      select_query: >-
+        "select id, First_Name, Last_Name, Company, Email, Phone, Mobile, City, Lead_Source, Lead_Status, Owner, Modified_Time from Leads where Modified_Time > '"
+        + (cursor != null ? cursor : string(today()) + "T00:00:00+00:00")
+        + "' order by Modified_Time asc limit 200"
+    cursor: "size(records) > 0 ? records[size(records) - 1].Modified_Time : null"
+    for_each: records[]
+    emit:
+      lead_ref: "item.id + ':' + item.Modified_Time"
+      zoho_id: item.id
+      modified_at: item.Modified_Time
+      first_name: item.First_Name
+      last_name: item.Last_Name
+      company_name: item.Company
+      email: item.Email
+      phone: item.Phone
+      mobile: item.Mobile
+      city: item.City
+      source: item.Lead_Source
+      lead_status: item.Lead_Status
+      owner: "'Owner' in item ? item.Owner : null"
+  - name: contact_modified
+    label: {id: Kontak Zoho baru atau berubah}
+    via: poll
+    every: 5m
+    action: coql_query
+    input:
+      select_query: >-
+        "select id, First_Name, Last_Name, Email, Phone, Mobile, Mailing_City, Account_Name, Lead_Source, Owner, Modified_Time from Contacts where Modified_Time > '"
+        + (cursor != null ? cursor : string(today()) + "T00:00:00+00:00")
+        + "' order by Modified_Time asc limit 200"
+    cursor: "size(records) > 0 ? records[size(records) - 1].Modified_Time : null"
+    for_each: records[]
+    emit:
+      contact_ref: "item.id + ':' + item.Modified_Time"
+      zoho_id: item.id
+      modified_at: item.Modified_Time
+      first_name: item.First_Name
+      last_name: item.Last_Name
+      email: item.Email
+      phone: item.Phone
+      mobile: item.Mobile
+      city: item.Mailing_City
+      source: item.Lead_Source
+      account: "'Account_Name' in item ? item.Account_Name : null"
+      owner: "'Owner' in item ? item.Owner : null"
+  - name: deal_modified
+    label: {id: Deal Zoho baru atau berubah}
+    via: poll
+    every: 5m
+    action: coql_query
+    input:
+      select_query: >-
+        "select id, Deal_Name, Amount, Stage, Closing_Date, Probability, Pipeline, Lead_Source, Account_Name, Contact_Name, Owner, Modified_Time from Deals where Modified_Time > '"
+        + (cursor != null ? cursor : string(today()) + "T00:00:00+00:00")
+        + "' order by Modified_Time asc limit 200"
+    cursor: "size(records) > 0 ? records[size(records) - 1].Modified_Time : null"
+    for_each: records[]
+    emit:
+      deal_ref: "item.id + ':' + item.Modified_Time"
+      zoho_id: item.id
+      modified_at: item.Modified_Time
+      deal_name: item.Deal_Name
+      amount: item.Amount
+      stage: item.Stage
+      close_date: item.Closing_Date
+      probability: item.Probability
+      pipeline: item.Pipeline
+      source: item.Lead_Source
+      account: "'Account_Name' in item ? item.Account_Name : null"
+      contact: "'Contact_Name' in item ? item.Contact_Name : null"
+      owner: "'Owner' in item ? item.Owner : null"
+actions:
+  # POST /crm/v8/{module}/upsert, up to 100 records; duplicate_check_fields sets the match order; trigger [] skips
+  # workflows. Partial failure answers 207 with one result per record.
+  # https://www.zoho.com/crm/developer/docs/api/v8/upsert-records.html. Scope ZohoCRM.modules.{module}.CREATE and .UPDATE (or ALL).
+  - name: upsert_records
+    label: {id: Simpan record Zoho (upsert)}
+    request:
+      method: POST
+      url: https://{auth.api_domain}/crm/v8/{input.module}/upsert
+      headers:
+        Authorization: 'Zoho-oauthtoken {auth.access_token}'
+      body:
+        data: '{input.records}'
+        duplicate_check_fields: '{input.duplicate_check_fields}'
+        trigger: '{input.trigger}'
+    input:
+      - {name: module, type: data, required: true, help: {id: 'Nama API modul: Leads, Contacts, Accounts atau Deals'}}
+      - {name: records, type: json, required: true, help: {id: 'Daftar (maks 100) record dengan nama API field, mis. Last_Name, Company, Email'}}
+      - {name: duplicate_check_fields, type: json, help: {id: 'Urutan field pencocok, mis. ["Email"] atau field unik buatan sendiri'}}
+      - {name: trigger, type: json, default: '[]', help: {id: '[] melewati workflow, approval dan blueprint; atau daftar dari workflow, approval, blueprint'}}
+      - {name: change_ref, type: data, required: true, help: {id: 'Kode dokumen + revisi (mis. LEAD-00012:3), kunci idempotensi. Tidak dikirim ke Zoho'}}
+    output:
+      results: data
+      first_id: "size(data) > 0 && 'details' in data[0] ? data[0].details.id : null"
+      first_action: "size(data) > 0 && 'action' in data[0] ? data[0].action : null"
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.change_ref
+  # POST /crm/v8/coql {"select_query": "..."}: SELECT with WHERE (up to 25 criteria), LIMIT offset, rows (2000 max).
+  # https://www.zoho.com/crm/developer/docs/api/v8/COQL-Overview.html. Scope ZohoCRM.coql.READ plus read on the module.
+  # A query without matches is reported to answer 204 and no body (not on the COQL page). The POST is a read: repeating it is safe.
+  - name: coql_query
+    label: {id: Query COQL Zoho}
+    request:
+      method: POST
+      url: https://{auth.api_domain}/crm/v8/coql
+      headers:
+        Authorization: 'Zoho-oauthtoken {auth.access_token}'
+      body:
+        select_query: '{input.select_query}'
+    input:
+      - {name: select_query, type: text, required: true, help: {id: "Mis. select id, Last_Name from Leads where Email = 'a@contoh.id' limit 10"}}
+    output:
+      records: data
+      more_records: "'info' in response ? info.more_records : false"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.select_query
+  # GET /crm/v8/{module}/{id}: the answer is {"data": [record]}.
+  # https://www.zoho.com/crm/developer/docs/api/v8/get-records.html
+  - name: get_record
+    label: {id: Baca satu record Zoho}
+    request:
+      method: GET
+      url: https://{auth.api_domain}/crm/v8/{input.module}/{input.record_id}
+      headers:
+        Authorization: 'Zoho-oauthtoken {auth.access_token}'
+    input:
+      - {name: module, type: data, required: true, help: {id: 'Leads, Contacts, Accounts atau Deals'}}
+      - {name: record_id, type: data, required: true}
+    output:
+      record: data[0]
+      zoho_id: data[0].id
+      modified_at: data[0].Modified_Time
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.module + ':' + input.record_id
+limits:
+  rate: per Zoho CRM edition (API credits per day)
+  note: {id: 'COQL: LIMIT 1-200 memakai 1 kredit, 201-1000 2 kredit, 1001-2000 3 kredit. Upsert maks 100 record per panggilan'}
+experimental:
+  # Not read by the kernel.
+  refresh:
+    needs: 'a per-data-center token_url (accounts.zoho.eu, .in, .com.au, .jp, .com.cn, accounts.zohocloud.ca), for example a templated {auth.accounts_host}'
+  notifications:
+    enable: 'POST https://{auth.api_domain}/crm/v8/actions/watch {"watch": [{"channel_id": <long>, "events": ["Leads.all"], "notify_url": "https://<kernel>/hooks/<org>/zoho_crm/record_changed", "token": "<up to 50 characters>", "channel_expiry": "<ISO 8601, at most one week ahead>"}]}, scope ZohoCRM.notifications.ALL'
+    payload: 'POST with server_time, query_params, module, resource_uri, ids, affected_fields, operation, channel_id and token'
+    verify: 'compare body.token with the token given at enable time; the kernel has no check of a value inside the body'
+    note: 'the callback Content-Type is not stated in the docs; the channel must be renewed before channel_expiry (default one hour)'
+    needs: [a check of a value inside the JSON body, a scheduled renewal of the watch channel]

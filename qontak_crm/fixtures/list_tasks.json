@@ -1,0 +1,31 @@
+{
+  "meta": {
+    "status": 200,
+    "type": "OK",
+    "error_code": null,
+    "info": "https://developers.qontak.com/docs/api/response-codes#200",
+    "developer_message": "Success",
+    "message": "Success",
+    "timestamp": "2026-11-26T10:00:00.000+07:00",
+    "log_id": "00000000-0000-4000-8000-000000000001"
+  },
+  "response": [
+    {
+      "id": "16",
+      "name": "Telepon pelanggan",
+      "created_at": "2026-11-26T10:00:00.000+07:00",
+      "updated_at": "2026-11-26T10:00:00.000+07:00",
+      "crm_person_id": 2,
+      "crm_deal_id": 1,
+      "crm_task_status_id": 1,
+      "user_id": 1,
+      "due_date": "2026-12-01T04:00:00.000+07:00",
+      "detail": "detail contoh",
+      "next_step": "langkah berikut"
+    }
+  ],
+  "page": 1,
+  "total_page": 1,
+  "current_data": 1,
+  "total_data": 1
+}

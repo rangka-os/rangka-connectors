@@ -1,0 +1,8 @@
+{
+  "totalSize": 2500,
+  "done": false,
+  "nextRecordsUrl": "/services/data/v62.0/query/01gcontoh00000001-2000",
+  "records": [
+    {"attributes": {"type": "Lead", "url": "/services/data/v62.0/sobjects/Lead/00Q000000000001AAA"}, "Id": "00Q000000000001AAA", "SystemModstamp": "2026-11-26T03:00:00.000+0000"}
+  ]
+}

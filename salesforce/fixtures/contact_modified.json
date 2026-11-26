@@ -1,0 +1,15 @@
+{
+  "item": {
+    "attributes": {"type": "Contact", "url": "/services/data/v62.0/sobjects/Contact/003000000000001AAA"},
+    "Id": "003000000000001AAA",
+    "FirstName": "Dewi",
+    "LastName": "Contoh",
+    "Email": "dewi.contoh@example.com",
+    "Phone": "0210000006",
+    "MailingCity": "Yogyakarta",
+    "AccountId": "001000000000001AAA",
+    "LeadSource": "Partner Referral",
+    "OwnerId": "005000000000001AAA",
+    "SystemModstamp": "2026-11-26T04:00:00.000+0000"
+  }
+}

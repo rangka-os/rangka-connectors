@@ -1,0 +1,17 @@
+{
+  "item": {
+    "attributes": {"type": "Lead", "url": "/services/data/v62.0/sobjects/Lead/00Q000000000001AAA"},
+    "Id": "00Q000000000001AAA",
+    "FirstName": "Rina",
+    "LastName": "Contoh",
+    "Company": "PT Contoh Sentosa",
+    "Email": "rina.contoh@example.com",
+    "Phone": "0210000005",
+    "City": "Semarang",
+    "LeadSource": "Web",
+    "Status": "Working - Contacted",
+    "OwnerId": "005000000000001AAA",
+    "IsConverted": false,
+    "SystemModstamp": "2026-11-26T03:00:00.000+0000"
+  }
+}

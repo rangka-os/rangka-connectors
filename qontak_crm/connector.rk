@@ -1,0 +1,290 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Mekari Qontak CRM (Open API): contacts, deals, pipelines and tasks of a Qontak CRM account, for two-way sync with the
+# rangka-apps pipeline module (lead, deal, activity; see README). Not the Qontak WhatsApp/omnichannel API (see qontak/).
+# Docs: the public Postman documentation "Qontak CRM OpenAPI - MAG", published at
+# https://documenter.getpostman.com/view/22728681/2sAXxV6A5V (JSON: https://documenter.gw.postman.com/api/collections/22728681/2sAXxV6A5V),
+# read on 27 Nov 2026; Mekari Developer Center https://developers.mekari.com/ (HMAC credentials), webhooks
+# https://developers.mekari.com/docs/kb/webhooks/qontak/qontak-crm-deal-create (page body not readable).
+# Base URL: https://api.mekari.com/qontak/crm (production) or https://api.mekari.io/qontak/crm (staging).
+#
+# CANNOT AUTHENTICATE YET (kernel gap): every request needs Mekari's HMAC header
+#   Authorization: hmac username="<client id>", algorithm="hmac-sha256", headers="date request-line", signature="<s>"
+#   Date: <RFC 7231 date, e.g. Wed, 14 Nov 2024 06:23:23 GMT>
+#   s = base64(HMAC-SHA256(client secret, "date: <the same Date value>\n<METHOD> <path> HTTP/1.1"))
+# (a) The kernel has no RFC 7231 date placeholder ({request.timestamp} is ISO 8601) and cannot put the signature inside the
+# composed hmac username=..., algorithm=..., headers=..., signature=... value (auth.sign only prepends a prefix), so signing
+# stays experimental.sign and the actions below are written against the documented API only.
+# (b) Digest: SHA-256={request.digest} IS expressible through auth.sign.headers. Mekari's general HMAC page requires a Digest
+# header on POST/PUT/PATCH/DELETE; Qontak's Postman pre-request script sets none. Unconfirmed which the server enforces.
+# (c) Signed request line: Mekari's general HMAC page signs path plus query; Qontak's Postman script signs url.getPath() only.
+# {request.target} excludes the query. For Qontak CRM the Postman script (path only) is what experimental.sign copies; confirm
+# with a sandbox before relying on either, and list_* calls (query strings) would need {request.target_query} if the general
+# page wins.
+# (d) OAuth2: the public Qontak CRM collection documents HMAC only; OAuth2 for Qontak CRM was not checked.
+# Also every call carries X-Crm-User-Sso-Id: the sso_id of the Qontak user the action runs as.
+# Answers are {"meta": {...}, "response": <object or list>, "page", "total_page", ...}. In output: expressions the top-level key
+# `response` replaces the whole-answer binding (call.go mapOutput), so `response` is the inner object or list; update answers
+# have only meta. Fixtures are trimmed from the Postman sample answers.
+# Qontak documents no idempotency key: creates retry on 429 only; updates (PUT) repeat safely.
+name: qontak_crm
+label: {id: Qontak CRM (Mekari)}
+summary:
+  id: Sinkronkan kontak, deal dan tugas Qontak CRM dengan lead dan peluang di Rangka (menunggu tanda tangan HMAC Mekari di kernel).
+  en: Sync Qontak CRM contacts, deals and tasks with Rangka leads and deals (waiting for Mekari HMAC signing in the kernel).
+category: sales
+icon: contacts-book-2-line
+version: 0.1.0
+vendor: Mekari
+docs: https://documenter.getpostman.com/view/22728681/2sAXxV6A5V
+hosts: [api.mekari.com, api.mekari.io]
+auth:
+  type: hmac
+  fields:
+    - name: client_id
+      label: {id: HMAC username (client id)}
+      required: true
+      help: {id: 'Mekari Developer Center (developers.mekari.com) > buat kredensial HMAC; hanya pemilik perusahaan yang bisa'}
+    - name: client_secret
+      label: {id: HMAC secret}
+      secret: true
+      required: true
+    - name: sso_id
+      label: {id: SSO id pengguna Qontak}
+      required: true
+      help: {id: 'sso_id pengguna CRM yang menjalankan aksi, dikirim di header X-Crm-User-Sso-Id'}
+    - name: api_host
+      label: {id: Server Mekari}
+      required: true
+      help: {id: 'api.mekari.com untuk produksi, api.mekari.io untuk staging'}
+triggers: []
+actions:
+  # GET /contacts?name&email&phone&crm_company_id&crm_deal_id&created_after=dd-mm-yyyy&page&per_page
+  - name: list_contacts
+    label: {id: Daftar kontak Qontak}
+    request:
+      method: GET
+      url: https://{auth.api_host}/qontak/crm/contacts
+      headers:
+        X-Crm-User-Sso-Id: '{auth.sso_id}'
+      query:
+        name: '{input.name}'
+        email: '{input.email}'
+        phone: '{input.phone}'
+        crm_company_id: '{input.crm_company_id}'
+        created_after: '{input.created_after}'
+        page: '{input.page}'
+        per_page: '{input.per_page}'
+    input:
+      - {name: name, type: data}
+      - {name: email, type: data}
+      - {name: phone, type: data}
+      - {name: crm_company_id, type: data}
+      - {name: created_after, type: data, help: {id: 'Tanggal dd-mm-yyyy'}}
+      - {name: page, type: int, default: '1'}
+      - {name: per_page, type: int, default: '25'}
+    output:
+      contacts: response
+      status: meta.status
+      page: page
+      total_page: total_page
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: "string(input.email) + ':' + string(input.phone) + ':' + string(input.page)"
+  # POST /contacts: first_name, last_name, email, telephone, job_title, crm_status_id, address, city, crm_company_id, customer_id,
+  # additional_fields [{id, name, value, value_name}]. Fields come from GET /contacts/info (the account's own template).
+  - name: create_contact
+    label: {id: Buat kontak Qontak}
+    request:
+      method: POST
+      url: https://{auth.api_host}/qontak/crm/contacts
+      headers:
+        X-Crm-User-Sso-Id: '{auth.sso_id}'
+      body: '{input.fields}'
+    input:
+      - {name: fields, type: json, required: true, help: {id: 'Isi kontak (first_name, last_name, email, telephone, crm_company_id, customer_id, additional_fields ...)'}}
+      - {name: change_ref, type: data, required: true, help: {id: 'Kode lead/pelanggan + revisi. Tidak dikirim ke Qontak; satu kunci hanya membuat satu kontak'}}
+    output:
+      contact_id: response.id
+      status: meta.status
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.change_ref
+  # PUT /contacts/{id}: the same body as create.
+  - name: update_contact
+    label: {id: Ubah kontak Qontak}
+    request:
+      method: PUT
+      url: https://{auth.api_host}/qontak/crm/contacts/{input.contact_id}
+      headers:
+        X-Crm-User-Sso-Id: '{auth.sso_id}'
+      body: '{input.fields}'
+    input:
+      - {name: contact_id, type: data, required: true, help: {id: 'id kontak Qontak (response.id dari create_contact)'}}
+      - {name: fields, type: json, required: true}
+      - {name: change_ref, type: data, required: true, help: {id: 'Kode + revisi, kunci idempotensi'}}
+    output:
+      status: meta.status
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.change_ref
+  # GET /deals?deal_name&contact_ids&company_ids&product_ids&page&per_page (no modified-since filter: reading changes needs a
+  # full scan, so there is no poll trigger). A deal has crm_pipeline_id, crm_stage_id/name, size (text amount),
+  # closed_date, crm_lost_reason_name, updated_at.
+  - name: list_deals
+    label: {id: Daftar deal Qontak}
+    request:
+      method: GET
+      url: https://{auth.api_host}/qontak/crm/deals
+      headers:
+        X-Crm-User-Sso-Id: '{auth.sso_id}'
+      query:
+        deal_name: '{input.deal_name}'
+        contact_ids: '{input.contact_ids}'
+        company_ids: '{input.company_ids}'
+        page: '{input.page}'
+        per_page: '{input.per_page}'
+    input:
+      - {name: deal_name, type: data}
+      - {name: contact_ids, type: data}
+      - {name: company_ids, type: data}
+      - {name: page, type: int, default: '1'}
+      - {name: per_page, type: int, default: '25'}
+    output:
+      deals: response
+      status: meta.status
+      page: page
+      total_page: total_page
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: "string(input.deal_name) + ':' + string(input.contact_ids) + ':' + string(input.page)"
+  - name: get_deal
+    label: {id: Baca satu deal Qontak}
+    request:
+      method: GET
+      url: https://{auth.api_host}/qontak/crm/deals/{input.deal_id}
+      headers:
+        X-Crm-User-Sso-Id: '{auth.sso_id}'
+    input:
+      - {name: deal_id, type: data, required: true}
+    output:
+      deal_id: response.id
+      deal_name: response.name
+      stage_id: response.crm_stage_id
+      stage_name: response.crm_stage_name
+      size: response.size
+      closed_date: response.closed_date
+      lost_reason: response.crm_lost_reason_name
+      updated_at: response.updated_at
+      status: meta.status
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.deal_id
+  # POST /deals: name, currency, size, closed_date, crm_pipeline_id, crm_stage_id, crm_source_id, crm_lost_reason_id,
+  # crm_company_id, crm_lead_ids (contacts), start_date, expired_date, additional_fields. Pipeline and stage ids: list_pipelines.
+  - name: create_deal
+    label: {id: Buat deal Qontak}
+    request:
+      method: POST
+      url: https://{auth.api_host}/qontak/crm/deals
+      headers:
+        X-Crm-User-Sso-Id: '{auth.sso_id}'
+      body: '{input.fields}'
+    input:
+      - {name: fields, type: json, required: true, help: {id: 'Isi deal (name, currency, size, crm_pipeline_id, crm_stage_id, closed_date, crm_lead_ids ...)'}}
+      - {name: change_ref, type: data, required: true, help: {id: 'Kode deal Rangka (DEAL-00001). Tidak dikirim ke Qontak; satu kunci hanya membuat satu deal'}}
+    output:
+      deal_id: response.id
+      status: meta.status
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.change_ref
+  - name: update_deal
+    label: {id: Ubah deal Qontak}
+    request:
+      method: PUT
+      url: https://{auth.api_host}/qontak/crm/deals/{input.deal_id}
+      headers:
+        X-Crm-User-Sso-Id: '{auth.sso_id}'
+      body: '{input.fields}'
+    input:
+      - {name: deal_id, type: data, required: true}
+      - {name: fields, type: json, required: true, help: {id: 'Isi deal yang sama dengan create_deal (tahap: crm_stage_id)'}}
+      - {name: change_ref, type: data, required: true, help: {id: 'Kode + revisi, kunci idempotensi'}}
+    output:
+      status: meta.status
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.change_ref
+  # GET /pipelines and GET /pipelines/{id}/stages: the ids a deal needs.
+  - name: list_pipelines
+    label: {id: Daftar pipeline Qontak}
+    request:
+      method: GET
+      url: https://{auth.api_host}/qontak/crm/pipelines
+      headers:
+        X-Crm-User-Sso-Id: '{auth.sso_id}'
+    output:
+      pipelines: response
+      status: meta.status
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: "'pipelines'"
+  - name: list_stages
+    label: {id: Daftar tahap pipeline Qontak}
+    request:
+      method: GET
+      url: https://{auth.api_host}/qontak/crm/pipelines/{input.pipeline_id}/stages
+      headers:
+        X-Crm-User-Sso-Id: '{auth.sso_id}'
+    input:
+      - {name: pipeline_id, type: data, required: true}
+    output:
+      stages: response
+      status: meta.status
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.pipeline_id
+  # GET /tasks (task_name, crm_task_status_id ...), POST /tasks: the activity of a deal or contact.
+  # Body: name, crm_person_id, crm_deal_id, crm_company_id, crm_task_status_id, user_id, crm_task_priority_id,
+  # crm_task_category_id, due_date (ISO 8601 with offset), reminder_date, detail, next_step.
+  - name: list_tasks
+    label: {id: Daftar tugas Qontak}
+    request:
+      method: GET
+      url: https://{auth.api_host}/qontak/crm/tasks
+      headers:
+        X-Crm-User-Sso-Id: '{auth.sso_id}'
+      query:
+        task_name: '{input.task_name}'
+        crm_task_status_id: '{input.crm_task_status_id}'
+    input:
+      - {name: task_name, type: data}
+      - {name: crm_task_status_id, type: data}
+    output:
+      tasks: response
+      status: meta.status
+      page: page
+      total_page: total_page
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: "string(input.task_name) + ':' + string(input.crm_task_status_id)"
+  - name: create_task
+    label: {id: Buat tugas Qontak}
+    request:
+      method: POST
+      url: https://{auth.api_host}/qontak/crm/tasks
+      headers:
+        X-Crm-User-Sso-Id: '{auth.sso_id}'
+      body: '{input.fields}'
+    input:
+      - {name: fields, type: json, required: true, help: {id: 'Isi tugas (name, crm_deal_id, crm_person_id, due_date, detail, user_id ...)'}}
+      - {name: change_ref, type: data, required: true, help: {id: 'Kode aktivitas Rangka (ACT-00001). Satu kunci hanya membuat satu tugas'}}
+    output:
+      task_id: response.id
+      status: meta.status
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.change_ref
+limits:
+  note: {id: 'Batas panggilan tidak dipublikasikan di dokumentasi Postman; tanyakan ke Mekari'}
+experimental:
+  sign:
+    header: Authorization
+    value: 'hmac username="{auth.client_id}", algorithm="hmac-sha256", headers="date request-line", signature="{signature}"'
+    alg: hmac-sha256
+    key: client_secret
+    encoding: base64
+    lines: ['date: {request.date}', '{request.method} {request.target} HTTP/1.1']
+    headers: {Date: '{request.date}'}
+    needs: [an RFC 7231 request date placeholder shared by the header and the signed line, a signature placeholder inside a templated header value, optionally a request.target_query placeholder (the Digest header is already expressible: Digest SHA-256 plus request.digest in headers)]
+  webhooks:
+    note: 'Mekari documents webhook events such as qontak.crm.deal.create (developers.mekari.com/docs/kb/webhooks/qontak); the payload and signature sections of that page could not be read, so no trigger is declared'

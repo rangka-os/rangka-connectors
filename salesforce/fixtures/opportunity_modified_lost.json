@@ -1,0 +1,17 @@
+{
+  "item": {
+    "attributes": {"type": "Opportunity", "url": "/services/data/v62.0/sobjects/Opportunity/006000000000002AAA"},
+    "Id": "006000000000002AAA",
+    "Name": "Proyek gudang contoh",
+    "Amount": 8000000.0,
+    "StageName": "Closed Lost",
+    "CloseDate": "2026-11-25",
+    "Probability": 0.0,
+    "LeadSource": null,
+    "AccountId": "001000000000001AAA",
+    "OwnerId": "005000000000001AAA",
+    "IsClosed": true,
+    "IsWon": false,
+    "SystemModstamp": "2026-11-26T06:00:00.000+0000"
+  }
+}
