@@ -266,5 +266,5 @@ experimental:
   # The checks Infobip offers on a notification profile; the header of Basic and the encoding of HMAC are undocumented.
   verify_options:
     basic: Authorization header carrying username and password (header name to confirm)
-    hmac: {header: X-Hub-Signature (default, configurable), alg: HMAC_MD5 to HMAC_SHA_512 chosen on the setting, over: raw body, encoding: unknown}
+    hmac: {header: 'X-Hub-Signature (default, configurable)', alg: HMAC_MD5 to HMAC_SHA_512 chosen on the setting, over: raw body, encoding: unknown}
   hosts_needed: a wildcard (*.api.infobip.com) or an auth-derived host in hosts:, because every account has its own host
