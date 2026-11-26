@@ -1,0 +1,7 @@
+{
+  "get_place.json": {"place_id": "ChIJcontoh0001", "name": "Toko Contoh", "address": "Jalan Contoh 1, Bandung", "latitude": -6.9, "longitude": 107.6},
+  "search_text.json": {"next": "tok-contoh"},
+  "geocode.json": {"status": "OK", "formatted_address": "Jalan Contoh 1, Bandung", "latitude": -6.9, "longitude": 107.6, "place_id": "ChIJcontoh0001"},
+  "geocode_zero.json": {"status": "ZERO_RESULTS", "formatted_address": null, "latitude": null},
+  "reverse_geocode.json": {"status": "OK", "formatted_address": "Jalan Contoh 1, Bandung", "place_id": "ChIJcontoh0001"}
+}

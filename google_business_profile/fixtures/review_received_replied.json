@@ -1,0 +1,12 @@
+{
+  "location": {"name": "locations/1111111111", "title": "Toko Contoh Cabang Satu"},
+  "item": {
+    "name": "accounts/2222222222/locations/1111111111/reviews/rev-contoh-0002",
+    "reviewId": "rev-contoh-0002",
+    "reviewer": {"isAnonymous": true},
+    "starRating": "TWO",
+    "createTime": "2026-11-21T03:00:00Z",
+    "updateTime": "2026-11-22T03:00:00Z",
+    "reviewReply": {"comment": "Terima kasih, contoh balasan.", "updateTime": "2026-11-22T03:00:00Z", "reviewReplyState": "APPROVED"}
+  }
+}

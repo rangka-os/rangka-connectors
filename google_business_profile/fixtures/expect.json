@@ -1,0 +1,9 @@
+{
+  "review_received.json": {"review_ref": "accounts/2222222222/locations/1111111111/reviews/rev-contoh-0001", "review_id": "rev-contoh-0001", "location": "locations/1111111111", "reviewer_name": "Pelanggan Contoh", "anonymous": false, "star_rating": "FIVE", "rating": 5, "replied": false, "reply_comment": null},
+  "review_received_replied.json": {"rating": 2, "anonymous": true, "reviewer_name": null, "comment": null, "replied": true, "reply_comment": "Terima kasih, contoh balasan.", "reply_state": "APPROVED", "updated_at": "2026-11-22T03:00:00Z"},
+  "list_accounts.json": {"next": "tok-contoh"},
+  "list_locations.json": {"next": ""},
+  "list_reviews.json": {"average_rating": 4.5, "total": 12, "next": "tok-contoh"},
+  "reply_review.json": {"comment": "Terima kasih, contoh balasan.", "state": "PENDING"},
+  "update_hours.json": {"name": "locations/1111111111"}
+}

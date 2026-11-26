@@ -1,0 +1,187 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Google Business Profile (the listing that shows on Google Search and Maps): list the accounts and locations the owner
+# manages, read customer reviews, reply to a review, and change a location's regular opening hours.
+# Which APIs are current (checked on developers.google.com/my-business/reference/rest, Nov 2026): Business Profile is a
+# family of APIs, not one. Accounts: mybusinessaccountmanagement.googleapis.com/v1 (the v4 accounts methods are
+# deprecated). Locations and hours: mybusinessbusinessinformation.googleapis.com/v1 (the v4 location methods are
+# replaced). Reviews are NOT in the newer APIs: they stay in mybusiness.googleapis.com/v4 (accounts.locations.reviews
+# list, get, updateReply, deleteReply; none marked deprecated), under accounts/{id}/locations/{id}, so one connector
+# calls three hosts. Docs: https://developers.google.com/my-business/reference/rest
+# Access: the API is closed by default. The owner's Google Cloud project must be approved through the "GBP API contact
+# form" (Application for Basic API Access); the Business Profile must be verified for 60+ days and list a website.
+# A project shows quota 0 QPM until approved and 300 QPM after: https://developers.google.com/my-business/content/prereqs
+# Auth: OAuth 2.0, one scope for every action here: https://www.googleapis.com/auth/business.manage
+# The kernel stores the owner-pasted access and refresh token and refreshes at oauth2.googleapis.com/token; it does not run
+# the consent screen (README, "Needs from the kernel").
+# New reviews: Google can push them through Cloud Pub/Sub (accounts.updateNotificationSetting), but a Pub/Sub push carries
+# a signed JWT the 0.5 kernel cannot check, so the trigger polls (every 15 minutes) and the push is described under
+# experimental:. Polling reads the latest 50 reviews per location (orderBy updateTime desc); the same review comes back
+# on later polls, and the kernel drops an event only when every emitted value is unchanged, so a flow keys on
+# review_ref + updated_at.
+# Idempotency: reply_review is a PUT of the whole reply, so a repeat sets the same text again. update_hours is a PATCH of
+# one field mask and is repeatable too.
+name: google_business_profile
+label: {id: Google Business Profile}
+summary:
+  id: Baca ulasan pelanggan di Google, balas ulasan dan ubah jam buka lokasi usaha.
+  en: Read Google reviews, reply to them and change a location's opening hours.
+category: sales
+icon: store-3-line
+version: 0.1.0
+vendor: Google
+docs: https://developers.google.com/my-business
+hosts: [oauth2.googleapis.com, mybusinessaccountmanagement.googleapis.com, mybusinessbusinessinformation.googleapis.com, mybusiness.googleapis.com]
+auth:
+  type: oauth2
+  token_url: https://oauth2.googleapis.com/token
+  fields:
+    - name: client_id
+      label: {id: Client ID OAuth}
+      required: true
+      help: {id: 'Google Cloud Console > APIs & Services > Credentials > OAuth client ID (proyek yang sudah disetujui untuk Business Profile API)'}
+    - name: client_secret
+      label: {id: Client secret OAuth}
+      secret: true
+      required: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Diisi setelah pemilik menyetujui akses dengan scope https://www.googleapis.com/auth/business.manage'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      help: {id: 'Minta access_type=offline agar Google memberi refresh token'}
+    - name: account_id
+      label: {id: ID akun Business Profile}
+      required: true
+      help: {id: 'Angka dari aksi Daftar akun (accounts/123456789 berarti 123456789). Dipakai untuk daftar lokasi dan ulasan'}
+triggers:
+  # Polls every location of the account (list_locations, then list_reviews per location).
+  # Docs: https://developers.google.com/my-business/reference/rest/v4/accounts.locations.reviews/list
+  # A flow filters on rating and replied. rating is 1 to 5 (starRating ONE to FIVE); replied is true once the owner
+  # answered. No reviewer contact data exists in the API: only the display name, null when reviewer.isAnonymous.
+  - name: review_received
+    label: {id: Ulasan baru atau berubah}
+    via: poll
+    every: 15m
+    action: list_reviews
+    each: {action: list_locations, items: locations, as: location, key: location.name}
+    input:
+      location_id: "location.name.replace('locations/', '')"
+    for_each: reviews[]
+    emit:
+      review_ref: item.name
+      review_id: item.reviewId
+      location: location.name
+      location_title: location.title
+      reviewer_name: "item.reviewer.isAnonymous ? null : item.reviewer.displayName"
+      anonymous: item.reviewer.isAnonymous
+      star_rating: item.starRating
+      rating: "item.starRating == 'ONE' ? 1 : (item.starRating == 'TWO' ? 2 : (item.starRating == 'THREE' ? 3 : (item.starRating == 'FOUR' ? 4 : (item.starRating == 'FIVE' ? 5 : 0))))"
+      comment: item.comment
+      created_at: item.createTime
+      updated_at: item.updateTime
+      replied: "'reviewReply' in item"
+      reply_comment: "'reviewReply' in item ? item.reviewReply.comment : null"
+      reply_state: "'reviewReply' in item ? item.reviewReply.reviewReplyState : null"
+actions:
+  # GET https://mybusinessaccountmanagement.googleapis.com/v1/accounts (pageSize max 20)
+  # https://developers.google.com/my-business/reference/accountmanagement/rest/v1/accounts/list
+  - name: list_accounts
+    label: {id: Daftar akun}
+    request:
+      method: GET
+      url: https://mybusinessaccountmanagement.googleapis.com/v1/accounts
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {pageSize: '20', pageToken: '{input.page_token}'}
+    input:
+      - {name: page_token, type: data}
+    output: {accounts: accounts, next: nextPageToken}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # GET https://mybusinessbusinessinformation.googleapis.com/v1/accounts/{id}/locations; readMask is required
+  # https://developers.google.com/my-business/reference/businessinformation/rest/v1/accounts.locations/list
+  - name: list_locations
+    label: {id: Daftar lokasi}
+    request:
+      method: GET
+      url: https://mybusinessbusinessinformation.googleapis.com/v1/accounts/{auth.account_id}/locations
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {readMask: 'name,title,storeCode,regularHours', pageSize: '100', pageToken: '{input.page_token}'}
+    input:
+      - {name: page_token, type: data}
+    output: {locations: locations, next: nextPageToken}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # GET https://mybusiness.googleapis.com/v4/accounts/{id}/locations/{id}/reviews (pageSize max 50;
+  # orderBy updateTime desc by default, or rating, rating desc)
+  # https://developers.google.com/my-business/reference/rest/v4/accounts.locations.reviews/list
+  - name: list_reviews
+    label: {id: Daftar ulasan}
+    request:
+      method: GET
+      url: https://mybusiness.googleapis.com/v4/accounts/{auth.account_id}/locations/{input.location_id}/reviews
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {pageSize: '50', orderBy: 'updateTime desc', pageToken: '{input.page_token}'}
+    input:
+      - {name: location_id, type: data, required: true, help: {id: 'Angka ID lokasi, tanpa awalan locations/'}}
+      - {name: page_token, type: data}
+    output: {reviews: reviews, average_rating: averageRating, total: totalReviewCount, next: nextPageToken}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # PUT https://mybusiness.googleapis.com/v4/accounts/{id}/locations/{id}/reviews/{id}/reply, body {comment}, 4096 bytes
+  # at most; creates the reply or replaces the earlier one. The reply goes through Google's review (state PENDING, then
+  # APPROVED or REJECTED).
+  # https://developers.google.com/my-business/content/review-data
+  # https://developers.google.com/my-business/reference/rest/v4/accounts.locations.reviews
+  - name: reply_review
+    label: {id: Balas ulasan}
+    request:
+      method: PUT
+      url: https://mybusiness.googleapis.com/v4/accounts/{auth.account_id}/locations/{input.location_id}/reviews/{input.review_id}/reply
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        comment: '{input.comment}'
+    input:
+      - {name: location_id, type: data, required: true}
+      - {name: review_id, type: data, required: true, help: {id: 'reviewId dari Daftar ulasan'}}
+      - {name: comment, type: text, required: true, help: {id: 'Paling banyak 4096 byte'}}
+    output: {comment: comment, state: reviewReplyState, updated_at: updateTime}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: "'reply:' + input.review_id + ':' + input.comment"
+  # PATCH https://mybusinessbusinessinformation.googleapis.com/v1/locations/{id}?updateMask=regularHours. The body is
+  # {regularHours: {periods: [{openDay, openTime, closeDay, closeTime}]}}: openDay/closeDay are MONDAY to SUNDAY, the
+  # times are TimeOfDay objects {hours, minutes}, 00:00 to 24:00 (24:00 = midnight at the end of that day), e.g.
+  # {openDay: MONDAY, openTime: {hours: 8, minutes: 0}, closeDay: MONDAY, closeTime: {hours: 17, minutes: 0}};
+  # TimeOfDay leaves zero fields out, so 00:00 is {}. All periods are sent, so the list replaces the current week.
+  # https://developers.google.com/my-business/content/location-data
+  # https://developers.google.com/my-business/reference/businessinformation/rest/v1/locations/patch
+  - name: update_hours
+    label: {id: Ubah jam buka}
+    request:
+      method: PATCH
+      url: https://mybusinessbusinessinformation.googleapis.com/v1/locations/{input.location_id}
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {updateMask: regularHours, validateOnly: '{input.validate_only}'}
+      body:
+        regularHours:
+          periods: '{input.periods}'
+    input:
+      - {name: location_id, type: data, required: true}
+      - {name: periods, type: json, required: true, help: {id: 'Daftar periode: openDay, openTime, closeDay, closeTime. Waktu berupa objek {hours, minutes}, mis. {hours: 8, minutes: 0}'}}
+      - {name: validate_only, type: data, default: "'false'", help: {id: 'true hanya memeriksa tanpa menyimpan'}}
+    output: {name: name, regular_hours: regularHours}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    # no idempotency key: the kernel makes it the job's unique key, so a key on the location alone would turn a second,
+    # different change into the first job. The PATCH sets the same week again when repeated, so a retry is harmless.
+limits:
+  rate: 300 requests per minute per project (approved projects)
+  note: {id: 'Proyek yang belum disetujui punya kuota 0. Ulasan pelanggan tidak memuat kontak pengulas, hanya nama tampilan'}
+experimental:
+  # Needs a kernel feature; not read by the kernel.
+  push_reviews:
+    docs: https://developers.google.com/my-business/content/notification-setup
+    # accounts.updateNotificationSetting (PATCH mybusinessnotifications v1 accounts/{id}/notificationSetting,
+    # updateMask pubsubTopic) links an account to a Pub/Sub topic; the NEW_REVIEW and UPDATED_REVIEW notification types
+    # are then published there. Delivery to Rangka would be a Pub/Sub push subscription to
+    # /hooks/<org>/google_business_profile/review_received.
+    needs: 'verify the Pub/Sub push Authorization bearer JWT (Google-signed OIDC token: iss, aud, email of the push service account) before a body is trusted'
+  consent_flow:
+    needs: 'OAuth authorization-code consent (scope https://www.googleapis.com/auth/business.manage, access_type=offline) run by the kernel; today the owner pastes the tokens'

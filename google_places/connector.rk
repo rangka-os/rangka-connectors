@@ -1,0 +1,167 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Google Places (Google Maps Platform): address autocomplete, place details and text search through the Places API (New),
+# plus geocoding (address to coordinates) and reverse geocoding.
+# Optional PAID alternative: rangka-os builds its own maps on OpenStreetMap and Nominatim (contract 0072), which cost
+# nothing. Connect this only when a business wants Google's coverage of shops and addresses and accepts the billing.
+# Pricing (per SKU, free monthly usage per SKU, depends on the fields asked for): https://developers.google.com/maps/billing-and-pricing/pricing
+# Docs: https://developers.google.com/maps/documentation/places/web-service (Places API (New)) and
+# https://developers.google.com/maps/documentation/geocoding (Geocoding API).
+# Auth: one API key (Google Cloud Console > APIs & Services > Credentials; enable "Places API (New)" and "Geocoding API",
+# restrict the key to those two APIs and to the server's IP). Places (New) takes it in the X-Goog-Api-Key header and
+# also requires an X-Goog-FieldMask header on search and details: the mask decides both the answer and the billing tier,
+# so each action has a `fields` input with a cheap default. The Geocoding API documents only the `key` query parameter,
+# so those two actions put the key in the query (allow_secret_in: [query], a warning accepted).
+# No webhooks: the API only answers requests. The Geocoding API answers HTTP 200 with a `status` (OVER_QUERY_LIMIT,
+# REQUEST_DENIED, ZERO_RESULTS ...): a flow must read `status`; the retry below only covers HTTP errors.
+# Personal data: a place is a public business or address; no customer data is sent besides the text typed.
+name: google_places
+label: {id: Google Places}
+summary:
+  id: Cari alamat dan tempat di Google Maps. Alternatif berbayar dari peta bawaan.
+  en: Search addresses and places on Google Maps. Paid alternative to the built-in maps.
+category: operations
+icon: map-pin-line
+version: 0.1.0
+vendor: Google
+docs: https://developers.google.com/maps/documentation/places/web-service
+hosts: [places.googleapis.com, maps.googleapis.com]
+auth:
+  type: token
+  fields:
+    - name: api_key
+      label: {id: API key Google Maps Platform}
+      secret: true
+      required: true
+      help: {id: 'Google Cloud Console > Credentials. Aktifkan Places API (New) dan Geocoding API, batasi kunci ke dua API itu'}
+settings:
+  - name: region_code
+    label: {id: Kode negara}
+    default: "'id'"
+    help: {id: 'Kode negara dua huruf untuk memformat dan memihak hasil (Places memakai ccTLD, mis. id)'}
+  - name: language_code
+    label: {id: Bahasa hasil}
+    default: "'id'"
+triggers: []
+actions:
+  # POST https://places.googleapis.com/v1/places:autocomplete. FieldMask is optional here. Pass the same session_token
+  # to get_place so Google bills the typing and the pick as one session.
+  # https://developers.google.com/maps/documentation/places/web-service/place-autocomplete
+  - name: autocomplete
+    label: {id: Saran alamat}
+    request:
+      method: POST
+      url: https://places.googleapis.com/v1/places:autocomplete
+      headers: {X-Goog-Api-Key: '{auth.api_key}', Content-Type: application/json}
+      body:
+        input: '{input.text}'
+        sessionToken: '{input.session_token}'
+        languageCode: '{input.language_code}'
+        regionCode: '{input.region_code}'
+        includedRegionCodes: '{input.included_region_codes}'
+    input:
+      - {name: text, type: data, required: true}
+      - {name: session_token, type: data, help: {id: 'Teks unik per sesi pengetikan; pakai yang sama di Detail tempat'}}
+      - {name: language_code, type: data, default: settings.language_code}
+      - {name: region_code, type: data, default: settings.region_code}
+      - {name: included_region_codes, type: json, help: {id: 'Daftar kode negara (maks 15) untuk membatasi hasil, mis. ["id"]'}}
+    # suggestions[].placePrediction: place (places/{id}), placeId, text.text, structuredFormat.mainText/secondaryText
+    output: {suggestions: suggestions}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # GET https://places.googleapis.com/v1/places/{place_id}. The field mask is required; the default asks only for
+  # Essentials fields (id, formattedAddress, location) plus displayName. rating, phone, website and opening hours are
+  # higher billing tiers: add them in `fields` only when needed (e.g. rating,nationalPhoneNumber,websiteUri,regularOpeningHours).
+  # https://developers.google.com/maps/documentation/places/web-service/place-details
+  - name: get_place
+    label: {id: Detail tempat}
+    request:
+      method: GET
+      url: https://places.googleapis.com/v1/places/{input.place_id}
+      headers: {X-Goog-Api-Key: '{auth.api_key}', X-Goog-FieldMask: '{input.fields}'}
+      query: {languageCode: '{input.language_code}', regionCode: '{input.region_code}', sessionToken: '{input.session_token}'}
+    input:
+      - {name: place_id, type: data, required: true, help: {id: 'placeId dari Saran alamat atau Cari tempat'}}
+      - {name: fields, type: data, default: "'id,displayName,formattedAddress,location'", help: {id: 'Tanpa spasi. Menentukan isi jawaban dan tarif'}}
+      - {name: language_code, type: data, default: settings.language_code}
+      - {name: region_code, type: data, default: settings.region_code}
+      - {name: session_token, type: data}
+    output:
+      place_id: id
+      name: displayName.text
+      address: formattedAddress
+      latitude: location.latitude
+      longitude: location.longitude
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # POST https://places.googleapis.com/v1/places:searchText. FieldMask required; list fields as places.<field>.
+  # pageSize 1 to 20, at most 60 results over all pages.
+  # https://developers.google.com/maps/documentation/places/web-service/text-search
+  - name: search_text
+    label: {id: Cari tempat}
+    request:
+      method: POST
+      url: https://places.googleapis.com/v1/places:searchText
+      headers:
+        X-Goog-Api-Key: '{auth.api_key}'
+        X-Goog-FieldMask: '{input.fields}'
+        Content-Type: application/json
+      body:
+        textQuery: '{input.query}'
+        languageCode: '{input.language_code}'
+        regionCode: '{input.region_code}'
+        pageSize: '{input.page_size}'
+        pageToken: '{input.page_token}'
+        locationBias: '{input.location_bias}'
+    input:
+      - {name: query, type: data, required: true, help: {id: 'Mis. toko bangunan di Bandung'}}
+      - {name: fields, type: data, default: "'nextPageToken,places.id,places.displayName,places.formattedAddress,places.location'", help: {id: 'Tanpa spasi; sertakan nextPageToken agar bisa lanjut halaman'}}
+      - {name: language_code, type: data, default: settings.language_code}
+      - {name: region_code, type: data, default: settings.region_code}
+      - {name: page_size, type: int, default: "10"}
+      - {name: page_token, type: data}
+      - {name: location_bias, type: json, help: {id: 'Lingkaran atau persegi yang memihak hasil, mis. {"circle":{"center":{"latitude":-6.9,"longitude":107.6},"radius":5000}}'}}
+    output: {places: places, next: nextPageToken}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # GET https://maps.googleapis.com/maps/api/geocode/json?address=...&key=...
+  # https://developers.google.com/maps/documentation/geocoding/requests-geocoding
+  - name: geocode
+    label: {id: Alamat ke koordinat}
+    request:
+      method: GET
+      url: https://maps.googleapis.com/maps/api/geocode/json
+      query: {address: '{input.address}', region: '{input.region}', language: '{input.language_code}', key: '{auth.api_key}'}
+    input:
+      - {name: address, type: text, required: true}
+      - {name: region, type: data, default: settings.region_code, help: {id: 'Kode negara gaya ccTLD untuk memihak hasil'}}
+      - {name: language_code, type: data, default: settings.language_code}
+    # status OK, ZERO_RESULTS, OVER_QUERY_LIMIT, REQUEST_DENIED, INVALID_REQUEST, UNKNOWN_ERROR; results[] has
+    # formatted_address, geometry.location {lat, lng}, place_id. The first result is also given flat.
+    output:
+      status: status
+      results: results
+      formatted_address: "size(results) > 0 ? results[0].formatted_address : null"
+      latitude: "size(results) > 0 ? results[0].geometry.location.lat : null"
+      longitude: "size(results) > 0 ? results[0].geometry.location.lng : null"
+      place_id: "size(results) > 0 ? results[0].place_id : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    allow_secret_in: [query]
+  # GET https://maps.googleapis.com/maps/api/geocode/json?latlng=lat,lng&key=...
+  # https://developers.google.com/maps/documentation/geocoding/requests-reverse-geocoding
+  - name: reverse_geocode
+    label: {id: Koordinat ke alamat}
+    request:
+      method: GET
+      url: https://maps.googleapis.com/maps/api/geocode/json
+      query: {latlng: '{input.latitude},{input.longitude}', result_type: '{input.result_type}', language: '{input.language_code}', key: '{auth.api_key}'}
+    input:
+      - {name: latitude, type: float, required: true}
+      - {name: longitude, type: float, required: true}
+      - {name: result_type, type: data, help: {id: 'Saring jenis hasil dipisah |, mis. street_address|locality'}}
+      - {name: language_code, type: data, default: settings.language_code}
+    output:
+      status: status
+      results: results
+      formatted_address: "size(results) > 0 ? results[0].formatted_address : null"
+      place_id: "size(results) > 0 ? results[0].place_id : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    allow_secret_in: [query]
+limits:
+  note: {id: 'Berbayar per SKU, ada kuota gratis bulanan (harga: lihat README)'}

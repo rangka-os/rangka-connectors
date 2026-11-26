@@ -1,0 +1,12 @@
+{
+  "location": {"name": "locations/1111111111", "title": "Toko Contoh Cabang Satu", "storeCode": "CTH-01"},
+  "item": {
+    "name": "accounts/2222222222/locations/1111111111/reviews/rev-contoh-0001",
+    "reviewId": "rev-contoh-0001",
+    "reviewer": {"displayName": "Pelanggan Contoh", "isAnonymous": false},
+    "starRating": "FIVE",
+    "comment": "Pelayanan ramah, contoh ulasan.",
+    "createTime": "2026-11-20T03:00:00Z",
+    "updateTime": "2026-11-20T03:00:00Z"
+  }
+}
