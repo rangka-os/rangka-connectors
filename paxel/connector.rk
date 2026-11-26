@@ -1,0 +1,204 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Paxel (Indonesia): same-day and next-day parcel delivery by Paxel couriers ("heroes"). Rates by city, create a
+# shipment, track it, list shipments by created date, cancel before pickup, and a status webhook.
+# Source: the public Postman collection "PAXEL ECOMMERCE V3 - BLIBLI", an API and webhook spec for eCommerce merchants:
+# https://documenter.gw.postman.com/view/metadata/T1LLE85x (same collection: https://documenter.getpostman.com/view/5240660/T1LLE85x).
+# It says "for staging and production host please contact our support": the host, the API key (header X-Paxel-API-Key,
+# looks like ECOM.xxxx) and the API secret come from Paxel (https://www.paxel.co/contact-us.php). The sample hosts in the
+# collection are stage-ecomm-api.paxel.co (http, v1) and qa-commerce-api.paxel.co (v1); the collection uses {{ecom-url}}
+# for rates and {{ecom-url-v3}} for create shipment, whose values it does not publish. Here the base is
+# https://<api_host>/v1 for rates, tracking, list and cancel (as "Endpoints: {HOST}/v1" says) and /v3 for create shipment
+# (assumed from the variable name; to confirm with Paxel). Add the production host to `hosts` once Paxel gives it.
+#
+# Status: spec, no flow calls it yet, not checked against a live account. What the collection does not say:
+# - the answer of create shipment (no response example), so create_shipment has no output; the airwaybill_code comes with
+#   the first webhook (RPC, Shipment Created) or from get_shipments_by_date, matched on invoice_number;
+# - how X-Paxel-Signature on create and cancel requests is built (the Postman requests carry a fixed hex value, no formula
+#   is written): experimental.request_signature. Rates, tracking and list carry only X-Paxel-API-Key.
+# Webhook: one URL for every status (the collection's "Webhoook" folder, one body shape with latest_status), so ONE trigger,
+# shipment_status. Paxel sends X-Paxel-Signature = SHA-256 of last 6 characters of airwaybill_code + first 2 characters of
+# latest_status + API secret (a plain hash, written without HMAC). The kernel cannot take a substring of a field, so it
+# cannot check it today (experimental.webhook_verify), and the trigger carries confirm: track_shipment: every flag and
+# the status come from Paxel's own answer for that airwaybill (rule 11). Status codes in the pushes: RPC shipment created,
+# RTP courier on the way to pickup, COL at pickup, PAPV picked up, PRJL pickup cancelled by courier, POD on the way to
+# destination, COD at destination, PDO delivered, UNDLM undelivered, HAPH hold at Paxel Home, RAP re-attempt pickup,
+# RTN return undelivered. The tracking answer example shows words ("Delivered"), not codes, so the flags accept both
+# (to confirm on staging). No tracking URL and no plate are in the spec: the proof photo and signature image URLs of a
+# delivery are emitted instead. Keep work keyed on shipment_ref + status: pushes can repeat.
+name: paxel
+label: {id: Paxel}
+summary:
+  id: Kirim paket di hari yang sama atau esok hari dengan kurir Paxel, cek ongkir, lacak dan batalkan.
+  en: Ship parcels same day or next day with Paxel couriers, with rates, tracking and cancel.
+category: operations
+icon: e-bike-2-line
+version: 0.1.0
+vendor: Paxel
+docs: https://documenter.gw.postman.com/view/metadata/T1LLE85x
+hosts: [stage-ecomm-api.paxel.co, qa-commerce-api.paxel.co]
+auth:
+  type: token
+  fields:
+    - name: api_host
+      label: {id: Alamat API Paxel}
+      required: true
+      help: {id: 'Host staging atau produksi dari Paxel Support, tanpa https:// dan tanpa /v1'}
+    - name: api_key
+      label: {id: API key}
+      required: true
+      help: {id: 'Dari Paxel Support, dikirim di header X-Paxel-API-Key (bentuk ECOM....)'}
+    - name: api_secret
+      label: {id: API secret}
+      secret: true
+      required: true
+      help: {id: 'Dari Paxel Support; dipakai untuk tanda tangan permintaan dan webhook'}
+triggers:
+  # Postman collection, folder Webhoook (A to C): POST to the merchant URL on every status change
+  - name: shipment_status
+    label: {id: Status pengiriman Paxel berubah}
+    via: webhook
+    confirm:
+      action: track_shipment
+      input: {shipment_ref: airwaybill_code}
+    emit:
+      shipment_ref: airwaybill_code
+      reference: invoice_number
+      # as pushed, unverified: for people to read only
+      webhook_status: latest_status
+      driver_name: driver_name
+      cancellation_reason: cancellation_reason
+      proof_photo_url: photo
+      proof_signature_url: signature
+      collect_money_raw: money.collect_money
+      # as Paxel answers now (confirm)
+      status: confirmed.status
+      delivered: "(confirmed.status == 'PDO' || confirmed.status == 'Delivered') && confirmed.shipment_ref == airwaybill_code"
+      failed: "(confirmed.status == 'PRJL' || confirmed.status == 'UNDLM' || confirmed.status == 'RTN') && confirmed.shipment_ref == airwaybill_code"
+      # the parcel is with the courier: picked up, on the way, at the destination, or delivered
+      picked_up: "(confirmed.status == 'PAPV' || confirmed.status == 'POD' || confirmed.status == 'COD' || confirmed.status == 'PDO' || confirmed.status == 'Delivered') && confirmed.shipment_ref == airwaybill_code"
+actions:
+  # Collection: Rates / Get Rate By City Origin to City Destination, POST {ecom-url}/rates/city, header X-Paxel-API-Key
+  - name: get_rate
+    label: {id: Cek ongkir}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v1/rates/city
+      headers: {X-Paxel-API-Key: '{auth.api_key}', Content-Type: application/json}
+      body:
+        origin: '{input.origin}'
+        destination: '{input.destination}'
+        weight: '{input.weight}'
+        dimension: '{input.dimension}'
+    input:
+      - {name: origin, type: json, required: true, help: {id: 'city, district wajib; address, province, zip_code, latitude, longitude opsional'}}
+      - {name: destination, type: json, required: true, help: {id: 'city, district wajib; address, province, zip_code, latitude, longitude opsional'}}
+      - {name: weight, type: int, required: true, help: {id: 'Berat dalam gram, 1 sampai 9999'}}
+      - {name: dimension, type: data, required: true, help: {id: 'Dimensi paket (maksimal 11 karakter), format sesuai Paxel'}}
+    # data: small_price, medium_price, large_price, custom_price, fixed_price, fixed_size, time_detail[] (pickup and delivery windows, service)
+    output:
+      small_price: data.small_price
+      medium_price: data.medium_price
+      large_price: data.large_price
+      custom_price: data.custom_price
+      fixed_price: data.fixed_price
+      fixed_size: data.fixed_size
+      time_detail: data.time_detail
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Collection: Shipments / Create Shipment, POST {ecom-url-v3}/shipments, headers X-Paxel-API-Key and X-Paxel-Signature
+  - name: create_shipment
+    label: {id: Buat pengiriman}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v3/shipments
+      headers: {X-Paxel-API-Key: '{auth.api_key}', Content-Type: application/json}
+      body:
+        invoice_number: '{input.reference}'
+        payment_type: '{input.payment_type}'
+        invoice_value: '{input.invoice_value}'
+        origin: '{input.origin}'
+        destination: '{input.destination}'
+        return_address: '{input.return_address}'
+        items: '{input.items}'
+        is_custom_delivery_time: '{input.is_custom_delivery_time}'
+        pickup_datetime: '{input.pickup_datetime}'
+        delivery_datetime: '{input.delivery_datetime}'
+        need_insurance: '{input.need_insurance}'
+        note: '{input.note}'
+    input:
+      - {name: reference, type: data, required: true, help: {id: 'Nomor faktur atau surat jalan; menjadi invoice_number'}}
+      - {name: payment_type, type: data, required: true, help: {id: 'Kode pembayaran Paxel, contoh di dokumentasi: CRD'}}
+      - {name: invoice_value, type: currency, required: true}
+      - {name: origin, type: json, required: true, help: {id: 'name, email, phone, address, note, longitude, latitude, province, city, district, village, zip_code'}}
+      - {name: destination, type: json, required: true, help: {id: 'Sama seperti origin'}}
+      - {name: return_address, type: json, help: {id: 'Alamat retur, sama seperti origin'}}
+      - {name: items, type: json, required: true, help: {id: 'Daftar barang: code, name, category, is_fragile, price, quantity, weight (gram), length, width, height (cm)'}}
+      - {name: is_custom_delivery_time, type: bool}
+      - {name: pickup_datetime, type: data, required: true, help: {id: 'YYYY-MM-DD HH:mm:ss; slot ambil 08.00 sampai 20.00, minimal 59 menit dari sekarang'}}
+      - {name: delivery_datetime, type: data}
+      - {name: need_insurance, type: bool}
+      - {name: note, type: data}
+    # no output: the collection shows no answer for create shipment; the airwaybill_code arrives in the RPC webhook
+    retry: {max: 2, backoff: exponential, on: [429]}
+    # Paxel's own handling of a repeated invoice_number is not documented: one shipment per Rangka reference in the kernel
+    idempotency: input.reference
+  # Collection: Shipments / Track a Shipment Status, GET /v1/shipments/:airwaybill_code
+  - name: track_shipment
+    label: {id: Lacak pengiriman}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v1/shipments/{input.shipment_ref}
+      headers: {X-Paxel-API-Key: '{auth.api_key}', Content-Type: application/json}
+    input:
+      - {name: shipment_ref, type: data, required: true, help: {id: 'airwaybill_code'}}
+    output:
+      shipment_ref: data.airwaybill_code
+      reference: data.invoice_number
+      status: data.latest_status
+      shipping_cost: data.shipping_cost
+      delivery_datetime: data.delivery_datetime
+      cancellation_reason: data.cancellation_reason
+      proof_photo_url: data.photo
+      proof_signature_url: data.signature
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Collection: Shipments / Get Shipments By Created Date, GET /v1/shipments/:created_date/list
+  - name: get_shipments_by_date
+    label: {id: Daftar pengiriman per tanggal}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v1/shipments/{input.created_date}/list
+      headers: {X-Paxel-API-Key: '{auth.api_key}', Content-Type: application/json}
+    input:
+      - {name: created_date, type: data, required: true, help: {id: 'Tanggal dibuat (format tanggal Paxel, YYYY-MM-DD)'}}
+    output: {shipments: data}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Collection: Shipments / Cancel a Shipment, POST /v1/shipments/:airwaybill_code/cancel, only before pickup
+  - name: cancel_shipment
+    label: {id: Batalkan pengiriman}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v1/shipments/{input.shipment_ref}/cancel
+      headers: {X-Paxel-API-Key: '{auth.api_key}', Content-Type: application/json}
+      body:
+        cancellation_reason: '{input.reason}'
+    input:
+      - {name: shipment_ref, type: data, required: true}
+      - {name: reason, type: data, required: true, help: {id: 'Alasan batal, maksimal 150 karakter'}}
+    output: {shipment_ref: data.airwaybill_code, cancellation_reason: data.cancellation_reason}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: "'cancel:' + input.shipment_ref"
+experimental:
+  # Not read by the kernel (README "Needs from the kernel").
+  request_signature:
+    header: X-Paxel-Signature
+    applies_to: [create_shipment, cancel_shipment]
+    note: 'The collection sends X-Paxel-Signature (64 hex characters, so probably SHA-256 with the API secret) on create and cancel requests but never writes the formula. Ask Paxel Support; until then those two actions cannot be sent.'
+  webhook_verify:
+    header: X-Paxel-Signature
+    alg: sha256
+    # plain hash, no HMAC: last 6 characters of airwaybill_code + first 2 characters of latest_status + API secret
+    base: 'last(airwaybill_code, 6) + first(latest_status, 2) + {auth.api_secret}'
+    note: 'Needs substring of body fields in verify.signature.concat. Once available, the flags can read latest_status directly (PDO delivered; PRJL, UNDLM, RTN failed; PAPV, POD, COD, PDO picked up) and confirm becomes optional. The collection also lists an Authorization header on the push without saying what it holds.'
+  split_triggers:
+    note: 'One merchant webhook URL for every status, so one trigger; flows filter on status and the flags.'
+limits:
+  note: {id: 'Berat 1 sampai 9999 gram. Pickup 08.00 sampai 20.00; batal hanya sebelum diambil kurir'}

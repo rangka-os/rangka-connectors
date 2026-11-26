@@ -1,0 +1,10 @@
+{
+  "order_event.json": {"event": "ORDER_STATUS_CHANGED", "shipment_ref": "100000000000000001", "webhook_status": "COMPLETED", "previous_status": "PICKED_UP", "status": "COMPLETED", "tracking_url": "https://share.lalamove.com/?contoh", "driver_id": "drv-contoh-01", "price": "25000", "delivered": true, "failed": false, "picked_up": true},
+  "order_event_picked_up.json": {"status": "PICKED_UP", "delivered": false, "failed": false, "picked_up": true},
+  "order_event_canceled.json": {"status": "EXPIRED", "delivered": false, "failed": true, "picked_up": false},
+  "order_event_relabelled.json": {"webhook_status": "COMPLETED", "status": "ON_GOING", "delivered": false, "failed": false, "picked_up": false},
+  "get_quotation.json": {"quotation_id": "1000000000000000001", "price": "25000", "currency": "IDR", "distance_m": "5836"},
+  "place_order.json": {"shipment_ref": "100000000000000001", "status": "ASSIGNING_DRIVER", "price": "25000", "driver_id": "", "tracking_url": "https://share.lalamove.com/?contoh"},
+  "get_order.json": {"shipment_ref": "100000000000000001", "status": "ON_GOING", "driver_id": "drv-contoh-01"},
+  "get_driver.json": {"driver_name": "Pengemudi Contoh", "driver_plate": "B ** 12*"}
+}

@@ -1,0 +1,36 @@
+# Lalamove
+
+Instant and same-day delivery in Indonesia (market ID: Jakarta, Bandung, Surabaya). Actions: check cities and service
+types, get a quotation, place an order, read an order, read the driver, cancel. One trigger, `order_event`.
+
+## Auth setup (owner)
+1. Ask Lalamove for API access, then open the Partner Portal (partnerportal.lalamove.com) > Developers.
+2. Copy the API key (`pk_test...` for sandbox, `pk_prod...` for live) and the API secret (`sk_test...` / `sk_prod...`).
+   Live keys need a topped-up Lalamove wallet.
+3. Server: `rest.sandbox.lalamove.com` for tests, `rest.lalamove.com` for live.
+
+## Webhook
+Register one URL (Partner Portal > Developers, Webhook Version 3, or `PATCH /v3/webhook`):
+`/hooks/<org>/lalamove/order_event`. It carries every event type; flows filter on `event` (`ORDER_STATUS_CHANGED`,
+`DRIVER_ASSIGNED`, `ORDER_AMOUNT_CHANGED`, ...). Flags `delivered`, `failed`, `picked_up` and `status` come from a
+re-read of the order (`confirm: get_order`), not from the pushed body, because the kernel cannot check Lalamove's
+payload signature. Keep work keyed on `shipment_ref` + `status`: pushes repeat and can arrive out of order. The first
+connection test from Lalamove has an empty body and must be answered 200. Driver name and plate are not in the status
+push: call `get_driver` with `driver_id` (available from 1 hour before pickup time; plate is partly masked).
+
+## Needs from the kernel
+- Request signing: `Authorization: hmac KEY:TIMESTAMP:SIGNATURE`, signature = lowercase hex HMAC-SHA256 (API secret) of
+  `TIMESTAMP\r\nMETHOD\r\nPATH\r\n\r\nBODY`, TIMESTAMP in Unix milliseconds, plus a unique `Request-ID` header. 0.5
+  `auth.sign` cannot place the timestamp inside Authorization, use milliseconds or `\r\n`. Described in
+  `experimental.sign`; until then no Lalamove call (including the confirm re-read) can be sent.
+- Webhook signature check (payload fields `apiKey`, `signature`; built from the API secret and the URL path, exact base
+  string not in the public text). See `experimental.webhook_verify`.
+
+## Unconfirmed
+Webhook payload field names (`data.order.orderId`, `status`, `previousStatus`, `driverId`, `shareLink`, `data.updatedAt`)
+come from the webhook deck, whose examples are images; check on a sandbox. Indonesia service types are not listed in
+the public text: read them with `get_cities`.
+
+## Sources
+- https://developers.lalamove.com/
+- https://developers.lalamove.com/files/v3_Webhook_v1.4.pdf

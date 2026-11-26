@@ -1,0 +1,10 @@
+{
+  "delivery_status.json": {"shipment_ref": "IN-CONTOH-0001", "reference": "SJ-2026-00001", "webhook_status": "COMPLETED", "driver_name": "Pengemudi Contoh", "driver_plate": "B 0000 XX", "status": "COMPLETED", "delivered": true, "failed": false, "picked_up": true},
+  "delivery_status_picking_up.json": {"status": "PICKING_UP", "delivered": false, "failed": false, "picked_up": false},
+  "delivery_status_in_delivery.json": {"status": "PENDING_DROP_OFF", "delivered": false, "failed": false, "picked_up": true},
+  "delivery_status_failed.json": {"status": "FAILED", "failed_reason": "DRIVER_CANCELLED", "delivered": false, "failed": true, "picked_up": false},
+  "delivery_status_relabelled.json": {"webhook_status": "COMPLETED", "status": "PICKING_UP", "delivered": false, "failed": false, "picked_up": false},
+  "get_quotes.json": {"amount": 18000, "service_id": 1, "distance_m": 5800},
+  "create_delivery.json": {"shipment_ref": "IN-CONTOH-0001", "reference": "SJ-2026-00001", "status": "ALLOCATING", "price": 18000},
+  "get_delivery.json": {"shipment_ref": "IN-CONTOH-0001", "status": "PICKING_UP", "driver_name": "Pengemudi Contoh", "driver_plate": "B 0000 XX"}
+}

@@ -1,0 +1,195 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# GrabExpress (Indonesia): on-demand and same-day parcel delivery by Grab drivers. Get quotes, create a delivery, read
+# its status and driver, cancel, and a tracking webhook on every state change.
+# Official docs: https://developer.grab.com/docs/grab-express/ (overview https://developer.grab.com/products/express-api).
+# Access needs a commercial agreement with Grab; staging and production client credentials are issued after it.
+# Hosts: staging https://partner-api.grab.com/grab-express-sandbox, production https://partner-api.grab.com/grab-express,
+# token https://partner-api.grab.com/grabid/v1/oauth2/token (same for both).
+#
+# Status: spec, no flow calls it yet. Auth is OAuth 2.0 client credentials (POST the token URL with client_id,
+# client_secret, grant_type=client_credentials, scope=grab_express.partner_deliveries; the token lasts about 7 days and
+# is sent as Authorization: Bearer). The 0.5 kernel only refreshes a stored token with grant_type=refresh_token, it does not
+# fetch one with client credentials. So the owner pastes the current access_token (renewed by hand every week) and
+# experimental.oauth says what the kernel must do to renew it alone. client_id and client_secret are kept for that.
+#
+# Webhook: one URL for every state change (the merchant notification URL Grab sets up with the partner), so ONE trigger,
+# delivery_status. The public text only lists optional Authorization-Id / Authorization headers and no signature, so the
+# kernel cannot check the body (the Authorization-Id / Authorization headers are marked "Not Required" and their value
+# is not defined, so it is unclear whether Grab sends a fixed partner-chosen token; ask Grab, and if so add verify below): the trigger carries confirm: get_delivery and every flag comes from Grab's own answer for
+# that deliveryID (rule 11), never from the pushed body. driver_name, driver_plate and tracking_url are read from the
+# push and are for people to read (the pushed trackURL appears after pickup and expires after 48 hours; the confirmed one
+# is tracking_url_now). Retries repeat: a flow keys its work on shipment_ref + status.
+# Status values (webhook and GET): QUEUEING, ALLOCATING, PENDING_PICKUP, PICKING_UP, PENDING_DROP_OFF, IN_DELIVERY,
+# IN_RETURN, COMPLETED, RETURNED, CANCELED (the webhook table writes CANCELLED), FAILED.
+# The docs spell the order field merchantOrderID in requests and some answers but merchantOrderId in the create
+# response table: `reference` from create_delivery, get_delivery and the push may be null if the live key differs; flows
+# key on shipment_ref (deliveryID), never on reference alone.
+# Cancel works until the parcel is picked up (404 unknown id, 409 already processed). merchantOrderID is not unique at
+# Grab (one merchant order may hold several deliveries), so place order idempotency is Rangka's reference in the kernel.
+name: grabexpress
+label: {id: GrabExpress}
+summary:
+  id: Kirim paket instan atau di hari yang sama dengan kurir Grab, cek harga, batalkan dan lacak.
+  en: Send parcels instantly or same day with Grab drivers, with quotes, cancel and tracking.
+category: operations
+icon: e-bike-2-line
+version: 0.1.0
+vendor: Grab
+docs: https://developer.grab.com/docs/grab-express/
+hosts: [partner-api.grab.com]
+auth:
+  type: token
+  fields:
+    - name: api_host
+      label: {id: Alamat API GrabExpress}
+      required: true
+      help: {id: 'partner-api.grab.com/grab-express-sandbox untuk uji, partner-api.grab.com/grab-express untuk live'}
+    - name: client_id
+      label: {id: Client ID}
+      required: true
+      help: {id: 'Dari Grab setelah perjanjian kemitraan; dipakai untuk meminta token'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+      required: true
+      help: {id: 'Pasangan dari Client ID, dari Grab'}
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      required: true
+      help: {id: 'Token dari POST /grabid/v1/oauth2/token (scope grab_express.partner_deliveries). Berlaku sekitar 7 hari: ganti sebelum habis'}
+triggers:
+  # https://developer.grab.com/docs/grab-express/ (Tracking webhook): POST on every state change, answer 200 or 204
+  - name: delivery_status
+    label: {id: Status pengiriman Grab berubah}
+    via: webhook
+    confirm:
+      action: get_delivery
+      input: {shipment_ref: deliveryID}
+    emit:
+      shipment_ref: deliveryID
+      reference: merchantOrderID
+      # as pushed, unverified: for people to read only
+      webhook_status: status
+      driver_name: driver.name
+      driver_plate: driver.licensePlate
+      tracking_url: trackURL
+      failed_reason: failedReason
+      # as Grab answers now (confirm)
+      status: confirmed.status
+      tracking_url_now: confirmed.tracking_url
+      delivered: "confirmed.status == 'COMPLETED' && confirmed.shipment_ref == deliveryID"
+      failed: "(confirmed.status == 'FAILED' || confirmed.status == 'CANCELED' || confirmed.status == 'CANCELLED' || confirmed.status == 'RETURNED') && confirmed.shipment_ref == deliveryID"
+      # the parcel is with the driver: picked up, on the way to the recipient, or already delivered
+      picked_up: "(confirmed.status == 'PENDING_DROP_OFF' || confirmed.status == 'IN_DELIVERY' || confirmed.status == 'COMPLETED') && confirmed.shipment_ref == deliveryID"
+actions:
+  # https://developer.grab.com/docs/grab-express/ (Get quotes): POST /v1/deliveries/quotes
+  - name: get_quotes
+    label: {id: Cek harga pengiriman}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v1/deliveries/quotes
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        serviceType: '{input.service_type}'
+        vehicleType: '{input.vehicle_type}'
+        codType: '{input.cod_type}'
+        packages: '{input.packages}'
+        origin: '{input.origin}'
+        destination: '{input.destination}'
+    input:
+      - {name: service_type, type: data, default: "'INSTANT'", help: {id: 'Kode layanan Grab, misalnya INSTANT atau SAME_DAY'}}
+      - {name: vehicle_type, type: data, default: "'BIKE'"}
+      - {name: cod_type, type: data}
+      - {name: packages, type: json, required: true, help: {id: 'Daftar paket: name, description, quantity, price, dimensions {height, width, depth (cm), weight (gram)}'}}
+      - {name: origin, type: json, required: true, help: {id: 'address, keywords, cityCode, coordinates {latitude, longitude}'}}
+      - {name: destination, type: json, required: true, help: {id: 'address, keywords, cityCode, coordinates {latitude, longitude}'}}
+    # quotes[]: service {id, type, name}, currency {code, symbol, exponent}, amount, estimatedTimeline, distance (metres)
+    output:
+      quotes: quotes
+      amount: quotes[0].amount
+      service_id: quotes[0].service.id
+      distance_m: quotes[0].distance
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.grab.com/docs/grab-express/ (Create delivery): POST /v1/deliveries
+  - name: create_delivery
+    label: {id: Pesan kurir Grab}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v1/deliveries
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        merchantOrderID: '{input.reference}'
+        serviceType: '{input.service_type}'
+        vehicleType: '{input.vehicle_type}'
+        paymentMethod: '{input.payment_method}'
+        packages: '{input.packages}'
+        origin: '{input.origin}'
+        destination: '{input.destination}'
+        sender: '{input.sender}'
+        recipient: '{input.recipient}'
+        schedule: '{input.schedule}'
+    input:
+      - {name: reference, type: data, required: true, help: {id: 'Nomor surat jalan atau faktur; menjadi merchantOrderID'}}
+      - {name: service_type, type: data, default: "'INSTANT'", help: {id: 'INSTANT atau SAME_DAY'}}
+      - {name: vehicle_type, type: data, default: "'BIKE'"}
+      - {name: payment_method, type: data, help: {id: 'CASH atau CASHLESS (bawaan Grab: CASHLESS)'}}
+      - {name: packages, type: json, required: true}
+      - {name: origin, type: json, required: true}
+      - {name: destination, type: json, required: true}
+      - {name: sender, type: json, required: true, help: {id: 'firstName, lastName, companyName, email, phone (E.164 tanpa +), smsEnabled'}}
+      - {name: recipient, type: json, required: true, help: {id: 'firstName, lastName, email, phone (E.164 tanpa +), smsEnabled'}}
+      - {name: schedule, type: json, help: {id: 'pickupTimeFrom dan pickupTimeTo (RFC 3339); kosong berarti langsung dicarikan sopir'}}
+    output:
+      shipment_ref: deliveryID
+      reference: merchantOrderID
+      status: status
+      tracking_url: trackingURL
+      price: quote.amount
+    retry: {max: 2, backoff: exponential, on: [429]}
+    # a booking is not repeatable: one delivery per Rangka reference
+    idempotency: input.reference
+  # https://developer.grab.com/docs/grab-express/ (Get delivery): GET /v1/deliveries/{deliveryID}
+  - name: get_delivery
+    label: {id: Lihat status dan sopir}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v1/deliveries/{input.shipment_ref}
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+    input:
+      - {name: shipment_ref, type: data, required: true}
+    output:
+      shipment_ref: deliveryID
+      reference: merchantOrderID
+      status: status
+      tracking_url: trackingURL
+      price: quote.amount
+      driver_name: courier.name
+      driver_phone: courier.phone
+      driver_plate: courier.vehicle.licensePlate
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.grab.com/docs/grab-express/ (Cancel delivery): DELETE /v1/deliveries/{deliveryID}, 204, 404, 409
+  - name: cancel_delivery
+    label: {id: Batalkan pengiriman}
+    request:
+      method: DELETE
+      url: https://{auth.api_host}/v1/deliveries/{input.shipment_ref}
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+    input:
+      - {name: shipment_ref, type: data, required: true}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: "'cancel:' + input.shipment_ref"
+experimental:
+  # Not read by the kernel. Token renewal with OAuth 2.0 client credentials (README "Needs from the kernel").
+  oauth:
+    grant: client_credentials
+    token_url: https://partner-api.grab.com/grabid/v1/oauth2/token
+    body: {client_id: '{auth.client_id}', client_secret: '{auth.client_secret}', grant_type: client_credentials, scope: grab_express.partner_deliveries}
+    store: access_token
+    expires_in_field: expires_in
+  webhook_verify:
+    note: 'Grab documents only optional Authorization-Id and Authorization headers on the push, no signature. If the owner and Grab agree on a fixed Authorization value, verify: {header: authorization, equals: auth.webhook_token} would let the flags read the push directly.'
+  split_triggers:
+    note: 'One merchant notification URL for all states, so one trigger; flows filter on status and the flags.'
+limits:
+  note: {id: 'Token berlaku sekitar 7 hari; batal hanya sebelum paket diambil'}

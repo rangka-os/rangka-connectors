@@ -1,0 +1,2 @@
+{"message": "OK", "status_code": 200, "data": {"airwaybill_code": "PX.CONTOH-20261127-1-ABC123", "invoice_number": "SJ-2026-00001", "payment_type": "CRD", "invoice_value": 100000, "shipping_cost": 50000, "latest_status": "PDO", "delivery_datetime": "2026-11-27 16:21:05", "photo": "https://example.invalid/foto.png", "signature": "https://example.invalid/ttd.png", "cancellation_reason": "",
+ "logs": [{"created_datetime": "2026-11-27 14:10:55", "name": "Kurir Contoh", "status": "Picked up"}]}}

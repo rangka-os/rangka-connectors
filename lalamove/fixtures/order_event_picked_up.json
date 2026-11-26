@@ -1,0 +1,10 @@
+{
+  "eventId": "evt-contoh-0002",
+  "eventType": "ORDER_STATUS_CHANGED",
+  "eventVersion": "v3",
+  "data": {
+    "order": {"orderId": "100000000000000001", "market": "ID", "status": "PICKED_UP", "previousStatus": "ON_GOING", "driverId": "drv-contoh-01", "shareLink": "https://share.lalamove.com/?contoh"},
+    "updatedAt": "2026-11-27T02:40:00.000Z"
+  },
+  "confirmed": {"shipment_ref": "100000000000000001", "status": "PICKED_UP", "price": "25000", "currency": "IDR", "driver_id": "drv-contoh-01", "share_link": "https://share.lalamove.com/?contoh"}
+}

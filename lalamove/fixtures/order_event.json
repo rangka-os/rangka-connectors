@@ -1,0 +1,22 @@
+{
+  "apiKey": "pk_test_contoh",
+  "timestamp": 1795800000000,
+  "signature": "contoh-signature",
+  "eventId": "evt-contoh-0001",
+  "eventType": "ORDER_STATUS_CHANGED",
+  "eventVersion": "v3",
+  "data": {
+    "order": {
+      "orderId": "100000000000000001",
+      "market": "ID",
+      "status": "COMPLETED",
+      "previousStatus": "PICKED_UP",
+      "driverId": "drv-contoh-01",
+      "shareLink": "https://share.lalamove.com/?contoh",
+      "createdAt": "2026-11-27T02:00:00.000Z",
+      "scheduleAt": "2026-11-27T02:00:00.000Z"
+    },
+    "updatedAt": "2026-11-27T03:10:00.000Z"
+  },
+  "confirmed": {"shipment_ref": "100000000000000001", "status": "COMPLETED", "price": "25000", "currency": "IDR", "driver_id": "drv-contoh-01", "share_link": "https://share.lalamove.com/?contoh"}
+}

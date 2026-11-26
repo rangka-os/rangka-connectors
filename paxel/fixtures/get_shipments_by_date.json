@@ -1,0 +1,1 @@
+{"message": "OK", "status_code": 200, "data": [{"airwaybill_code": "PX.CONTOH-20261127-1-ABC123", "invoice_number": "SJ-2026-00001", "latest_status": "RPC", "shipping_cost": 50000}]}

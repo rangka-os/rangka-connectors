@@ -1,0 +1,2 @@
+{"quotes": [{"service": {"id": 1, "type": "INSTANT", "name": "GrabExpress Instant"}, "currency": {"code": "IDR", "symbol": "Rp", "exponent": 0}, "amount": 18000, "estimatedTimeline": {"pickup": "2026-11-27T02:10:00Z", "dropoff": "2026-11-27T02:50:00Z"}, "distance": 5800}],
+ "origin": {"address": "Jl. Contoh 1"}, "destination": {"address": "Jl. Contoh 2"}}

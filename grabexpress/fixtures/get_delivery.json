@@ -1,0 +1,2 @@
+{"deliveryID": "IN-CONTOH-0001", "merchantOrderID": "SJ-2026-00001", "quote": {"amount": 18000}, "status": "PICKING_UP", "trackingURL": "https://example.invalid/track/contoh",
+ "courier": {"name": "Pengemudi Contoh", "phone": "0000000000", "vehicle": {"licensePlate": "B 0000 XX", "model": "Contoh"}}}

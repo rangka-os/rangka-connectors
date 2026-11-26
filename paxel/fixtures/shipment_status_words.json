@@ -1,0 +1,5 @@
+{"airwaybill_code": "PX.CONTOH-20261127-1-ABC123", "invoice_number": "SJ-2026-00001", "actual_price": 50000, "actual_weight": 1000, "delivery_datetime": "2026-11-27 16:00:00", "driver_name": "Kurir Contoh", "receiver_name": "Penerima Contoh", "sender_name": "Pengirim Contoh", "items": {"code": "SKU-CONTOH-1", "name": "Barang Contoh", "category": "Contoh", "special_insurance": 0},
+ "latest_status": "RTP", "cancellation_reason": "", "photo": "", "signature": "",
+ "logs": {"created_datetime": "2026-11-27 14:17:50", "name": "-", "address": "Jl. Contoh 1", "city": "KOTA JAKARTA PUSAT", "district": "CONTOH", "province": "DKI JAKARTA", "latitude": -6.2, "longitude": 106.8, "note": "contoh", "status": "RTP"},
+ "money": {"bill_note": " ", "collect_money": 0},
+ "confirmed": {"shipment_ref": "PX.CONTOH-20261127-1-ABC123", "reference": "SJ-2026-00001", "status": "Delivered", "shipping_cost": 50000, "delivery_datetime": "2026-11-27 16:00:00", "cancellation_reason": "", "proof_photo_url": "", "proof_signature_url": ""}}

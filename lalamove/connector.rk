@@ -1,0 +1,215 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Lalamove (Indonesia, market ID: Jakarta, Bandung, Surabaya): instant and same-day delivery by motorcycle or van. Get a
+# quotation, place an order on that quotation, cancel, read the order and its driver, and a status webhook.
+# Official API v3 reference: https://developers.lalamove.com/ (sections Authentication, Get Quotation, Place Order,
+# Get Order Details, Cancel Order, Get Driver Details, Get City Info, Webhook). Webhook deck (payloads are images in
+# the PDF, so the field names below are to confirm on a sandbox): https://developers.lalamove.com/files/v3_Webhook_v1.4.pdf
+# Hosts: sandbox rest.sandbox.lalamove.com (keys pk_test / sk_test, mock prices), production rest.lalamove.com (keys
+# pk_prod / sk_prod, needs a topped-up wallet). Every call sends the header Market: ID.
+#
+# Status: spec, no flow calls it yet, and NOT callable until the kernel signs the request (see experimental.sign).
+# Lalamove signs every request with HMAC-SHA256 over "TIMESTAMP\r\nMETHOD\r\nPATH\r\n\r\nBODY" (timestamp in Unix
+# milliseconds, lowercase hex) and sends Authorization: hmac KEY:TIMESTAMP:SIGNATURE plus Market and Request-ID. The 0.5
+# auth.sign cannot say that (the timestamp must be inside the Authorization value, in milliseconds, and the signed text is
+# the \r\n recipe above, ending with the raw body). So auth.type is hmac and the whole scheme is under experimental.sign.
+#
+# Webhook: one URL for all events (PATCH /v3/webhook or Partner Portal > Developers), so ONE trigger, order_event,
+# emits every event (ORDER_STATUS_CHANGED, DRIVER_ASSIGNED, ORDER_AMOUNT_CHANGED, ORDER_REPLACED, ORDER_EDITED ...) and
+# flows filter on `event` and on the flags. Lalamove signs the payload (the deck says "validate the signature": the
+# payload carries apiKey and signature, built from the API secret and the URL path, algorithm not in the public text),
+# which the kernel cannot check today. So the trigger carries confirm: get_order: the flags and the status come from
+# Lalamove's own answer for that order id (rule 11), never from the pushed body. Deliveries repeat (up to 10 tries in
+# 24 hours) and can arrive out of order (the deck says to sort by timestamp): a flow keys its work on
+# shipment_ref + status. A request with an empty body (Lalamove's first connection test) must still answer 200.
+# Quotations are honoured for 5 minutes. Cancel works while the order is ASSIGNING_DRIVER or less than 5 minutes after
+# a driver matched (else 409 ERR_CANCELLATION_FORBIDDEN). Driver details are open from 1 hour before scheduleAt (or
+# arrival at pickup) until completion (else 403) and the plate is partly masked by Lalamove.
+# Idempotency: Lalamove has no idempotency key on POST /v3/orders, so place_order carries Rangka's reference and puts it
+# in metadata; the kernel does not send the same reference twice, and a retry only happens on 429.
+name: lalamove
+label: {id: Lalamove}
+summary:
+  id: Pesan kurir instan Lalamove (motor atau van), cek harga, batalkan dan lacak sopir.
+  en: Book Lalamove instant couriers (motorbike or van), get prices, cancel and follow the driver.
+category: operations
+icon: e-bike-2-line
+version: 0.1.0
+vendor: Lalamove
+docs: https://developers.lalamove.com/
+hosts: [rest.sandbox.lalamove.com, rest.lalamove.com]
+auth:
+  type: hmac
+  fields:
+    - name: api_key
+      label: {id: API key}
+      required: true
+      help: {id: 'Partner Portal Lalamove (partnerportal.lalamove.com) > Developers. Diawali pk_test untuk sandbox, pk_prod untuk live'}
+    - name: api_secret
+      label: {id: API secret}
+      secret: true
+      required: true
+      help: {id: 'Pasangan dari API key (sk_test atau sk_prod); dipakai untuk menandatangani setiap permintaan'}
+    - name: api_host
+      label: {id: Server Lalamove}
+      required: true
+      help: {id: 'rest.sandbox.lalamove.com untuk uji, rest.lalamove.com untuk live'}
+triggers:
+  # PATCH /v3/webhook or Partner Portal > Developers: https://developers.lalamove.com/ (Webhook)
+  - name: order_event
+    label: {id: Kejadian pesanan Lalamove}
+    via: webhook
+    confirm:
+      action: get_order
+      input: {shipment_ref: data.order.orderId}
+    emit:
+      event: eventType
+      event_id: eventId
+      shipment_ref: data.order.orderId
+      # as pushed, unverified: for people to read only
+      webhook_status: data.order.status
+      previous_status: data.order.previousStatus
+      # as Lalamove answers now (confirm), ASSIGNING_DRIVER, ON_GOING, PICKED_UP, COMPLETED, CANCELED, REJECTED or EXPIRED
+      status: confirmed.status
+      driver_id: confirmed.driver_id
+      tracking_url: confirmed.share_link
+      price: confirmed.price
+      delivered: "confirmed.status == 'COMPLETED' && confirmed.shipment_ref == data.order.orderId"
+      failed: "(confirmed.status == 'CANCELED' || confirmed.status == 'REJECTED' || confirmed.status == 'EXPIRED') && confirmed.shipment_ref == data.order.orderId"
+      # the parcel is with the driver: picked up, or already delivered
+      picked_up: "(confirmed.status == 'PICKED_UP' || confirmed.status == 'COMPLETED') && confirmed.shipment_ref == data.order.orderId"
+actions:
+  # https://developers.lalamove.com/ (Get City Info): service types and special requests of the market in the Market header
+  - name: get_cities
+    label: {id: Cek kota dan jenis layanan}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v3/cities
+      headers: {Market: ID}
+    output: {cities: data}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developers.lalamove.com/ (Get Quotation): POST /v3/quotations, 201; valid 5 minutes
+  - name: get_quotation
+    label: {id: Cek harga pengiriman}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v3/quotations
+      headers: {Market: ID}
+      body:
+        data:
+          serviceType: '{input.service_type}'
+          language: '{input.language}'
+          stops: '{input.stops}'
+          item: '{input.item}'
+          scheduleAt: '{input.schedule_at}'
+    input:
+      - {name: service_type, type: data, required: true, help: {id: 'Kode layanan dari Cek kota, misalnya MOTORCYCLE'}}
+      - {name: language, type: data, default: "'id_ID'", help: {id: 'id_ID atau en_ID'}}
+      - {name: stops, type: json, required: true, help: {id: 'Daftar titik (2 sampai 16): pertama titik ambil, lalu tujuan. Tiap titik: coordinates {lat, lng} dan address'}}
+      - {name: item, type: json, help: {id: 'Barang: quantity, weight, categories, handlingInstructions (hanya di Thailand, Vietnam, Hong Kong)'}}
+      - {name: schedule_at, type: data, help: {id: 'Waktu ambil UTC (ISO 8601); kosong berarti sekarang'}}
+    # data: quotationId, expiresAt, serviceType, stops[] (each with stopId), priceBreakdown {total, currency}, distance {value, unit}
+    output:
+      quotation_id: data.quotationId
+      expires_at: data.expiresAt
+      price: data.priceBreakdown.total
+      currency: data.priceBreakdown.currency
+      distance_m: data.distance.value
+      stops: data.stops
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developers.lalamove.com/ (Place Order): POST /v3/orders, 201
+  - name: place_order
+    label: {id: Pesan kurir}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v3/orders
+      headers: {Market: ID}
+      body:
+        data:
+          quotationId: '{input.quotation_id}'
+          sender: '{input.sender}'
+          recipients: '{input.recipients}'
+          isPODEnabled: '{input.pod_enabled}'
+          metadata:
+            rangka_ref: '{input.reference}'
+    input:
+      - {name: reference, type: data, required: true, help: {id: 'Nomor surat jalan atau faktur; disimpan di metadata pesanan'}}
+      - {name: quotation_id, type: data, required: true, help: {id: 'quotationId dari Cek harga, maksimal 5 menit lalu'}}
+      - {name: sender, type: json, required: true, help: {id: 'stopId titik ambil, name, phone (format +62...)'}}
+      - {name: recipients, type: json, required: true, help: {id: 'Daftar penerima: stopId, name, phone, remarks'}}
+      - {name: pod_enabled, type: bool, help: {id: 'Minta bukti pengiriman (foto)'}}
+    # data: orderId, quotationId, priceBreakdown, driverId ("" until matched), shareLink, status, distance, stops, metadata
+    output:
+      shipment_ref: data.orderId
+      status: data.status
+      price: data.priceBreakdown.total
+      currency: data.priceBreakdown.currency
+      driver_id: data.driverId
+      tracking_url: data.shareLink
+    retry: {max: 2, backoff: exponential, on: [429]}
+    # a booking is not repeatable: one placement per Rangka reference
+    idempotency: input.reference
+  # https://developers.lalamove.com/ (Get Order Details): GET /v3/orders/{orderId}
+  - name: get_order
+    label: {id: Lihat status pesanan}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v3/orders/{input.shipment_ref}
+      headers: {Market: ID}
+    input:
+      - {name: shipment_ref, type: data, required: true}
+    output:
+      shipment_ref: data.orderId
+      status: data.status
+      price: data.priceBreakdown.total
+      currency: data.priceBreakdown.currency
+      driver_id: data.driverId
+      share_link: data.shareLink
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developers.lalamove.com/ (Get Driver Details): GET /v3/orders/{orderId}/drivers/{driverId}
+  - name: get_driver
+    label: {id: Lihat data sopir}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v3/orders/{input.shipment_ref}/drivers/{input.driver_id}
+      headers: {Market: ID}
+    input:
+      - {name: shipment_ref, type: data, required: true}
+      - {name: driver_id, type: data, required: true, help: {id: 'driverId dari pesanan; hanya terbuka sejak 1 jam sebelum jadwal ambil'}}
+    output:
+      driver_name: data.name
+      driver_phone: data.phone
+      driver_plate: data.plateNumber
+      driver_photo: data.photo
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developers.lalamove.com/ (Cancel Order): DELETE /v3/orders/{orderId}, 204 without a body, 409 ERR_CANCELLATION_FORBIDDEN
+  - name: cancel_order
+    label: {id: Batalkan pesanan}
+    request:
+      method: DELETE
+      url: https://{auth.api_host}/v3/orders/{input.shipment_ref}
+      headers: {Market: ID}
+    input:
+      - {name: shipment_ref, type: data, required: true}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: "'cancel:' + input.shipment_ref"
+experimental:
+  # Not read by the kernel. What the kernel must do before any Lalamove call works (README "Needs from the kernel").
+  sign:
+    alg: hmac-sha256
+    key: api_secret
+    encoding: hex
+    timestamp: {unit: milliseconds}
+    # signed text: {timestamp}\r\n{METHOD}\r\n{path with query}\r\n\r\n{raw body, empty for GET and DELETE}
+    base: "{request.epoch_ms}\r\n{request.method}\r\n{request.target}\r\n\r\n{request.body}"
+    headers:
+      Authorization: 'hmac {auth.api_key}:{request.epoch_ms}:{signature}'
+      Request-ID: '{request.id}'
+  webhook_verify:
+    note: 'Lalamove signs each push (payload fields apiKey, timestamp, signature) with the API secret and the URL path of the webhook; the public text does not give the exact base string. Once the kernel can check it, the flags above can read data.order.status directly and confirm becomes optional.'
+    delivered: "data.order.status == 'COMPLETED'"
+    failed: "data.order.status == 'CANCELED' || data.order.status == 'REJECTED' || data.order.status == 'EXPIRED'"
+    picked_up: "data.order.status == 'PICKED_UP' || data.order.status == 'COMPLETED'"
+  split_triggers:
+    note: 'Lalamove takes one webhook URL for all event types, so there is one trigger; a per-type split (status changed, driver assigned, amount changed) is done by flows on `event`.'
+limits:
+  note: {id: 'Quotation berlaku 5 menit; batal hanya saat mencari sopir atau 5 menit setelah cocok'}
