@@ -1,0 +1,185 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Meta messaging: Facebook Messenger (Send API of the Messenger Platform, Page access token) and Instagram direct
+# messages (Instagram API with Instagram Login: graph.instagram.com, Instagram User access token).
+# Docs: https://developers.facebook.com/docs/messenger-platform/send-messages
+#       https://developers.facebook.com/docs/messenger-platform/webhooks
+#       https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/messaging-api
+#       https://developers.facebook.com/documentation/instagram-platform/webhooks/examples
+# Auth: the Page access token (Messenger) and the Instagram User access token (Instagram) are secrets; the Page id and
+# the Instagram professional account id are plain fields. app_secret signs every webhook POST (X-Hub-Signature-256).
+# Webhook: Meta posts every subscribed Page and Instagram field to ONE callback URL, so one trigger, message_received,
+# emits every shape (rule 12): `platform` (messenger | instagram) and `kind` (message | postback | other) are what flows
+# filter on. The GET handshake (hub.mode=subscribe, hub.verify_token, hub.challenge) is answered by verify.challenge.
+# Idempotency: Meta retries a webhook; message_ref is message.mid (postback.mid for a postback) and the kernel dedupes
+# on the emitted event. The Send API has no idempotency key of its own, so an action only retries on 429/503.
+# 24-hour window: a business may message a person only within 24 hours of that person's last message (7 days after a
+# click-to-message ad). See README for the messaging types and tags.
+name: meta_messaging
+label: {id: Messenger dan Instagram DM}
+summary:
+  id: Terima dan balas pesan Messenger dan Instagram DM dari satu webhook Meta.
+  en: Receive and answer Messenger and Instagram direct messages from one Meta webhook.
+category: messaging
+icon: messenger-line
+version: 0.1.0
+vendor: Meta Messenger Platform and Instagram Messaging API
+docs: https://developers.facebook.com/docs/messenger-platform
+hosts: [graph.facebook.com, graph.instagram.com]
+auth:
+  type: token
+  fields:
+    - name: page_access_token
+      label: {id: Page access token (Messenger)}
+      secret: true
+    - name: page_id
+      label: {id: Page ID}
+    - name: instagram_access_token
+      label: {id: Instagram User access token}
+      secret: true
+    - name: ig_account_id
+      label: {id: Instagram professional account ID}
+    - name: app_secret
+      label: {id: App secret}
+      secret: true
+      help: {id: Dipakai untuk memeriksa tanda tangan webhook}
+    - name: verify_token
+      label: {id: Verify token}
+      secret: true
+      generate: true
+triggers:
+  # One callback URL for Page (object "page") and Instagram (object "instagram") events.
+  # Docs: https://developers.facebook.com/docs/messenger-platform/webhooks
+  # Docs: https://developers.facebook.com/documentation/instagram-platform/webhooks/examples
+  - name: message_received
+    label: {id: Pesan atau postback masuk}
+    via: webhook
+    verify:
+      challenge: hub.verify_token == auth.verify_token
+      signature:
+        header: X-Hub-Signature-256
+        alg: hmac-sha256
+        key: auth.app_secret
+    for_each: entry[].messaging[]
+    emit:
+      platform: "object == 'instagram' ? 'instagram' : 'messenger'"
+      kind: "'postback' in item ? 'postback' : ('message' in item ? 'message' : 'other')"
+      message_ref: "'postback' in item ? item.postback.mid : ('message' in item ? item.message.mid : null)"
+      sender_ref: item.sender.id
+      recipient_ref: item.recipient.id
+      account_ref: entry.id
+      text: "'message' in item && 'text' in item.message ? item.message.text : null"
+      attachments: "'message' in item && 'attachments' in item.message ? item.message.attachments : null"
+      quick_reply_payload: "'message' in item && 'quick_reply' in item.message ? item.message.quick_reply.payload : null"
+      postback_title: "'postback' in item ? item.postback.title : null"
+      postback_payload: "'postback' in item ? item.postback.payload : null"
+      is_echo: "'message' in item && 'is_echo' in item.message ? item.message.is_echo : false"
+      at: item.timestamp
+actions:
+  # Docs: https://developers.facebook.com/docs/messenger-platform/send-messages
+  - name: messenger_send_text
+    label: {id: Kirim teks lewat Messenger}
+    request:
+      method: POST
+      url: https://graph.facebook.com/{api_version}/{auth.page_id}/messages
+      headers: {Authorization: 'Bearer {auth.page_access_token}'}
+      body:
+        recipient: {id: '{input.recipient}'}
+        messaging_type: '{input.messaging_type}'
+        tag: '{input.tag}'
+        message: {text: '{input.text}'}
+    input:
+      - {name: recipient, type: data, required: true, help: {id: PSID penerima (sender_ref dari pesan masuk)}}
+      - {name: text, type: data, required: true}
+      - {name: messaging_type, type: data, default: "'RESPONSE'", help: {id: 'RESPONSE, UPDATE atau MESSAGE_TAG (MESSAGE_TAG wajib diisi tag)'}}
+      - {name: tag, type: data, help: {id: 'Mis. HUMAN_AGENT, hanya untuk MESSAGE_TAG'}}
+      - {name: idempotency_key, type: data}
+    output:
+      recipient_ref: recipient_id
+      message_ref: message_id
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 503]
+    idempotency: input.idempotency_key
+  # Docs: https://developers.facebook.com/docs/messenger-platform/send-messages (attachment by URL)
+  - name: messenger_send_attachment
+    label: {id: Kirim lampiran (URL) lewat Messenger}
+    request:
+      method: POST
+      url: https://graph.facebook.com/{api_version}/{auth.page_id}/messages
+      headers: {Authorization: 'Bearer {auth.page_access_token}'}
+      body:
+        recipient: {id: '{input.recipient}'}
+        messaging_type: '{input.messaging_type}'
+        tag: '{input.tag}'
+        message:
+          attachment:
+            type: '{input.type}'
+            payload: {url: '{input.url}', is_reusable: true}
+    input:
+      - {name: recipient, type: data, required: true}
+      - {name: type, type: data, default: "'image'", help: {id: 'image, audio, video atau file'}}
+      - {name: url, type: data, required: true}
+      - {name: messaging_type, type: data, default: "'RESPONSE'"}
+      - {name: tag, type: data}
+      - {name: idempotency_key, type: data}
+    output:
+      recipient_ref: recipient_id
+      message_ref: message_id
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 503]
+    idempotency: input.idempotency_key
+  # Docs: https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/messaging-api
+  - name: instagram_send_text
+    label: {id: Kirim teks lewat Instagram DM}
+    request:
+      method: POST
+      url: https://graph.instagram.com/{api_version}/{auth.ig_account_id}/messages
+      headers: {Authorization: 'Bearer {auth.instagram_access_token}'}
+      body:
+        recipient: {id: '{input.recipient}'}
+        message: {text: '{input.text}'}
+    input:
+      - {name: recipient, type: data, required: true, help: {id: IGSID penerima (sender_ref dari pesan masuk)}}
+      - {name: text, type: data, required: true, help: {id: Maksimal 1000 byte UTF-8}}
+      - {name: idempotency_key, type: data}
+    output:
+      recipient_ref: recipient_id
+      message_ref: message_id
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 503]
+    idempotency: input.idempotency_key
+  # Docs: same page (attachment types: image png/jpeg 8 MB, audio, video, file pdf 25 MB)
+  - name: instagram_send_attachment
+    label: {id: Kirim lampiran (URL) lewat Instagram DM}
+    request:
+      method: POST
+      url: https://graph.instagram.com/{api_version}/{auth.ig_account_id}/messages
+      headers: {Authorization: 'Bearer {auth.instagram_access_token}'}
+      body:
+        recipient: {id: '{input.recipient}'}
+        message:
+          attachment:
+            type: '{input.type}'
+            payload: {url: '{input.url}'}
+    input:
+      - {name: recipient, type: data, required: true}
+      - {name: type, type: data, default: "'image'", help: {id: 'image, audio, video atau file'}}
+      - {name: url, type: data, required: true}
+      - {name: idempotency_key, type: data}
+    output:
+      recipient_ref: recipient_id
+      message_ref: message_id
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 503]
+    idempotency: input.idempotency_key
+settings:
+  - {name: api_version, type: data, default: "'v27.0'"}
+limits:
+  note: {id: Balasan hanya boleh dalam 24 jam sejak pesan terakhir pelanggan (7 hari setelah iklan klik-ke-pesan)}

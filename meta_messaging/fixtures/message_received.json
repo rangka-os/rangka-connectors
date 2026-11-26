@@ -1,0 +1,1 @@
+{"object":"page","entry":{"id":"page-contoh-1"},"item":{"sender":{"id":"psid-contoh-1"},"recipient":{"id":"page-contoh-1"},"timestamp":1790000000123,"message":{"mid":"m_contoh-001","text":"Halo, mau tanya stok","attachments":[{"type":"image","payload":{"url":"https://contoh.example/foto.jpg"}}]}}}

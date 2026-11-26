@@ -1,0 +1,9 @@
+{
+ "message_received.json": {"platform":"messenger","kind":"message","message_ref":"m_contoh-001","sender_ref":"psid-contoh-1","recipient_ref":"page-contoh-1","account_ref":"page-contoh-1","text":"Halo, mau tanya stok","postback_title":null,"postback_payload":null,"quick_reply_payload":null,"is_echo":false,"at":1790000000123},
+ "message_received_postback.json": {"platform":"messenger","kind":"postback","message_ref":"m_contoh-002","text":null,"attachments":null,"postback_title":"Mulai","postback_payload":"MULAI"},
+ "message_received_instagram.json": {"platform":"instagram","kind":"message","message_ref":"m_contoh-003","sender_ref":"igsid-contoh-1","text":"Ready kak?","is_echo":false},
+ "messenger_send_text.json": {"recipient_ref":"psid-contoh-1","message_ref":"m_contoh-out-messenger_send_text"},
+ "messenger_send_attachment.json": {"recipient_ref":"psid-contoh-1","message_ref":"m_contoh-out-messenger_send_attachment"},
+ "instagram_send_text.json": {"recipient_ref":"igsid-contoh-1","message_ref":"m_contoh-out-instagram_send_text"},
+ "instagram_send_attachment.json": {"recipient_ref":"igsid-contoh-1","message_ref":"m_contoh-out-instagram_send_attachment"}
+}
