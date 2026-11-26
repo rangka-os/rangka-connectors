@@ -25,7 +25,7 @@ icon: quill-pen-line
 version: 0.1.0
 vendor: DocuSign
 docs: https://developers.docusign.com/docs/esign-rest-api/
-hosts: [demo.docusign.net, www.docusign.net, na2.docusign.net, na3.docusign.net, na4.docusign.net, eu.docusign.net, au.docusign.net, ca.docusign.net]
+hosts: [account.docusign.com, demo.docusign.net, www.docusign.net, na2.docusign.net, na3.docusign.net, na4.docusign.net, eu.docusign.net, au.docusign.net, ca.docusign.net]
 auth:
   type: oauth2
   token_url: https://account.docusign.com/oauth/token

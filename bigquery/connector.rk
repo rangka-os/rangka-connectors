@@ -3,7 +3,7 @@
 # Docs: https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/tabledata/insertAll (streaming insert),
 #       https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/jobs/query (synchronous query),
 #       https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/jobs/getQueryResults (next pages).
-# Auth: OAuth2 with a pasted access/refresh token (user consent), refreshed at https://www.googleapis.com/oauth2/v3/token.
+# Auth: OAuth2 with a pasted access/refresh token (user consent), refreshed at https://oauth2.googleapis.com/token.
 # Scopes: insert_rows needs https://www.googleapis.com/auth/bigquery.insertdata (or bigquery, cloud-platform);
 #         run_query and get_query_results need https://www.googleapis.com/auth/bigquery.readonly (or bigquery, cloud-platform).
 # Service-account JWT signing, the usual warehouse set-up, is not in the 0.5 kernel: experimental.service_account (README).
@@ -26,10 +26,10 @@ icon: database-2-line
 version: 0.1.0
 vendor: Google
 docs: https://docs.cloud.google.com/bigquery/docs/reference/rest/v2
-hosts: [bigquery.googleapis.com]
+hosts: [bigquery.googleapis.com, oauth2.googleapis.com]
 auth:
   type: oauth2
-  token_url: https://www.googleapis.com/oauth2/v3/token
+  token_url: https://oauth2.googleapis.com/token
   fields:
     - name: client_id
       label: {id: OAuth client ID}

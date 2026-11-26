@@ -26,10 +26,10 @@ icon: advertisement-line
 version: 0.1.0
 vendor: Google
 docs: https://developers.google.com/data-manager/api
-hosts: [datamanager.googleapis.com]
+hosts: [datamanager.googleapis.com, oauth2.googleapis.com]
 auth:
   type: oauth2
-  token_url: https://www.googleapis.com/oauth2/v3/token
+  token_url: https://oauth2.googleapis.com/token
   fields:
     - name: client_id
       label: {id: OAuth client ID}
