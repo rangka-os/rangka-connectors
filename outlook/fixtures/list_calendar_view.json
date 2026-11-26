@@ -1,0 +1,45 @@
+{
+  "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/calendarView?startDateTime=2026-12-01T00:00:00Z&endDateTime=2026-12-31T00:00:00Z&$skip=1",
+  "value": [
+    {
+      "id": "AAMkcontohev001",
+      "changeKey": "DwAAcontoh1",
+      "iCalUId": "040000008200E00074C5B7101A82E00800000000contoh",
+      "subject": "Konsultasi online",
+      "start": {
+        "dateTime": "2026-12-05T09:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "end": {
+        "dateTime": "2026-12-05T10:00:00.0000000",
+        "timeZone": "UTC"
+      },
+      "isAllDay": false,
+      "isCancelled": false,
+      "isOnlineMeeting": true,
+      "onlineMeeting": {
+        "joinUrl": "https://teams.microsoft.com/l/meetup-join/contoh"
+      },
+      "location": {
+        "displayName": "Teams"
+      },
+      "organizer": {
+        "emailAddress": {
+          "name": "Pemilik Contoh",
+          "address": "toko@usahamu.id"
+        }
+      },
+      "attendees": [
+        {
+          "type": "required",
+          "emailAddress": {
+            "address": "pelanggan@contoh.id",
+            "name": "Pelanggan Contoh"
+          }
+        }
+      ],
+      "webLink": "https://outlook.office365.com/owa/?itemid=contohev001",
+      "transactionId": "JNJ-0001"
+    }
+  ]
+}

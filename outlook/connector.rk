@@ -1,0 +1,463 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Outlook (Microsoft Graph v1.0, delegated): the signed-in user's own mail and calendar. Sends mail (JSON), lists and reads
+# messages, reads new inbox mail through a delta poll, creates / updates / deletes calendar events (optionally with a Teams
+# meeting link), lists a calendar view and reads calendar changes through a delta poll.
+# Not the same as the email connector (IMAP/POP3/SMTP with a password): this one uses Microsoft Entra ID OAuth. See the README
+# for when to use which (Microsoft is retiring basic auth for Exchange Online).
+# Docs: https://learn.microsoft.com/en-us/graph/api/user-sendmail (sendMail), https://learn.microsoft.com/en-us/graph/api/user-list-messages,
+# https://learn.microsoft.com/en-us/graph/api/message-get, https://learn.microsoft.com/en-us/graph/api/message-delta,
+# https://learn.microsoft.com/en-us/graph/api/user-post-events, https://learn.microsoft.com/en-us/graph/api/event-update,
+# https://learn.microsoft.com/en-us/graph/api/event-delete, https://learn.microsoft.com/en-us/graph/api/user-list-calendarview,
+# https://learn.microsoft.com/en-us/graph/api/event-delta, delta overview https://learn.microsoft.com/en-us/graph/delta-query-overview,
+# change notifications https://learn.microsoft.com/en-us/graph/change-notifications-delivery-webhooks,
+# OAuth https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow.
+#
+# Auth: OAuth 2.0 with an owner-pasted access token and refresh token. The kernel refreshes at
+# login.microsoftonline.com/organizations/oauth2/v2.0/token (grant_type=refresh_token, client_id, client_secret when set). The token
+# URL is fixed (oauth.go does not template a tenant in it): "organizations" serves work or school accounts of a MULTI-TENANT app
+# registration; a single-tenant registration is refused there, and personal Microsoft accounts are not served (README). The kernel does not run the consent
+# screen: the owner makes the refresh token once and pastes it. Scopes per action are in the README.
+#
+# Delta polls (mail and calendar): Graph returns @odata.nextLink while a round has more pages and @odata.deltaLink on the last
+# page. The poll follows the nextLink (the kernel fetches an absolute URL on the same host as it is) and keeps the token
+# of the deltaLink as the cursor. The kernel cannot send a stored full URL as the first request of a poll (placeholders in a
+# URL are path-escaped), so the cursor is the $deltatoken value alone, cut out of the deltaLink with replace(), and the next
+# poll sends it as the $deltatoken query. A link of an unexpected shape leaves '://' in the result: the cursor is then '' (the old
+# cursor is kept, never a URL). Common percent escapes are decoded (the renderer encodes the query once more). See "Needs from the kernel" in the README.
+#
+# Idempotency: sendMail answers 202 with no body and Graph has no idempotency key for it. input.request_ref is the kernel's
+# dedupe key, and the action retries only on 429 (not accepted, so safe). Events take transactionId (docs, create event): sent
+# as input.transaction_id, "to reduce unnecessary retries on the server".
+name: outlook
+label: {id: Outlook (Microsoft 365), en: Outlook (Microsoft 365)}
+summary:
+  id: Kirim dan baca email serta kelola kalender Outlook lewat Microsoft Graph, termasuk rapat Teams.
+  en: Send and read Outlook mail and manage the calendar through Microsoft Graph, with Teams meeting links.
+category: messaging
+icon: mail-line
+version: 0.1.0
+vendor: Microsoft
+docs: https://learn.microsoft.com/en-us/graph/api/resources/mail-api-overview
+hosts: [graph.microsoft.com, login.microsoftonline.com]
+auth:
+  type: oauth2
+  token_url: https://login.microsoftonline.com/organizations/oauth2/v2.0/token
+  fields:
+    - name: client_id
+      label: {id: Application (client) ID}
+      required: true
+      help: {id: 'Entra admin center > App registrations > aplikasimu > Overview'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+      required: false
+      help: {id: 'Kosongkan bila aplikasi didaftarkan sebagai public client'}
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Diisi pemilik setelah persetujuan, lalu diperbarui kernel dari refresh token'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      required: true
+      help: {id: 'Dari persetujuan dengan scope offline_access. Lihat README'}
+triggers:
+  # https://learn.microsoft.com/en-us/graph/api/message-delta : every 5 minutes, new, changed and removed messages of the inbox.
+  # The first poll (no cursor) reads only mail received since the start of today (UTC), so an old mailbox is not replayed into
+  # flows; the next polls read only changes. A removed message (moved or deleted) has removed true and only id set. Read/unread
+  # changes also arrive as updates, so flows filter on is_read and key on message_id plus change_key.
+  - name: new_mail
+    label: {id: Email baru atau berubah di kotak masuk}
+    via: poll
+    every: 5m
+    action: poll_inbox
+    input:
+      delta_token: cursor
+      since: "cursor == null ? today() + 'T00:00:00Z' : null"
+    cursor: 'body[''@odata.deltaLink''].replace(''https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken='', '''').replace(''https://graph.microsoft.com/v1.0/me/mailfolders(''inbox'')/messages/delta?$deltatoken='', '''').replace(''https://graph.microsoft.com/v1.0/me/mailFolders(''inbox'')/messages/delta?$deltatoken='', '''').contains(''://'') ? '''' : body[''@odata.deltaLink''].replace(''https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken='', '''').replace(''https://graph.microsoft.com/v1.0/me/mailfolders(''inbox'')/messages/delta?$deltatoken='', '''').replace(''https://graph.microsoft.com/v1.0/me/mailFolders(''inbox'')/messages/delta?$deltatoken='', '''').replace(''%3D'', ''='').replace(''%3d'', ''='').replace(''%2B'', ''+'').replace(''%2b'', ''+'').replace(''%2F'', ''/'').replace(''%2f'', ''/'').replace(''%3B'', '';'').replace(''%3b'', '';'').replace(''%23'', ''#'').replace(''%25'', ''%'')'
+    next: "body['@odata.nextLink']"
+    for_each: value[]
+    emit:
+      message_id: item.id
+      change_key: item.changeKey
+      removed: "'@removed' in item"
+      internet_message_id: item.internetMessageId
+      conversation_id: item.conversationId
+      subject: item.subject
+      from_address: item.from.emailAddress.address
+      from_name: item.from.emailAddress.name
+      to: item.toRecipients
+      received_at: item.receivedDateTime
+      body_preview: item.bodyPreview
+      is_read: item.isRead
+      has_attachments: item.hasAttachments
+      web_link: item.webLink
+  # https://learn.microsoft.com/en-us/graph/api/event-delta : events of the primary calendar in a window, every 5 minutes. The
+  # first poll reads events from one month ago to six months ahead (the window is encoded in the token and stays fixed: after
+  # six months the owner clears the cursor, README). A removed event has removed true and only id set.
+  - name: event_changed
+    label: {id: Acara Outlook baru atau berubah}
+    via: poll
+    every: 5m
+    action: poll_calendar
+    input:
+      delta_token: cursor
+      start: "cursor == null ? add_months(today(), -1) + 'T00:00:00Z' : null"
+      end: "cursor == null ? add_months(today(), 6) + 'T00:00:00Z' : null"
+    cursor: 'body[''@odata.deltaLink''].replace(''https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken='', '''').contains(''://'') ? '''' : body[''@odata.deltaLink''].replace(''https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken='', '''').replace(''%3D'', ''='').replace(''%3d'', ''='').replace(''%2B'', ''+'').replace(''%2b'', ''+'').replace(''%2F'', ''/'').replace(''%2f'', ''/'').replace(''%3B'', '';'').replace(''%3b'', '';'').replace(''%23'', ''#'').replace(''%25'', ''%'')'
+    next: "body['@odata.nextLink']"
+    for_each: value[]
+    emit:
+      event_id: item.id
+      change_key: item.changeKey
+      removed: "'@removed' in item"
+      ical_uid: item.iCalUId
+      subject: item.subject
+      start_at: item.start.dateTime
+      start_time_zone: item.start.timeZone
+      end_at: item.end.dateTime
+      end_time_zone: item.end.timeZone
+      is_all_day: item.isAllDay
+      is_cancelled: item.isCancelled
+      is_online_meeting: item.isOnlineMeeting
+      join_url: item.onlineMeeting.joinUrl
+      location: item.location.displayName
+      organizer_address: item.organizer.emailAddress.address
+      attendees: item.attendees
+      web_link: item.webLink
+      transaction_id: item.transactionId
+actions:
+  # https://learn.microsoft.com/en-us/graph/api/user-sendmail : answers 202 Accepted with no body; delivery is not confirmed.
+  # message follows the Graph message resource (subject, body {contentType Text|HTML, content}, toRecipients [{emailAddress:
+  # {address}}], ccRecipients, bccRecipients, attachments [fileAttachment with contentBytes], internetMessageHeaders).
+  # Mail.Send. The message limit is 4 MB total including attachments (larger files need an upload session: not covered).
+  - name: send_mail
+    label: {id: Kirim email}
+    request:
+      method: POST
+      url: https://graph.microsoft.com/v1.0/me/sendMail
+      body:
+        message:
+          subject: '{input.subject}'
+          body: '{input.body}'
+          toRecipients: '{input.to}'
+          ccRecipients: '{input.cc}'
+          bccRecipients: '{input.bcc}'
+          replyTo: '{input.reply_to}'
+          attachments: '{input.attachments}'
+          internetMessageHeaders: '{input.headers}'
+        saveToSentItems: '{input.save_to_sent_items}'
+    input:
+      - {name: request_ref, type: text, required: true, help: {id: 'Kunci idempoten dari kita (misalnya nama dokumen): Graph tidak punya kunci sendiri untuk sendMail'}}
+      - {name: subject, type: text, required: true}
+      - {name: body, type: json, required: true, help: {id: 'Contoh: {contentType: HTML, content: "<p>Halo</p>"}'}}
+      - {name: to, type: json, required: true, help: {id: 'Daftar [{emailAddress: {address: contoh@usahamu.id}}]'}}
+      - {name: cc, type: json}
+      - {name: bcc, type: json}
+      - {name: reply_to, type: json}
+      - {name: attachments, type: json, help: {id: 'Daftar [{"@odata.type": "#microsoft.graph.fileAttachment", name, contentType, contentBytes (base64)}], total pesan maks 4 MB'}}
+      - {name: headers, type: json, help: {id: 'Header internet kustom [{name: x-ref, value: ...}], nama harus diawali x-'}}
+      - {name: save_to_sent_items, type: bool, help: {id: 'Isi false untuk tidak menyimpan di Sent Items (bawaan true)'}}
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.request_ref
+  # https://learn.microsoft.com/en-us/graph/api/user-list-messages (Mail.ReadBasic least; Mail.Read to read the body).
+  # next_link is the @odata.nextLink of the answer; to page by hand send skip with the $skip value inside it.
+  - name: list_messages
+    label: {id: Daftar email}
+    request:
+      method: GET
+      url: https://graph.microsoft.com/v1.0/me/mailFolders/{input.folder}/messages
+      query:
+        $top: '{input.top}'
+        $skip: '{input.skip}'
+        $filter: '{input.filter}'
+        $orderby: '{input.order_by}'
+        $select: '{input.select}'
+      headers:
+        Prefer: 'outlook.body-content-type="{input.body_type}"'
+    input:
+      - {name: folder, type: text, default: "'inbox'", help: {id: 'Nama folder bawaan (inbox, sentitems, drafts, archive) atau ID folder'}}
+      - {name: top, type: number, help: {id: 'Satu halaman (bawaan 10, maksimal 1000)'}}
+      - {name: skip, type: number}
+      - {name: filter, type: text, help: {id: 'Contoh: isRead eq false'}}
+      - {name: order_by, type: text, help: {id: 'Contoh: receivedDateTime desc'}}
+      - {name: select, type: text, help: {id: 'Contoh: id,subject,from,receivedDateTime,bodyPreview'}}
+      - {name: body_type, type: text, help: {id: 'text atau html untuk body (bawaan html)'}}
+    output:
+      messages: value
+      next_link: "response['@odata.nextLink']"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://learn.microsoft.com/en-us/graph/api/message-get (Mail.ReadBasic returns no body; Mail.Read returns it).
+  - name: get_message
+    label: {id: Baca satu email}
+    request:
+      method: GET
+      url: https://graph.microsoft.com/v1.0/me/messages/{input.message_id}
+      query:
+        $select: '{input.select}'
+      headers:
+        Prefer: 'outlook.body-content-type="{input.body_type}"'
+    input:
+      - {name: message_id, type: text, required: true}
+      - {name: select, type: text}
+      - {name: body_type, type: text, help: {id: 'text atau html (bawaan html)'}}
+    output:
+      message_id: id
+      change_key: changeKey
+      internet_message_id: internetMessageId
+      conversation_id: conversationId
+      subject: subject
+      from_address: from.emailAddress.address
+      from_name: from.emailAddress.name
+      to: toRecipients
+      received_at: receivedDateTime
+      body_content_type: "response['body']['contentType']"
+      body_content: "response['body']['content']"
+      body_preview: bodyPreview
+      is_read: isRead
+      has_attachments: hasAttachments
+      web_link: webLink
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # The inbox delta read of the new_mail trigger (docs: message delta). delta_token is the $deltatoken kept from the last round;
+  # since is only sent on the first round ($filter receivedDateTime ge ..., the only filter delta supports) and is then encoded
+  # in the token. Prefer odata.maxpagesize sets the page size. Mail.ReadBasic is the least privilege; Mail.Read also returns
+  # the body preview.
+  - name: poll_inbox
+    label: {id: Baca perubahan kotak masuk}
+    request:
+      method: GET
+      url: https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta
+      query:
+        $deltatoken: '{input.delta_token}'
+        $filter: 'receivedDateTime ge {input.since}'
+      headers:
+        Prefer: 'odata.maxpagesize=50'
+    input:
+      - {name: delta_token, type: text}
+      - {name: since, type: text}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://learn.microsoft.com/en-us/graph/api/user-post-events (Calendars.ReadWrite). start and end are {dateTime (no
+  # offset), timeZone (Windows or IANA name)}. transactionId is the idempotency value the docs describe.
+  - name: create_event
+    label: {id: Buat acara}
+    request:
+      method: POST
+      url: https://graph.microsoft.com/v1.0/me/events
+      headers:
+        Prefer: 'outlook.timezone="{input.response_time_zone}"'
+      body:
+        subject: '{input.subject}'
+        body: '{input.body}'
+        start: '{input.start}'
+        end: '{input.end}'
+        isAllDay: '{input.is_all_day}'
+        location: '{input.location}'
+        attendees: '{input.attendees}'
+        reminderMinutesBeforeStart: '{input.reminder_minutes}'
+        transactionId: '{input.transaction_id}'
+    input:
+      - {name: transaction_id, type: text, required: true, help: {id: 'ID transaksi dari kita (UUID atau nama pesanan): kunci idempoten'}}
+      - {name: subject, type: text, required: true}
+      - {name: body, type: json, help: {id: 'Contoh: {contentType: HTML, content: "Rapat"}'}}
+      - {name: start, type: json, required: true, help: {id: 'Contoh: {dateTime: "2026-12-01T09:00:00", timeZone: "SE Asia Standard Time"}'}}
+      - {name: end, type: json, required: true}
+      - {name: is_all_day, type: bool}
+      - {name: location, type: json, help: {id: 'Contoh: {displayName: "Ruang rapat 1"}'}}
+      - {name: attendees, type: json, help: {id: 'Daftar [{emailAddress: {address: ..., name: ...}, type: required}]'}}
+      - {name: reminder_minutes, type: number}
+      - {name: response_time_zone, type: text, help: {id: 'Zona waktu jawaban (bawaan UTC)'}}
+    output:
+      event_id: id
+      change_key: changeKey
+      ical_uid: iCalUId
+      web_link: webLink
+      transaction_id: transactionId
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+    idempotency: input.transaction_id
+  # Same create with isOnlineMeeting true and onlineMeetingProvider teamsForBusiness (docs, create event: "Example 4"): the
+  # answer carries onlineMeeting.joinUrl. Teams for business is work or school only (a personal account uses skypeForConsumer).
+  - name: create_event_with_teams
+    label: {id: Buat acara dengan rapat Teams}
+    request:
+      method: POST
+      url: https://graph.microsoft.com/v1.0/me/events
+      headers:
+        Prefer: 'outlook.timezone="{input.response_time_zone}"'
+      body:
+        subject: '{input.subject}'
+        body: '{input.body}'
+        start: '{input.start}'
+        end: '{input.end}'
+        location: '{input.location}'
+        attendees: '{input.attendees}'
+        reminderMinutesBeforeStart: '{input.reminder_minutes}'
+        transactionId: '{input.transaction_id}'
+        isOnlineMeeting: true
+        onlineMeetingProvider: teamsForBusiness
+    input:
+      - {name: transaction_id, type: text, required: true}
+      - {name: subject, type: text, required: true}
+      - {name: body, type: json}
+      - {name: start, type: json, required: true}
+      - {name: end, type: json, required: true}
+      - {name: location, type: json}
+      - {name: attendees, type: json}
+      - {name: reminder_minutes, type: number}
+      - {name: response_time_zone, type: text}
+    output:
+      event_id: id
+      change_key: changeKey
+      ical_uid: iCalUId
+      web_link: webLink
+      is_online_meeting: isOnlineMeeting
+      online_meeting_provider: onlineMeetingProvider
+      join_url: onlineMeeting.joinUrl
+      transaction_id: transactionId
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+    idempotency: input.transaction_id
+  # https://learn.microsoft.com/en-us/graph/api/event-update (Calendars.ReadWrite): PATCH, only the fields sent change;
+  # sending the same body twice gives the same event. Attendees sent replace the whole list.
+  - name: update_event
+    label: {id: Ubah acara}
+    request:
+      method: PATCH
+      url: https://graph.microsoft.com/v1.0/me/events/{input.event_id}
+      headers:
+        Prefer: 'outlook.timezone="{input.response_time_zone}"'
+      body:
+        subject: '{input.subject}'
+        body: '{input.body}'
+        start: '{input.start}'
+        end: '{input.end}'
+        location: '{input.location}'
+        attendees: '{input.attendees}'
+        isOnlineMeeting: '{input.is_online_meeting}'
+        onlineMeetingProvider: '{input.online_meeting_provider}'
+    input:
+      - {name: event_id, type: text, required: true}
+      - {name: subject, type: text}
+      - {name: body, type: json}
+      - {name: start, type: json}
+      - {name: end, type: json}
+      - {name: location, type: json}
+      - {name: attendees, type: json, help: {id: 'Mengganti seluruh daftar tamu'}}
+      - {name: is_online_meeting, type: bool, help: {id: 'true untuk menambah rapat online'}}
+      - {name: online_meeting_provider, type: text, help: {id: 'teamsForBusiness (akun kerja atau sekolah)'}}
+      - {name: response_time_zone, type: text}
+    output:
+      event_id: id
+      change_key: changeKey
+      web_link: webLink
+      is_online_meeting: isOnlineMeeting
+      join_url: onlineMeeting.joinUrl
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://learn.microsoft.com/en-us/graph/api/event-delete (Calendars.ReadWrite): 204 No Content. For an event with attendees
+  # the organizer's delete sends a cancellation; the docs recommend the cancel action for a message to the attendees (not covered).
+  - name: delete_event
+    label: {id: Hapus acara}
+    request:
+      method: DELETE
+      url: https://graph.microsoft.com/v1.0/me/events/{input.event_id}
+    input:
+      - {name: event_id, type: text, required: true}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://learn.microsoft.com/en-us/graph/api/user-list-calendarview (Calendars.ReadBasic least; Calendars.Read for the
+  # body). startDateTime and endDateTime are required; an offset in them is honoured, none means UTC. Recurring events are
+  # expanded into occurrences. Page by hand with skip.
+  - name: list_calendar_view
+    label: {id: Daftar acara pada rentang waktu}
+    request:
+      method: GET
+      url: https://graph.microsoft.com/v1.0/me/calendarView
+      query:
+        startDateTime: '{input.start}'
+        endDateTime: '{input.end}'
+        $top: '{input.top}'
+        $skip: '{input.skip}'
+        $orderby: '{input.order_by}'
+      headers:
+        Prefer: 'outlook.timezone="{input.response_time_zone}"'
+    input:
+      - {name: start, type: text, required: true, help: {id: 'ISO 8601, misalnya 2026-12-01T00:00:00+07:00'}}
+      - {name: end, type: text, required: true}
+      - {name: top, type: number}
+      - {name: skip, type: number}
+      - {name: order_by, type: text, help: {id: 'Contoh: start/dateTime'}}
+      - {name: response_time_zone, type: text}
+    output:
+      events: value
+      next_link: "response['@odata.nextLink']"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # The calendar delta read of the event_changed trigger (docs: event delta): a window is required on the first round only;
+  # it is then encoded in the token. $select, $filter and $orderby are not supported by this delta. Calendars.Read.
+  - name: poll_calendar
+    label: {id: Baca perubahan kalender}
+    request:
+      method: GET
+      url: https://graph.microsoft.com/v1.0/me/calendarView/delta
+      query:
+        $deltatoken: '{input.delta_token}'
+        startDateTime: '{input.start}'
+        endDateTime: '{input.end}'
+      headers:
+        Prefer: 'odata.maxpagesize=50'
+    input:
+      - {name: delta_token, type: text}
+      - {name: start, type: text}
+      - {name: end, type: text}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+limits:
+  rate: Outlook service limits - 10000 requests per 10 minutes per mailbox per app, 4 concurrent requests per app and mailbox
+  note: {id: 'Lewat batas: 429 dengan header Retry-After, ulangi dengan backoff. Pesan sendMail maks 4 MB'}
+experimental:
+  # Not read by the kernel. Change notifications: https://learn.microsoft.com/en-us/graph/change-notifications-delivery-webhooks
+  # A subscription is created with POST /v1.0/subscriptions {changeType, notificationUrl, resource, expirationDateTime,
+  # clientState}. Graph then POSTs a validation request (?validationToken=... in the query, no JSON body, answer within 10 s
+  # with 200 text/plain echoing the token), and later POSTs notifications (JSON {value: [{subscriptionId, clientState,
+  # changeType, resource, resourceData: {id}}]}) that must be answered 2xx within 3 s. The secret clientState is inside the
+  # JSON body of every notification and the only authenticity check Graph offers (no signature).
+  notifications:
+    trigger:
+      name: mail_notification
+      via: webhook
+      # kernel needs: answer a POST whose query has validationToken with that value as text/plain (today only a GET challenge),
+      # and compare body.value[].clientState with an auth field (today verify checks headers and signatures over the body only).
+      verify: {body_field: 'value[].clientState', equals: auth.client_state}
+      challenge: {method: POST, query: validationToken, respond: text/plain}
+      emit:
+        subscription_id: '{body.value[0].subscriptionId}'
+        change_type: '{body.value[0].changeType}'
+        resource: '{body.value[0].resource}'
+        message_id: '{body.value[0].resourceData.id}'
+    auth_field: {name: client_state, secret: true, generate: true}
+    actions:
+      # delegated: Mail.Read (or Mail.ReadBasic) for messages, Calendars.Read for events. Outlook subscriptions live at most
+      # 10080 minutes (7 days): a flow renews with PATCH /v1.0/subscriptions/{id} before expiry. The secret client_state in the
+      # request body is refused today (secret_misplaced).
+      create_subscription:
+        method: POST
+        url: https://graph.microsoft.com/v1.0/subscriptions
+        body:
+          changeType: created,updated
+          notificationUrl: '{input.notification_url}'
+          resource: me/mailFolders('inbox')/messages
+          expirationDateTime: '{input.expiration}'
+          clientState: '{auth.client_state}'
+      renew_subscription:
+        method: PATCH
+        url: https://graph.microsoft.com/v1.0/subscriptions/{input.subscription_id}
+        body: {expirationDateTime: '{input.expiration}'}
+  # Consent flow: the kernel does not run it. A host flow would send the owner to
+  # https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize (response_type=code, a PKCE or client secret, redirect_uri)
+  # and exchange the code at https://login.microsoftonline.com/organizations/oauth2/v2.0/token.
+  consent:
+    authorize_url: https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize
+    token_url: https://login.microsoftonline.com/organizations/oauth2/v2.0/token
+    scopes: [offline_access, Mail.Send, Mail.Read, Calendars.ReadWrite]
+  # Client credentials (application permissions, a /users/{id} path instead of /me) and a tenant in the token URL are not
+  # supported: the token_url is fixed.
+  app_only: {grant: client_credentials, token_url: 'https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token', scope: https://graph.microsoft.com/.default}
+  # A 410 (syncStateNotFound / resyncRequired) from a delta read: the poll should clear its cursor and read from scratch.
+  on_error:
+    poll_inbox: {status: 410, reset_cursor: true}
+    poll_calendar: {status: 410, reset_cursor: true}

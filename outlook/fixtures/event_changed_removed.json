@@ -1,0 +1,73 @@
+{
+  "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken=contohcal0002",
+  "value": [
+    {
+      "id": "AAMkcontohev002",
+      "@removed": {
+        "reason": "deleted"
+      },
+      "changeKey": null,
+      "iCalUId": null,
+      "subject": null,
+      "start": {
+        "dateTime": null,
+        "timeZone": null
+      },
+      "end": {
+        "dateTime": null,
+        "timeZone": null
+      },
+      "isAllDay": null,
+      "isCancelled": null,
+      "isOnlineMeeting": null,
+      "onlineMeeting": {
+        "joinUrl": null
+      },
+      "location": {
+        "displayName": null
+      },
+      "organizer": {
+        "emailAddress": {
+          "address": null
+        }
+      },
+      "attendees": null,
+      "webLink": null,
+      "transactionId": null
+    }
+  ],
+  "item": {
+    "id": "AAMkcontohev002",
+    "@removed": {
+      "reason": "deleted"
+    },
+    "changeKey": null,
+    "iCalUId": null,
+    "subject": null,
+    "start": {
+      "dateTime": null,
+      "timeZone": null
+    },
+    "end": {
+      "dateTime": null,
+      "timeZone": null
+    },
+    "isAllDay": null,
+    "isCancelled": null,
+    "isOnlineMeeting": null,
+    "onlineMeeting": {
+      "joinUrl": null
+    },
+    "location": {
+      "displayName": null
+    },
+    "organizer": {
+      "emailAddress": {
+        "address": null
+      }
+    },
+    "attendees": null,
+    "webLink": null,
+    "transactionId": null
+  }
+}

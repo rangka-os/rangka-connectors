@@ -1,0 +1,52 @@
+{
+  "new_mail.json": {
+    "message_id": "AAMkcontoh001",
+    "removed": false,
+    "from_address": "pelanggan@contoh.id",
+    "is_read": false,
+    "subject": "Pesanan JNJ-0001"
+  },
+  "new_mail_removed.json": {
+    "message_id": "AAMkcontoh002",
+    "removed": true,
+    "subject": null,
+    "from_address": null,
+    "is_read": null
+  },
+  "new_mail_page1.json": {
+    "message_id": "AAMkcontoh001",
+    "removed": false
+  },
+  "event_changed.json": {
+    "event_id": "AAMkcontohev001",
+    "removed": false,
+    "is_online_meeting": true,
+    "join_url": "https://teams.microsoft.com/l/meetup-join/contoh",
+    "start_time_zone": "UTC",
+    "transaction_id": "JNJ-0001"
+  },
+  "event_changed_removed.json": {
+    "event_id": "AAMkcontohev002",
+    "removed": true,
+    "join_url": null,
+    "start_at": null
+  },
+  "get_message.json": {
+    "message_id": "AAMkcontoh001",
+    "body_content_type": "text",
+    "from_address": "pelanggan@contoh.id",
+    "body_content": "Halo, mohon konfirmasi pesanan."
+  },
+  "create_event_with_teams.json": {
+    "event_id": "AAMkcontohev001",
+    "join_url": "https://teams.microsoft.com/l/meetup-join/contoh",
+    "online_meeting_provider": "teamsForBusiness"
+  },
+  "create_event.json": {
+    "event_id": "AAMkcontohev001",
+    "transaction_id": "JNJ-0001"
+  },
+  "list_messages.json": {
+    "next_link": "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?$top=1&$skip=1"
+  }
+}

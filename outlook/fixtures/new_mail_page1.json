@@ -1,0 +1,57 @@
+{
+  "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$skiptoken=contohskip0001",
+  "value": [
+    {
+      "@odata.etag": "W/\"contoh1\"",
+      "id": "AAMkcontoh001",
+      "changeKey": "CQAAcontoh1",
+      "internetMessageId": "<contoh001@usahamu.id>",
+      "conversationId": "AAQkcontoh",
+      "subject": "Pesanan JNJ-0001",
+      "from": {
+        "emailAddress": {
+          "name": "Pelanggan Contoh",
+          "address": "pelanggan@contoh.id"
+        }
+      },
+      "toRecipients": [
+        {
+          "emailAddress": {
+            "address": "toko@usahamu.id"
+          }
+        }
+      ],
+      "receivedDateTime": "2026-11-27T03:15:00Z",
+      "bodyPreview": "Halo, mohon konfirmasi pesanan.",
+      "isRead": false,
+      "hasAttachments": false,
+      "webLink": "https://outlook.office365.com/owa/?ItemID=contoh001"
+    }
+  ],
+  "item": {
+    "@odata.etag": "W/\"contoh1\"",
+    "id": "AAMkcontoh001",
+    "changeKey": "CQAAcontoh1",
+    "internetMessageId": "<contoh001@usahamu.id>",
+    "conversationId": "AAQkcontoh",
+    "subject": "Pesanan JNJ-0001",
+    "from": {
+      "emailAddress": {
+        "name": "Pelanggan Contoh",
+        "address": "pelanggan@contoh.id"
+      }
+    },
+    "toRecipients": [
+      {
+        "emailAddress": {
+          "address": "toko@usahamu.id"
+        }
+      }
+    ],
+    "receivedDateTime": "2026-11-27T03:15:00Z",
+    "bodyPreview": "Halo, mohon konfirmasi pesanan.",
+    "isRead": false,
+    "hasAttachments": false,
+    "webLink": "https://outlook.office365.com/owa/?ItemID=contoh001"
+  }
+}
