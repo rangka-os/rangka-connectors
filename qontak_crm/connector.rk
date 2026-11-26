@@ -283,8 +283,8 @@ experimental:
     alg: hmac-sha256
     key: client_secret
     encoding: base64
-    lines: ['date: {request.date}', '{request.method} {request.target} HTTP/1.1']
-    headers: {Date: '{request.date}'}
+    lines: ['date: {request.date_rfc7231}', '{request.method} {request.target} HTTP/1.1']
+    headers: {Date: '{request.date_rfc7231}'}
     needs: [an RFC 7231 request date placeholder shared by the header and the signed line, a signature placeholder inside a templated header value, optionally a request.target_query placeholder (the Digest header is already expressible: Digest SHA-256 plus request.digest in headers)]
   webhooks:
     note: 'Mekari documents webhook events such as qontak.crm.deal.create (developers.mekari.com/docs/kb/webhooks/qontak); the payload and signature sections of that page could not be read, so no trigger is declared'

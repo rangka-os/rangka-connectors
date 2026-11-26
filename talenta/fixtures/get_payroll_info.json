@@ -1,0 +1,17 @@
+{
+  "message": "Get employee payroll info successfully",
+  "data": {
+    "payroll_info": {
+      "bpjs_ketenagakerjaan": "0000000001",
+      "bpjs_kesehatan": "0000000002",
+      "npwp": "00.000.000.0-000.000",
+      "bank_name": "BRI",
+      "bank_account": "000000000001",
+      "bank_account_holder": "BUDI CONTOH",
+      "ptkp_status": "TK/0",
+      "cost_center_id": 0,
+      "npwp_16": "-"
+    }
+  },
+  "request_id": "contoh-request-id"
+}

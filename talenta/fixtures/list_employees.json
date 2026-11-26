@@ -1,0 +1,10 @@
+{
+  "message": "Successfully get employee list",
+  "data": {
+    "employees": [
+      {"user_id": 1000001, "sso_id": "", "employee_id": "KRY-0001", "first_name": "Budi", "last_name": "Contoh", "branch_id": 11, "branch": "Jakarta", "organization_id": 21, "organization_name": "Operasional", "company_id": 1, "job_position_id": 31, "employment_status": "Permanent", "join_date": "2024-01-15", "end_date": "", "resign_date": "", "email": "budi@contoh.test", "mobile_phone": "081200000001", "gender": "Male", "marital_status": "Single", "created_at": "2024-01-15 09:00:00", "updated_at": "2026-11-01 10:00:00"},
+      {"user_id": 1000002, "sso_id": "", "employee_id": "KRY-0002", "first_name": "Sari", "last_name": "Contoh", "branch_id": 11, "branch": "Jakarta", "organization_id": 21, "organization_name": "Operasional", "company_id": 1, "job_position_id": 32, "employment_status": "Contract", "join_date": "2025-03-01", "end_date": "2026-12-31", "resign_date": "2026-11-20", "email": "sari@contoh.test", "mobile_phone": "081200000002", "gender": "Female", "marital_status": "Married", "created_at": "2025-03-01 09:00:00", "updated_at": "2026-11-20 10:00:00"}
+    ],
+    "pagination": {"current_page": 1, "from": 1, "last_page": 3, "next_page_url": "https://api.mekari.com/v2/talenta/v3/employees?page=2", "per_page": 2, "prev_page_url": "", "to": 2, "total": 5}
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "status": "success",
+  "message": "Successfully get attendance activities",
+  "data": {
+    "attendance_activities": [
+      {"employee_id": "KRY-0001", "employee_name": "Budi Contoh", "employee_branch": "Jakarta", "activity_id": "9000001", "activity_type": "Clock In", "activity_datetime": "2026-11-05T08:01:10+07:00", "schedule_date": "2026-11-05", "shift_name": "office", "shift_code": null, "photo": null, "location_name": "Kantor", "activity_location": {"address": "Jl. Contoh No. 1", "latitude": "-6.2000000", "longitude": "106.8166660"}, "description": "", "source": "Talenta Data API", "approval_status": "Approved"},
+      {"employee_id": "KRY-0001", "employee_name": "Budi Contoh", "employee_branch": "Jakarta", "activity_id": "9000002", "activity_type": "Clock Out", "activity_datetime": "2026-11-05T17:05:44+07:00", "schedule_date": "2026-11-05", "shift_name": "office", "shift_code": null, "photo": null, "location_name": "Kantor", "activity_location": {"address": "Jl. Contoh No. 1", "latitude": "-6.2000000", "longitude": "106.8166660"}, "description": "", "source": "Talenta Data API", "approval_status": "Pending"}
+    ],
+    "pagination": {"current_page": 1, "last_page": 4, "next_page_url": "https://api.mekari.com/v2/talenta/v3/attendance/activities?page=2", "per_page": 2, "total": 8}
+  },
+  "request_id": "MAG-contoh"
+}

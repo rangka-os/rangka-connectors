@@ -63,7 +63,7 @@ developers.mekari.com/docs/kb/hmac-authentication answered with a "We'll be righ
    plus query (the third-party repo above agrees); Qontak's Postman script signs the path only, and `{request.target}` excludes
    the query; for Jurnal the general page applies, unconfirmed against a sandbox; (d) OAuth2: Mekari's pages for Jurnal were not
    readable, so what Mekari documents for Jurnal is unknown; the OAuth2 claim is third-party only.
-   Needs from the kernel: an HTTP-date placeholder (`{request.date}`), the query in a target placeholder (`{request.target_query}`),
+   Needs from the kernel: an HTTP-date placeholder (`{request.date_rfc7231}`), the query in a target placeholder (`{request.target_query}`),
    a `suffix`, and a templated `prefix` (or a whole-header template with `{signature}`).
 
 ## How to get access

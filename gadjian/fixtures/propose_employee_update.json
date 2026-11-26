@@ -1,0 +1,12 @@
+{
+  "status": "ok",
+  "code": 201,
+  "data": {
+    "id_karyawan_temp": 9001,
+    "idk": 1001,
+    "id_perusahaan": 1,
+    "no_hp": "081200000009",
+    "tgl_diajukan": "2026-11-20T10:00:00.000+07:00",
+    "status_persetujuan": "Belum Disetujui"
+  }
+}

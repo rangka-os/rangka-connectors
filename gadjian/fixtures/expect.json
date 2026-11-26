@@ -1,0 +1,14 @@
+{
+  "propose_employee_update.json": {
+    "proposal_id": 9001,
+    "idk": 1001,
+    "approval_status": "Belum Disetujui"
+  },
+  "get_payroll.json": {
+    "payment_status": "Belum Final",
+    "total_income": 5086703,
+    "total_deduction": 100000,
+    "take_home_pay": 4986703,
+    "total_tax": 0
+  }
+}

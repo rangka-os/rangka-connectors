@@ -1,0 +1,18 @@
+{
+  "message": "success",
+  "data": {
+    "status": 0,
+    "payroll_report": {
+      "query": [{"query_key": "month", "query_value": 10}, {"query_key": "year", "query_value": 2026}],
+      "components": {
+        "total_employee": 35,
+        "basic_salary": 175000000,
+        "take_home_pay": 210000000,
+        "allowance": [{"id": "1202", "name": "Tunjangan Transport", "amount": 8750000}],
+        "deduction": [{"id": "2101", "name": "PPH 21", "amount": 12500000}],
+        "benefit": [{"id": "3101", "name": "JKK Perusahaan", "amount": 875000}]
+      }
+    },
+    "errors": null
+  }
+}

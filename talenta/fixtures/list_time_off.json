@@ -1,0 +1,9 @@
+{
+  "message": "Success",
+  "data": {
+    "time_off": [
+      {"id": "700001", "user_id": "1000001", "policy_id": "5538", "policy_name": "Cuti Tahunan", "reason": "Keperluan keluarga", "request_type": "Full Day", "start_date": "2026-11-19", "end_date": "2026-11-20", "requested_date": "2026-11-10", "approval_list": [{"approval_level": "1", "updated_date": "2026-11-11 09:00:00", "status": "Approved"}], "days": 2}
+    ],
+    "total": 1
+  }
+}

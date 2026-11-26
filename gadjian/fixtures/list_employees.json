@@ -1,0 +1,30 @@
+{
+  "status": "ok",
+  "code": 200,
+  "data": [
+    {
+      "idk": 1001,
+      "id_karyawan": "G-001",
+      "nama": "Budi Contoh",
+      "tgl_mulai_kerja": "2024-01-15",
+      "tgl_lahir": "1990-01-01",
+      "no_hp": "081200000001",
+      "email": "budi@contoh.test",
+      "file_photo": null,
+      "jobtitle": "Staf Gudang",
+      "division": "Operasional"
+    },
+    {
+      "idk": 1002,
+      "id_karyawan": "G-002",
+      "nama": "Sari Contoh",
+      "tgl_mulai_kerja": "2025-03-01",
+      "tgl_lahir": "1992-02-02",
+      "no_hp": "",
+      "email": "sari@contoh.test",
+      "file_photo": null,
+      "jobtitle": null,
+      "division": null
+    }
+  ]
+}

@@ -1,0 +1,411 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Mekari Talenta (HRIS, Indonesia), Talenta Data API: employees, attendance activities, time off, payroll report totals,
+# payslip files and payroll info, for sync with the rangka-apps workforce, attendance and payroll modules (see README).
+# Docs: the public Postman documentation "Talenta Data API V2 - MAG HMAC Backend Integration", published at
+# https://documenter.getpostman.com/view/12246328/UVR5qp6v (JSON: https://documenter.gw.postman.com/api/collections/12246328/UVR5qp6v),
+# read on 27 Nov 2026; Mekari Developer Center https://developers.mekari.com/ (HMAC credentials; the portal showed a
+# maintenance page on 27 Nov 2026).
+# Base URL: https://api.mekari.com/v2/talenta/v2 and /v3 (production), https://sandbox-api.mekari.com/v2/talenta/v2 and /v3 (sandbox).
+# The company is resolved from the HMAC credential, so no company id is sent in v3 calls.
+#
+# CANNOT AUTHENTICATE YET (kernel gap): every request needs Mekari's HMAC header
+#   Authorization: hmac username="<client id>", algorithm="hmac-sha256", headers="date request-line", signature="<s>"
+#   Date: <RFC 7231 date, e.g. Wed, 28 Oct 2020 06:23:23 GMT>
+#   s = base64(HMAC-SHA256(client secret, "date: <the same Date value>\n<METHOD> <path> HTTP/1.1"))
+# (a) The kernel has no RFC 7231 date placeholder ({request.timestamp} is ISO 8601) and cannot put the signature inside the
+# composed hmac username=..., algorithm=..., headers=..., signature=... value (auth.sign only prepends a prefix), so signing
+# stays experimental.sign and the actions below are written against the documented API only.
+# (b) Digest: SHA-256={request.digest} IS expressible through auth.sign.headers. Mekari's general HMAC page requires a Digest
+# header on POST/PUT/PATCH/DELETE; Talenta's Postman pre-request script sets none. Unconfirmed which the server enforces.
+# (c) Signed request line: Talenta's script signs url.parse(url).path, which in Node is the path PLUS the query string, and
+# Mekari's general HMAC page signs path plus query as well. {request.target} excludes the query, so a {request.target_query}
+# placeholder would be needed for every GET with a query (all list actions below).
+# (d) OAuth2: the Talenta collection documents HMAC only ("MAG HMAC Backend Integration"). Mekari's OAuth2 page
+# (developers.mekari.com/docs/kb/authentication/oauth2) was behind the maintenance page, and a search snippet of it says not
+# all product APIs support OAuth2, so OAuth2 for Talenta is unconfirmed, not ruled out.
+# Each HMAC credential belongs to one company and one Mekari product, and each endpoint needs a scope chosen when the
+# credential is made (see README for the scope of each action; the payslips and v3 employee list scopes are not named in the scope table).
+#
+# Webhooks: the Postman collection documents none, but Mekari's Developer Center does (event pages
+# https://developers.mekari.com/docs/kb/webhooks/talenta; the portal showed a maintenance page on 27 Nov 2026, so the pages were
+# read from their public source https://github.com/mekari-engineering/devcenter-kb/tree/master/docs/webhooks/talenta and a
+# Wayback snapshot of 30 Dec 2024). They give event names and payloads only: NO signature, secret, header, subscription
+# step or retry policy is documented there, so no sender check is expressible (rule 11) and the triggers live under
+# `experimental.triggers`. Polling is the supported route: the employee list has only modified_start_date filters (no cursor
+# that survives pagination), so a flow runs list_employees on a schedule with modified_start_date.
+# Idempotency: Talenta documents no idempotency key: create_employee retries on 429 only and is keyed in Rangka by change_ref.
+# Personal data (UU PDP, see README): the vendor's employee objects carry KTP number (identity_number), birth data, address,
+# phone, religion and blood type; payroll info carries NPWP (npwp, npwp_16), BPJS numbers and bank account. Action outputs
+# here keep only the fields the rangka-apps workforce/payroll models use (output: mapping, list outputs use map()), and
+# the whole vendor object is never passed on. Fixtures use contoh values only.
+name: talenta
+label: {id: Mekari Talenta}
+summary:
+  id: Impor karyawan, tarik absensi, cuti dan total gaji dari Mekari Talenta (menunggu tanda tangan HMAC di kernel).
+  en: Import employees, pull attendance, time off and payroll totals from Mekari Talenta (waiting for HMAC signing in the kernel).
+category: people
+icon: team-line
+version: 0.1.0
+vendor: Mekari
+docs: https://documenter.getpostman.com/view/12246328/UVR5qp6v
+hosts: [api.mekari.com, sandbox-api.mekari.com]
+auth:
+  type: hmac
+  fields:
+    - name: api_host
+      label: {id: Server API}
+      required: true
+      help: {id: 'sandbox-api.mekari.com untuk uji, api.mekari.com untuk produksi'}
+    - name: client_id
+      label: {id: HMAC username (client id)}
+      required: true
+      help: {id: 'Mekari Developer Center (sandbox-developers.mekari.com untuk uji) > kredensial HMAC Talenta; hanya pemilik perusahaan yang bisa'}
+    - name: client_secret
+      label: {id: HMAC secret}
+      secret: true
+      required: true
+triggers: []
+actions:
+  # GET /v3/employees (Employee v3 > Get All Employee). Answer: {message, data: {employees[], pagination}}.
+  - name: list_employees
+    label: {id: Daftar karyawan Talenta}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v2/talenta/v3/employees
+      query:
+        page: '{input.page}'
+        limit: '{input.limit}'
+        modified_start_date: '{input.modified_start_date}'
+        modified_end_date: '{input.modified_end_date}'
+        join_start_date: '{input.join_start_date}'
+        join_end_date: '{input.join_end_date}'
+        user_ids: '{input.user_ids}'
+        email: '{input.email}'
+        status: '{input.status}'
+        branch: '{input.branch}'
+        organization: '{input.organization}'
+        job_position: '{input.job_position}'
+        job_level: '{input.job_level}'
+        employment_status: '{input.employment_status}'
+    input:
+      - {name: page, type: int, default: '1'}
+      - {name: limit, type: int, default: '50'}
+      - {name: modified_start_date, type: data, help: {id: 'yyyy-mm-dd; hanya karyawan yang diubah sejak tanggal ini'}}
+      - {name: modified_end_date, type: data, help: {id: 'yyyy-mm-dd'}}
+      - {name: join_start_date, type: data, help: {id: 'yyyy-mm-dd'}}
+      - {name: join_end_date, type: data, help: {id: 'yyyy-mm-dd'}}
+      - {name: user_ids, type: data, help: {id: 'user_id Talenta, pisahkan dengan koma'}}
+      - {name: email, type: data}
+      - {name: status, type: data, help: {id: 'Status karyawan menurut Talenta (nilai tidak dijelaskan di koleksi)'}}
+      - {name: branch, type: data, help: {id: 'ID cabang, pisahkan dengan koma'}}
+      - {name: organization, type: data, help: {id: 'ID organisasi, pisahkan dengan koma'}}
+      - {name: job_position, type: data, help: {id: 'ID posisi jabatan, pisahkan dengan koma'}}
+      - {name: job_level, type: data, help: {id: 'ID level jabatan, pisahkan dengan koma'}}
+      - {name: employment_status, type: data, help: {id: 'ID status kepegawaian, pisahkan dengan koma'}}
+    # Only the fields the workforce mapping reads. The vendor object also carries identity_number (KTP), birth data,
+    # address, religion and blood type: they are dropped here on purpose (README, Personal data).
+    output:
+      employees: "data.employees.map(e, {'user_id': e.user_id, 'employee_id': 'employee_id' in e ? e.employee_id : null, 'first_name': 'first_name' in e ? e.first_name : null, 'last_name': 'last_name' in e ? e.last_name : null, 'email': 'email' in e ? e.email : null, 'mobile_phone': 'mobile_phone' in e ? e.mobile_phone : null, 'job_position_id': 'job_position_id' in e ? e.job_position_id : null, 'employment_status': 'employment_status' in e ? e.employment_status : null, 'branch': 'branch' in e ? e.branch : null, 'join_date': 'join_date' in e ? e.join_date : null, 'resign_date': 'resign_date' in e ? e.resign_date : null, 'updated_at': 'updated_at' in e ? e.updated_at : null})"
+      current_page: data.pagination.current_page
+      last_page: data.pagination.last_page
+      total: data.pagination.total
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # GET /v2/employee/{user_id} (Employee > Get Employee By User ID). Answer: {message, data: {employee}}.
+  - name: get_employee
+    label: {id: Detail karyawan Talenta}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v2/talenta/v2/employee/{input.user_id}
+    input:
+      - {name: user_id, type: int, required: true, help: {id: 'user_id Talenta (bukan nomor pegawai)'}}
+    output:
+      user_id: data.employee.user_id
+      employee_id: data.employee.employment.employee_id
+      first_name: data.employee.personal.first_name
+      last_name: data.employee.personal.last_name
+      email: data.employee.personal.email
+      mobile_phone: data.employee.personal.mobile_phone
+      job_position: data.employee.employment.job_position
+      employment_status: data.employee.employment.employment_status
+      branch: data.employee.employment.branch
+      join_date: data.employee.employment.join_date
+      resign_date: data.employee.employment.resign_date
+      status: data.employee.employment.status
+      updated_at: data.employee.updated_at
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # POST /v3/employee (Employee v3 > Add Employee). Required by the collection: first_name, email, date_of_birth, gender
+  # (1 male, 2 female), marital_status (1 single, 2 married, 3 widow, 4 widower), religion (integer code) and the
+  # employment fields; employee_id is required unless Talenta has an auto-generate format. Answer 201: {message, data: {user_id}}.
+  - name: create_employee
+    label: {id: Tambah karyawan di Talenta}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v2/talenta/v3/employee
+      headers:
+        Content-Type: application/json
+      body: '{input.fields}'
+    input:
+      - {name: fields, type: json, required: true, help: {id: 'Isi karyawan menurut Postman Talenta (first_name, email, date_of_birth, gender, ...)'}}
+      - {name: change_ref, type: data, required: true, help: {id: 'Nomor pegawai + revisi. Tidak dikirim ke Talenta; satu kunci hanya membuat satu karyawan'}}
+    output:
+      user_id: data.user_id
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.change_ref
+  # GET /v3/attendance/activities (Attendance v3 > Get Attendance Activities): clock in/out and break events of the whole
+  # company in a required date range. Answer: {status, message, data: {attendance_activities[], pagination}, request_id}.
+  # photo is a temporary URL valid for 30 minutes: do not store it.
+  - name: list_attendance_activities
+    label: {id: Daftar aktivitas absensi Talenta}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v2/talenta/v3/attendance/activities
+      query:
+        start_date: '{input.start_date}'
+        end_date: '{input.end_date}'
+        page: '{input.page}'
+        limit: '{input.limit}'
+        sort: '{input.sort}'
+        sort_order: '{input.sort_order}'
+        request_status: '{input.request_status}'
+        resignation_status: '{input.resignation_status}'
+        branch_ids: '{input.branch_ids}'
+        organization_ids: '{input.organization_ids}'
+        job_level_ids: '{input.job_level_ids}'
+        job_position_ids: '{input.job_position_ids}'
+        employment_status_ids: '{input.employment_status_ids}'
+        shift_labels: '{input.shift_labels}'
+    input:
+      - {name: start_date, type: data, required: true, help: {id: 'yyyy-mm-dd, termasuk; menurut tanggal aktivitas, bukan schedule_date'}}
+      - {name: end_date, type: data, required: true, help: {id: 'yyyy-mm-dd, termasuk'}}
+      - {name: page, type: int, default: '1'}
+      - {name: limit, type: int, default: '100', help: {id: '1 sampai 100; di atas 100 ditolak'}}
+      - {name: sort, type: data, help: {id: 'Default activity_date'}}
+      - {name: sort_order, type: data, help: {id: 'asc atau desc (default desc)'}}
+      - {name: request_status, type: data, help: {id: 'Pending, Approved, Rejected, pisahkan dengan koma; kosong = semua'}}
+      - {name: resignation_status, type: data, help: {id: '1 aktif, 2 sudah keluar, pisahkan dengan koma'}}
+      - {name: branch_ids, type: data}
+      - {name: organization_ids, type: data}
+      - {name: job_level_ids, type: data, help: {id: 'ID level jabatan, pisahkan dengan koma'}}
+      - {name: job_position_ids, type: data, help: {id: 'ID posisi jabatan, pisahkan dengan koma'}}
+      - {name: employment_status_ids, type: data, help: {id: 'ID status kepegawaian, pisahkan dengan koma'}}
+      - {name: shift_labels, type: data, help: {id: 'Nama shift, pisahkan dengan koma'}}
+    # employee_name, the temporary selfie URL (photo) and the coordinates are not needed to build a staff_attendance row.
+    output:
+      activities: "data.attendance_activities.map(a, {'employee_id': a.employee_id, 'activity_id': 'activity_id' in a ? a.activity_id : null, 'activity_type': a.activity_type, 'activity_datetime': a.activity_datetime, 'schedule_date': 'schedule_date' in a ? a.schedule_date : null, 'shift_name': 'shift_name' in a ? a.shift_name : null, 'description': 'description' in a ? a.description : null, 'approval_status': 'approval_status' in a ? a.approval_status : null})"
+      current_page: data.pagination.current_page
+      last_page: data.pagination.last_page
+      total: data.pagination.total
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # GET /v2/time-off (Time Off > Get List of Time Off Request). Answer: {message, data: {time_off[], total}}.
+  - name: list_time_off
+    label: {id: Daftar pengajuan cuti Talenta}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v2/talenta/v2/time-off
+      query:
+        start_date: '{input.start_date}'
+        end_date: '{input.end_date}'
+        status: '{input.status}'
+        user_id: '{input.user_id}'
+    input:
+      - {name: start_date, type: data, required: true, help: {id: 'yyyy-mm-dd'}}
+      - {name: end_date, type: data, required: true, help: {id: 'yyyy-mm-dd'}}
+      - {name: status, type: data, help: {id: 'approved, pending, cancelled atau rejected'}}
+      - {name: user_id, type: int, help: {id: 'Filter satu user_id Talenta'}}
+    output:
+      time_off: data.time_off
+      total: data.total
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # GET /v3/payroll/report (Payroll V3 > Get Salary Report): company-wide payroll totals of one month. components holds
+  # root totals (total_employee, basic_salary, take_home_pay, ...) and typed groups (allowance, deduction, benefit) whose
+  # keys depend on the company's payroll setup. Whole rupiah. Answer: {message, data: {status, payroll_report: {query, components}, errors}}.
+  - name: get_payroll_report
+    label: {id: Laporan gaji bulanan Talenta}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v2/talenta/v3/payroll/report
+      query:
+        year: '{input.year}'
+        month: '{input.month}'
+        payment: '{input.payment}'
+        branch_ids: '{input.branch_ids}'
+        orgs: '{input.orgs}'
+        joblevel: '{input.joblevel}'
+    input:
+      - {name: year, type: int, required: true, help: {id: 'yyyy'}}
+      - {name: month, type: int, required: true, help: {id: '1 sampai 12'}}
+      - {name: payment, type: int, help: {id: '1 atau 2: filter cara pembayaran (arti nilai tidak dijelaskan)'}}
+      - {name: branch_ids, type: data, help: {id: 'ID cabang, pisahkan dengan koma'}}
+      - {name: orgs, type: data, help: {id: 'ID organisasi, pisahkan dengan koma'}}
+      - {name: joblevel, type: data, help: {id: 'ID level jabatan, pisahkan dengan koma'}}
+    output:
+      components: data.payroll_report.components
+      total_employee: data.payroll_report.components.total_employee
+      basic_salary: data.payroll_report.components.basic_salary
+      take_home_pay: data.payroll_report.components.take_home_pay
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # POST /v3/payroll/payslips (Payroll V3 > Payslips List): a read, the filters go in a JSON body. Answer:
+  # {message, data: {payslips[], pagination}, request_id}; download_url is the payslip PDF.
+  - name: list_payslips
+    label: {id: Daftar slip gaji Talenta}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v2/talenta/v3/payroll/payslips
+      headers:
+        Content-Type: application/json
+      body:
+        page: '{input.page}'
+        limit: '{input.limit}'
+        type: '{input.type}'
+        month: '{input.month}'
+        year: '{input.year}'
+        employee_ids: '{input.employee_ids}'
+        branch: '{input.branch}'
+        organization: '{input.organization}'
+        status: '{input.status}'
+        job_level: '{input.job_level}'
+        employee_status: '{input.employee_status}'
+        payment_schedule: '{input.payment_schedule}'
+        start_date: '{input.start_date}'
+        end_date: '{input.end_date}'
+    input:
+      - {name: page, type: int, default: '1'}
+      - {name: limit, type: int, default: '50', help: {id: '1 sampai 100'}}
+      - {name: type, type: data, default: "'payslip'", help: {id: 'payslip atau thr_slip'}}
+      - {name: month, type: int, help: {id: '1 sampai 12; default bulan ini'}}
+      - {name: year, type: int, help: {id: 'Default tahun ini'}}
+      - {name: employee_ids, type: data, help: {id: 'user_id Talenta, pisahkan dengan koma'}}
+      - {name: branch, type: data, help: {id: 'ID cabang, pisahkan dengan koma (0 = pusat)'}}
+      - {name: organization, type: data}
+      - {name: status, type: int, help: {id: '0 sudah keluar (wajib isi start_date dan end_date), 1 aktif, 2 semua; kosong = semua'}}
+      - {name: start_date, type: data, help: {id: 'yyyy-mm-dd, awal rentang tanggal keluar; wajib bila status 0'}}
+      - {name: end_date, type: data, help: {id: 'yyyy-mm-dd, akhir rentang tanggal keluar; wajib bila status 0'}}
+      - {name: job_level, type: data, help: {id: 'ID level jabatan, pisahkan dengan koma'}}
+      - {name: employee_status, type: data, help: {id: 'ID status kepegawaian, pisahkan dengan koma'}}
+      - {name: payment_schedule, type: data, help: {id: 'Nama jadwal pembayaran, pisahkan dengan koma (mis. DEFAULT,BONUS)'}}
+    output:
+      payslips: "data.payslips.map(p, {'employee_id': p.employee_id, 'type': 'type' in p ? p.type : null, 'payment_schedule': 'payment_schedule' in p ? p.payment_schedule : null, 'period_month': 'period_month' in p ? p.period_month : null, 'period_year': 'period_year' in p ? p.period_year : null, 'download_url': 'download_url' in p ? p.download_url : null})"
+      current_page: data.pagination.current_page
+      last_page: data.pagination.last_page
+      total: data.pagination.total
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # GET /v3/payroll/info?user_id (Payroll V3 > Get Employee Payroll Info). Personal data: NPWP (npwp and the NIK-based
+  # npwp_16), BPJS numbers, bank account. Output = what payroll_profile has (ptkp_status, npwp, bpjs_*_no, bank_name,
+  # bank_account); the account holder name, bank code and cost-centre fields are dropped.
+  - name: get_payroll_info
+    label: {id: Data gaji karyawan Talenta}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v2/talenta/v3/payroll/info
+      query:
+        user_id: '{input.user_id}'
+    input:
+      - {name: user_id, type: int, required: true}
+    output:
+      ptkp_status: data.payroll_info.ptkp_status
+      npwp: data.payroll_info.npwp
+      npwp_16: data.payroll_info.npwp_16
+      bpjs_kesehatan: data.payroll_info.bpjs_kesehatan
+      bpjs_ketenagakerjaan: data.payroll_info.bpjs_ketenagakerjaan
+      bank_name: data.payroll_info.bank_name
+      bank_account: data.payroll_info.bank_account
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+experimental:
+  sign:
+    header: Authorization
+    value: 'hmac username="{auth.client_id}", algorithm="hmac-sha256", headers="date request-line", signature="{signature}"'
+    alg: hmac-sha256
+    key: client_secret
+    encoding: base64
+    lines: ['date: {request.date_rfc7231}', '{request.method} {request.target} HTTP/1.1']
+    headers: {Date: '{request.date_rfc7231}'}
+    needs: [an RFC 7231 request date placeholder shared by the header and the signed line, a signature placeholder inside a templated header value, a request.target_query placeholder (Talenta's script and Mekari's general page sign path plus query; the Digest header is already expressible: Digest SHA-256 plus request.digest in headers)]
+  # Talenta webhooks (Mekari Developer Center; payloads read 27 Nov 2026 from https://github.com/mekari-engineering/devcenter-kb,
+  # docs/webhooks/talenta/*.md, and the Wayback snapshot of developers.mekari.com of 30 Dec 2024). Documented: the event
+  # name and the JSON payload. NOT documented anywhere readable: where and how an app registers a callback URL (one URL for
+  # all events or one per event), whether a signature or secret header is sent, retries. Without a sender check the kernel
+  # cannot accept these (rule 11); they carry no money flags. Needs: the signature scheme from Mekari, then a `verify:` the
+  # kernel supports. Until then use polling (list_employees with modified_start_date, list_attendance_activities).
+  # Payload quirks: the employee created page has no top-level user_id (employment.employee_id identifies the employee),
+  # the deleted page's schema is nested but its example is flat (user_id, first_name, last_name, email, employee_id, company_id,
+  # organization_id, organization_name). Created/updated payloads carry personal data (KTP number, birth date, address, NPWP,
+  # BPJS numbers, bank account): the emits below take only the identifying fields.
+  triggers:
+    # talenta.employee.detail.created: bulk update, add new employee, or after approval.
+    - name: employee_created
+      via: webhook
+      event: talenta.employee.detail.created
+      docs: https://developers.mekari.com/docs/kb/webhooks/talenta/talenta-employee-detail-created
+      emit:
+        employee_id: employment.employee_id
+        first_name: personal.first_name
+        last_name: personal.last_name
+        email: personal.email
+        join_date: employment.join_date
+    # talenta.employee.detail.updated: single or bulk edit, a transfer executed or cancelled, a resignation created.
+    - name: employee_updated
+      via: webhook
+      event: talenta.employee.detail.updated
+      docs: https://developers.mekari.com/docs/kb/webhooks/talenta/talenta-employee-detail-updated
+      emit:
+        user_id: user_id
+        employee_id: employment.employee_id
+        first_name: personal.first_name
+        last_name: personal.last_name
+        email: personal.email
+    # talenta.employee.detail.deleted
+    - name: employee_deleted
+      via: webhook
+      event: talenta.employee.detail.deleted
+      docs: https://developers.mekari.com/docs/kb/webhooks/talenta/talenta-employee-detail-deleted
+      emit:
+        user_id: user_id
+        employee_id: employee_id
+    # talenta.employee.transfer.approved: old_employment and new_employment (job position, level, branch, organization, ...).
+    # talenta.employee.transfer.cancelled and talenta.employee.resignation.created / .cancelled carry user_id plus an employment object
+    # (resign_date); the cancelled-resignation page was not read.
+    - name: employee_transfer_approved
+      via: webhook
+      event: talenta.employee.transfer.approved
+      docs: https://developers.mekari.com/docs/kb/webhooks/talenta/talenta-employee-transfer-approved
+      emit:
+        user_id: user_id
+        new_job_position: new_employment.job_position
+        new_branch: new_employment.branch
+        effective_date: new_employment.effective_date
+    - name: employee_resignation_created
+      via: webhook
+      event: talenta.employee.resignation.created
+      docs: https://developers.mekari.com/docs/kb/webhooks/talenta/talenta-employee-resignation-created
+      emit:
+        user_id: user_id
+        employee_id: employment.employee_id
+        resign_date: employment.resign_date
+    # talenta.attendance.liveattendance: a live-attendance event; type is a code ("CI" in the example; the full list of codes is not documented).
+    # time is a "yyyy-mm-dd hh:mm:ss" timestamp without zone; coordinate "lat,lng". Other attendance webhooks exist
+    # (liveattendance-bluebird, scheduler change schedule / change shift) and were not read.
+    - name: live_attendance
+      via: webhook
+      event: talenta.attendance.liveattendance
+      docs: https://developers.mekari.com/docs/kb/webhooks/talenta/talenta-attendance-liveattendance
+      emit:
+        user_id: user_id
+        employee_id: employee_id
+        date: date
+        time: time
+        type: type
+        source: source
+        shift: shift
+  actions:
+    # POST /v3/live-attendance: the collection says the body is multipart/form-data (latitude, longitude, status
+    # checkin|checkout|startbreak|endbreak, user_id, optional description, file = selfie). Rule 14: JSON bodies only.
+    clock_event:
+      method: POST
+      url: https://{auth.api_host}/v2/talenta/v3/live-attendance
+      body: multipart/form-data
+      needs: [form/multipart request bodies]
+    # POST /v2/attendance/import-fingerprint and PUT /v3/attendance/{id}/update exist in the collection (write attendance
+    # logs and corrections); their bodies were not read, so they are not specified.
+limits:
+  rate: per Mekari agreement
+  note: {id: 'Kuota dan batas per menit mengikuti perjanjian dengan Mekari. include_* di daftar karyawan v3 memperlambat jawaban, jadi tidak dipakai'}

@@ -1,0 +1,10 @@
+{
+  "list_employees.json": {"current_page": 1, "last_page": 3, "total": 5},
+  "get_employee.json": {"user_id": 1000001, "employee_id": "KRY-0001", "first_name": "Budi", "status": "Active", "join_date": "2024-01-15", "resign_date": ""},
+  "create_employee.json": {"user_id": 1000003},
+  "list_attendance_activities.json": {"current_page": 1, "last_page": 4, "total": 8},
+  "list_time_off.json": {"total": 1},
+  "get_payroll_report.json": {"total_employee": 35, "basic_salary": 175000000, "take_home_pay": 210000000},
+  "list_payslips.json": {"current_page": 1, "last_page": 1, "total": 1},
+  "get_payroll_info.json": {"ptkp_status": "TK/0", "bank_name": "BRI"}
+}

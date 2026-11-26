@@ -1,0 +1,14 @@
+{
+  "message": "Get employee info successfully",
+  "data": {
+    "employee": {
+      "user_id": 1000001,
+      "sso_id": "",
+      "created_at": "2024-01-15 09:00:00",
+      "updated_at": "2026-11-01 10:00:00",
+      "personal": {"first_name": "Budi", "last_name": "Contoh", "email": "budi@contoh.test", "mobile_phone": "081200000001", "gender": "Male", "marital_status": "Single"},
+      "employment": {"employee_id": "KRY-0001", "company_id": 1, "organization_name": "Operasional", "job_position": "Staf Gudang", "job_level": "Staff", "employment_status": "Permanent", "end_date": "", "branch_id": 11, "branch": "Jakarta", "join_date": "2024-01-15", "status": "Active", "resign_date": ""},
+      "payroll_info": {"cost_center_id": 0, "cost_center_name": ""}
+    }
+  }
+}

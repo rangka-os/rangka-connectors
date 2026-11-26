@@ -1,0 +1,316 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Gadjian (HRIS and payroll, Indonesia), Open API v2: employee list, per-employee payroll slips with income and deduction
+# components, per-employee attendance, and employee-data change proposals, for sync with the rangka-apps workforce,
+# attendance and payroll modules (see README).
+# Docs: the public Postman documentation "Gadjian Open API v2", https://documenter.getpostman.com/view/283570/S17uv7xa
+# (JSON: https://documenter.gw.postman.com/api/collections/283570/S17uv7xa), read on 27 Nov 2026.
+# Base URL: the collection writes {{base_url}} and never publishes its value. https://api.gadjian.com is the host this
+# connector uses: it answers 401 JSON on /me and /oauth/token without credentials on 27 Nov 2026, but no document names it, so the
+# README tells the owner to confirm it with developer@gadjian.com when registering the app.
+# Auth: OAuth 2.0, POST /oauth/token (JSON body in every example) with three grants: authorization_code (client_id, client_secret,
+# code, redirect_uri), refresh_token (refresh_token) and client_credentials (client_id, client_secret; "company scopes").
+# Only the authorization code and refresh grants fit the kernel's oauth2: the owner pastes the access and refresh token, the
+# kernel refreshes at auth.token_url. Unconfirmed: the collection shows refresh as a JSON body without client_id, and the
+# kernel posts form-urlencoded with client_id (and client_secret); whether the server accepts that is untested, and no token
+# lifetime is documented. Client credentials has no kernel route (no token fetch with client id and secret): experimental.auth.
+# An app must be registered first: "reach us at developer@gadjian.com and describe how you will use our API" (collection text).
+# Envelope: {status: "ok", code: 200, data: ...}; errors {status: "error", code, message}; 401 token missing or expired, 402
+# Gadjian subscription expired, 403 scope missing.
+# Field names are Indonesian (idk = employee key, id_karyawan = employee number, nama, jobtitle, ...), exactly as documented.
+# Personal data (UU PDP, see README): GET /me and the PUT answers return KTP number, birth data, address, bank account, NPWP and BPJS
+# numbers; the actions below never pass those on (output: mapping). GET /v2/employees returns birth date: it is dropped.
+# Idempotency: Gadjian documents none: writes retry on 429 only and are keyed in Rangka by change_ref.
+name: gadjian
+label: {id: Gadjian}
+summary:
+  id: Tarik karyawan, slip gaji (komponen pendapatan dan potongan) dan absensi dari Gadjian lewat Open API v2.
+  en: Pull employees, payroll slips (income and deduction components) and attendance from Gadjian through the Open API v2.
+category: people
+icon: team-line
+version: 0.1.0
+vendor: Gadjian
+docs: https://documenter.getpostman.com/view/283570/S17uv7xa
+hosts: [api.gadjian.com]
+auth:
+  type: oauth2
+  token_url: https://api.gadjian.com/oauth/token
+  fields:
+    - name: client_id
+      label: {id: Client ID aplikasi}
+      required: true
+      help: {id: 'Diberikan Gadjian setelah aplikasi didaftarkan lewat developer@gadjian.com'}
+    - name: client_secret
+      label: {id: Client secret aplikasi}
+      secret: true
+      required: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      required: true
+      help: {id: 'Dari POST /oauth/token (grant authorization_code) setelah admin Gadjian menyetujui. Lama berlaku tidak dijelaskan di dokumentasi'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      help: {id: 'Dari jawaban POST /oauth/token yang sama'}
+triggers: []
+actions:
+  # GET /v2/employees (collection: GET list of employee). Query by the collection text: jobtitle (id_jobtitle from /filters/jobtitle),
+  # division (id_struktur from /filters/division), department (id_departement from /filter/department), search with scopes
+  # (name, jobtitle, division, department; several joined by ;). No paging or change filter is documented. Answer:
+  # {status, code, data: [{idk, id_karyawan, nama, tgl_mulai_kerja, tgl_lahir, no_hp, email, file_photo, jobtitle, division}]}.
+  # tgl_lahir (birth date) and file_photo are dropped. The collection has no resigned flag on this list.
+  - name: list_employees
+    label: {id: Daftar karyawan Gadjian}
+    request:
+      method: GET
+      url: https://api.gadjian.com/v2/employees
+      query:
+        jobtitle: '{input.jobtitle}'
+        division: '{input.division}'
+        department: '{input.department}'
+        search: '{input.search}'
+        scopes: '{input.scopes}'
+    input:
+      - {name: jobtitle, type: data, help: {id: 'id_jobtitle dari /filters/jobtitle'}}
+      - {name: division, type: data, help: {id: 'id_struktur dari /filters/division'}}
+      - {name: department, type: data, help: {id: 'id_departement dari /filter/department'}}
+      - {name: search, type: data, help: {id: 'Kata pencarian; pakai bersama scopes'}}
+      - {name: scopes, type: data, help: {id: 'name, jobtitle, division atau department; beberapa dengan titik koma'}}
+    output:
+      employees: "data.map(e, {'idk': e.idk, 'employee_no': 'id_karyawan' in e ? e.id_karyawan : null, 'name': 'nama' in e ? e.nama : null, 'join_date': 'tgl_mulai_kerja' in e ? e.tgl_mulai_kerja : null, 'phone': 'no_hp' in e ? e.no_hp : null, 'email': 'email' in e ? e.email : null, 'job_title': 'jobtitle' in e ? e.jobtitle : null, 'division': 'division' in e ? e.division : null})"
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # PUT /v2/employees/{idk}: "To update employee information. NOTE: updated employee information is not directly changing
+  # employee information. It just proposed to Gadjian admin to update employee information, so you must accept it first on
+  # admin portal." The body takes the profile fields shown in the collection (sex, status_kawin, no_hp, alamat_rumah, id_bank,
+  # no_rek, no_npwp, ...: personal data, send only what the owner needs). Answer 201: {data: {id_karyawan_temp, idk,
+  # status_persetujuan ("Belum Disetujui" = awaiting admin), tgl_diajukan, ...the proposed profile}}; only the proposal id and status are kept.
+  - name: propose_employee_update
+    label: {id: Ajukan perubahan data karyawan Gadjian}
+    request:
+      method: PUT
+      url: https://api.gadjian.com/v2/employees/{input.idk}
+      headers:
+        Content-Type: application/json
+      body: '{input.fields}'
+    input:
+      - {name: idk, type: int, required: true, help: {id: 'idk karyawan Gadjian'}}
+      - {name: fields, type: json, required: true, help: {id: 'Kolom profil yang diubah menurut koleksi Gadjian (mis. no_hp, status_kawin); hanya diajukan, admin Gadjian harus menyetujui'}}
+      - {name: change_ref, type: data, required: true, help: {id: 'idk + revisi. Tidak dikirim ke Gadjian; satu kunci hanya satu pengajuan'}}
+    output:
+      proposal_id: data.id_karyawan_temp
+      idk: data.idk
+      approval_status: data.status_persetujuan
+      submitted_at: data.tgl_diajukan
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.change_ref
+  # GET /v2/employees/{idk}/payrolls: "Get all personnel's payroll slip". Answer: {data: [{id_slip, slip_name, start_period,
+  # end_period, thp}]}; thp comes as TEXT of whole rupiah ("424193548"): kept as thp_raw (the check tool and rule 11 have no int()).
+  - name: list_payrolls
+    label: {id: Daftar slip gaji karyawan Gadjian}
+    request:
+      method: GET
+      url: https://api.gadjian.com/v2/employees/{input.idk}/payrolls
+    input:
+      - {name: idk, type: int, required: true, help: {id: 'idk karyawan Gadjian'}}
+    output:
+      slips: "data.map(p, {'id_slip': p.id_slip, 'slip_name': 'slip_name' in p ? p.slip_name : null, 'start_period': 'start_period' in p ? p.start_period : null, 'end_period': 'end_period' in p ? p.end_period : null, 'thp_raw': 'thp' in p ? p.thp : null})"
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # GET /v2/employees/{idk}/payrolls/{id_payroll}: payroll_info (name, employee_id, department, employee_status, grade, jobtitle,
+  # marital_status, work_start_date, payment_status e.g. "Belum Final"), income[] (id_income, type: tetap, thr, output, lembur,
+  # kehadiran, other, manual, cuti, pph21; name, rate, value), deduction[] (the sample uses tipe and nama, not type and name; type
+  # other, manual; pph21 rows carry no id) and payroll_summary (total_income, total_deduction, thp, total_ecash, total_balance,
+  # total_tax) as numbers in whole rupiah. payment_status is the vendor's text; final is not derived from it (the sample says
+  # "Belum Final" and no list of values is given).
+  - name: get_payroll
+    label: {id: Detail slip gaji Gadjian}
+    request:
+      method: GET
+      url: https://api.gadjian.com/v2/employees/{input.idk}/payrolls/{input.id_payroll}
+    input:
+      - {name: idk, type: int, required: true}
+      - {name: id_payroll, type: int, required: true, help: {id: 'id_slip dari daftar slip gaji'}}
+    output:
+      payment_status: data.payroll_info.payment_status
+      total_income: data.payroll_summary.total_income
+      total_deduction: data.payroll_summary.total_deduction
+      take_home_pay: data.payroll_summary.thp
+      total_tax: data.payroll_summary.total_tax
+      income: "data.income.map(i, {'id_income': 'id_income' in i ? i.id_income : null, 'type': 'type' in i ? i.type : null, 'name': 'name' in i ? i.name : null, 'value': 'value' in i ? i.value : null})"
+      deduction: "data.deduction.map(d, {'id_deduction': 'id_deduction' in d ? d.id_deduction : null, 'type': 'tipe' in d ? d.tipe : ('type' in d ? d.type : null), 'name': 'nama' in d ? d.nama : ('name' in d ? d.name : null), 'value': 'value' in d ? d.value : null})"
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # POST /v2/employees/{idk}/payrolls/{id_payroll}/income: "Insert new income component with type other". Body: increase_thp
+  # (Ya or Tidak: counts in take-home pay), include_tax (Ya or Tidak), a1_type (jml1, jml2, jml3, jml5, jml7: line on the yearly A1
+  # form), name, value (integer). The collection shows no answer, so none is mapped.
+  - name: add_income
+    label: {id: Tambah komponen pendapatan Gadjian}
+    request:
+      method: POST
+      url: https://api.gadjian.com/v2/employees/{input.idk}/payrolls/{input.id_payroll}/income
+      headers:
+        Content-Type: application/json
+      body:
+        increase_thp: '{input.increase_thp}'
+        include_tax: '{input.include_tax}'
+        a1_type: '{input.a1_type}'
+        name: '{input.name}'
+        value: '{input.value}'
+    input:
+      - {name: idk, type: int, required: true}
+      - {name: id_payroll, type: int, required: true}
+      - {name: increase_thp, type: data, required: true, help: {id: 'Ya atau Tidak: menambah take home pay'}}
+      - {name: include_tax, type: data, required: true, help: {id: 'Ya atau Tidak: ikut hitungan pajak'}}
+      - {name: a1_type, type: data, required: true, help: {id: 'jml1, jml2, jml3, jml5 atau jml7: baris di formulir A1 tahunan'}}
+      - {name: name, type: data, required: true, help: {id: 'Nama komponen'}}
+      - {name: value, type: int, required: true, help: {id: 'Rupiah penuh'}}
+      - {name: change_ref, type: data, required: true, help: {id: 'Slip + komponen + revisi. Tidak dikirim ke Gadjian; satu kunci hanya satu komponen'}}
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.change_ref
+  # PUT .../income/{id_income}: update values; supported types are limited to other, manual, attendance, output (collection note).
+  - name: update_income
+    label: {id: Ubah komponen pendapatan Gadjian}
+    request:
+      method: PUT
+      url: https://api.gadjian.com/v2/employees/{input.idk}/payrolls/{input.id_payroll}/income/{input.id_income}
+      headers:
+        Content-Type: application/json
+      body:
+        type: '{input.type}'
+        increase_thp: '{input.increase_thp}'
+        include_tax: '{input.include_tax}'
+        a1_type: '{input.a1_type}'
+        name: '{input.name}'
+        value: '{input.value}'
+    input:
+      - {name: idk, type: int, required: true}
+      - {name: id_payroll, type: int, required: true}
+      - {name: id_income, type: int, required: true}
+      - {name: type, type: data, required: true, help: {id: 'other, manual, attendance atau output'}}
+      - {name: increase_thp, type: data, help: {id: 'Ya atau Tidak'}}
+      - {name: include_tax, type: data, help: {id: 'Ya atau Tidak'}}
+      - {name: a1_type, type: data, help: {id: 'jml1, jml2, jml3, jml5 atau jml7'}}
+      - {name: name, type: data}
+      - {name: value, type: int, help: {id: 'Rupiah penuh'}}
+      - {name: change_ref, type: data, required: true, help: {id: 'Komponen + revisi'}}
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.change_ref
+  # DELETE .../income/{id_income}: "Delete income component with income_type other" (the answer code is 202 by the collection's table).
+  - name: delete_income
+    label: {id: Hapus komponen pendapatan Gadjian}
+    request:
+      method: DELETE
+      url: https://api.gadjian.com/v2/employees/{input.idk}/payrolls/{input.id_payroll}/income/{input.id_income}
+    input:
+      - {name: idk, type: int, required: true}
+      - {name: id_payroll, type: int, required: true}
+      - {name: id_income, type: int, required: true, help: {id: 'Hanya komponen bertipe other yang bisa dihapus'}}
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: "'delete-income:' + string(input.id_income)"
+  # POST .../deduction: "Insert new deduction component with type other". Body: name, value (integer).
+  - name: add_deduction
+    label: {id: Tambah komponen potongan Gadjian}
+    request:
+      method: POST
+      url: https://api.gadjian.com/v2/employees/{input.idk}/payrolls/{input.id_payroll}/deduction
+      headers:
+        Content-Type: application/json
+      body:
+        name: '{input.name}'
+        value: '{input.value}'
+    input:
+      - {name: idk, type: int, required: true}
+      - {name: id_payroll, type: int, required: true}
+      - {name: name, type: data, required: true, help: {id: 'Nama komponen'}}
+      - {name: value, type: int, required: true, help: {id: 'Rupiah penuh'}}
+      - {name: change_ref, type: data, required: true, help: {id: 'Slip + komponen + revisi. Tidak dikirim ke Gadjian; satu kunci hanya satu komponen'}}
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.change_ref
+  # PUT .../deduction/{id_deduction}: update; supported types are limited to other, manual (collection note).
+  - name: update_deduction
+    label: {id: Ubah komponen potongan Gadjian}
+    request:
+      method: PUT
+      url: https://api.gadjian.com/v2/employees/{input.idk}/payrolls/{input.id_payroll}/deduction/{input.id_deduction}
+      headers:
+        Content-Type: application/json
+      body:
+        type: '{input.type}'
+        name: '{input.name}'
+        value: '{input.value}'
+    input:
+      - {name: idk, type: int, required: true}
+      - {name: id_payroll, type: int, required: true}
+      - {name: id_deduction, type: int, required: true}
+      - {name: type, type: data, required: true, help: {id: 'other atau manual'}}
+      - {name: name, type: data}
+      - {name: value, type: int, help: {id: 'Rupiah penuh'}}
+      - {name: change_ref, type: data, required: true, help: {id: 'Komponen + revisi'}}
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.change_ref
+  # DELETE .../deduction/{id_deduction}: "Delete income component with income_type other" (sic: the collection's text says income).
+  - name: delete_deduction
+    label: {id: Hapus komponen potongan Gadjian}
+    request:
+      method: DELETE
+      url: https://api.gadjian.com/v2/employees/{input.idk}/payrolls/{input.id_payroll}/deduction/{input.id_deduction}
+    input:
+      - {name: idk, type: int, required: true}
+      - {name: id_payroll, type: int, required: true}
+      - {name: id_deduction, type: int, required: true, help: {id: 'Hanya komponen bertipe other yang bisa dihapus (menurut keterangan koleksi)'}}
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: "'delete-deduction:' + string(input.id_deduction)"
+  # GET /v2/employees/{idk}/attendances and GET .../attendances/{date} (yyyy-mm-dd): the collection documents neither query
+  # parameters nor an answer body for them, so the whole answer is passed on and nothing is mapped (no fixture, no field
+  # claims). PUT .../attendances/{date} body: clock_in, clock_out, overtime_in, overtime_out ("yyyy-mm-dd hh:mm:ss"); no answer shown.
+  - name: list_attendances
+    label: {id: Daftar absensi karyawan Gadjian}
+    request:
+      method: GET
+      url: https://api.gadjian.com/v2/employees/{input.idk}/attendances
+    input:
+      - {name: idk, type: int, required: true}
+    retry: {max: 3, backoff: exponential, on: [429]}
+  - name: get_attendance
+    label: {id: Absensi karyawan Gadjian per tanggal}
+    request:
+      method: GET
+      url: https://api.gadjian.com/v2/employees/{input.idk}/attendances/{input.date}
+    input:
+      - {name: idk, type: int, required: true}
+      - {name: date, type: data, required: true, help: {id: 'yyyy-mm-dd'}}
+    retry: {max: 3, backoff: exponential, on: [429]}
+  - name: set_attendance
+    label: {id: Atur absensi karyawan Gadjian per tanggal}
+    request:
+      method: PUT
+      url: https://api.gadjian.com/v2/employees/{input.idk}/attendances/{input.date}
+      headers:
+        Content-Type: application/json
+      body:
+        clock_in: '{input.clock_in}'
+        clock_out: '{input.clock_out}'
+        overtime_in: '{input.overtime_in}'
+        overtime_out: '{input.overtime_out}'
+    input:
+      - {name: idk, type: int, required: true}
+      - {name: date, type: data, required: true, help: {id: 'yyyy-mm-dd'}}
+      - {name: clock_in, type: data, help: {id: 'yyyy-mm-dd hh:mm:ss'}}
+      - {name: clock_out, type: data, help: {id: 'yyyy-mm-dd hh:mm:ss'}}
+      - {name: overtime_in, type: data, help: {id: 'yyyy-mm-dd hh:mm:ss'}}
+      - {name: overtime_out, type: data, help: {id: 'yyyy-mm-dd hh:mm:ss'}}
+      - {name: change_ref, type: data, required: true, help: {id: 'idk + tanggal + revisi'}}
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.change_ref
+experimental:
+  # Not read by the kernel. Client-credentials token ("use this method of authorization if you want to use Gadjian Open API
+  # feature within company scopes"): the kernel's oauth2 cannot fetch a token from client id and secret (README "Needs from the kernel").
+  oauth:
+    grant: client_credentials
+    token_url: https://api.gadjian.com/oauth/token
+    body: {client_id: '{auth.client_id}', client_secret: '{auth.client_secret}', grant_type: client_credentials}
+  # Documented in the collection but not specified here: GET /me (admin object for client credentials, employee object for the
+  # password grant: carries KTP, address, bank account), GET /v2/employees/auto_suggest (a v1 path in the example), PUT
+  # /v2/employees/{idk}/file (document upload, base64 data URI in JSON, type cv/transkrip/ktp/other) and
+  # PUT /v2/employees/{idk}/profile_picture: personal documents, not needed by the rangka-apps models.
+limits:
+  rate: not documented
+  note: {id: 'Dokumentasi tidak menyebut batas laju. 402 berarti langganan Gadjian habis, 403 berarti scope kurang'}
