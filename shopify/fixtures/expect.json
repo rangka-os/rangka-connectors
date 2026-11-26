@@ -1,0 +1,224 @@
+{
+  "order_event.json": {
+    "channel": "shopify",
+    "order_ref": "gid://shopify/Order/820982911946154508",
+    "order_name": "#1001",
+    "storefront": "web",
+    "currency": "IDR",
+    "buyer_total": "150000.00",
+    "test": false,
+    "status": "pending",
+    "fulfillment_status": null,
+    "sold": false,
+    "paid": false,
+    "shipped": false,
+    "fulfilled": false,
+    "cancelled": false,
+    "refunded": false,
+    "cancel_reason": null,
+    "payment_gateways": [
+      "Bank Transfer"
+    ]
+  },
+  "order_event_paid.json": {
+    "channel": "shopify",
+    "order_ref": "gid://shopify/Order/820982911946154508",
+    "order_name": "#1001",
+    "storefront": "web",
+    "currency": "IDR",
+    "buyer_total": "150000.00",
+    "test": false,
+    "status": "paid",
+    "fulfillment_status": null,
+    "sold": true,
+    "paid": true,
+    "shipped": false,
+    "fulfilled": false,
+    "cancelled": false,
+    "refunded": false
+  },
+  "order_event_fulfilled.json": {
+    "channel": "shopify",
+    "order_ref": "gid://shopify/Order/820982911946154508",
+    "order_name": "#1001",
+    "storefront": "web",
+    "currency": "IDR",
+    "buyer_total": "150000.00",
+    "test": false,
+    "status": "paid",
+    "fulfillment_status": "fulfilled",
+    "sold": true,
+    "paid": true,
+    "shipped": true,
+    "fulfilled": true,
+    "cancelled": false,
+    "refunded": false
+  },
+  "order_event_partial.json": {
+    "channel": "shopify",
+    "order_ref": "gid://shopify/Order/820982911946154508",
+    "order_name": "#1001",
+    "storefront": "web",
+    "currency": "IDR",
+    "buyer_total": "150000.00",
+    "test": false,
+    "status": "paid",
+    "fulfillment_status": "partial",
+    "sold": true,
+    "paid": true,
+    "shipped": true,
+    "fulfilled": false,
+    "cancelled": false
+  },
+  "order_event_cancelled.json": {
+    "channel": "shopify",
+    "order_ref": "gid://shopify/Order/820982911946154508",
+    "order_name": "#1001",
+    "storefront": "web",
+    "currency": "IDR",
+    "buyer_total": "150000.00",
+    "test": false,
+    "status": "voided",
+    "sold": false,
+    "paid": false,
+    "cancelled": true,
+    "refunded": false,
+    "cancel_reason": "customer"
+  },
+  "order_event_cancelled_paid.json": {
+    "channel": "shopify",
+    "order_ref": "gid://shopify/Order/820982911946154508",
+    "order_name": "#1001",
+    "storefront": "web",
+    "currency": "IDR",
+    "buyer_total": "150000.00",
+    "test": false,
+    "status": "paid",
+    "sold": false,
+    "paid": true,
+    "cancelled": true,
+    "cancel_reason": "inventory"
+  },
+  "order_event_refunded.json": {
+    "channel": "shopify",
+    "order_ref": "gid://shopify/Order/820982911946154508",
+    "order_name": "#1001",
+    "storefront": "web",
+    "currency": "IDR",
+    "buyer_total": "150000.00",
+    "test": false,
+    "status": "refunded",
+    "sold": false,
+    "paid": false,
+    "shipped": true,
+    "fulfilled": true,
+    "cancelled": false,
+    "refunded": true
+  },
+  "order_event_cod.json": {
+    "channel": "shopify",
+    "order_ref": "gid://shopify/Order/820982911946154508",
+    "order_name": "#1001",
+    "storefront": "web",
+    "currency": "IDR",
+    "buyer_total": "150000.00",
+    "test": false,
+    "status": "pending",
+    "sold": false,
+    "paid": false,
+    "cancelled": false,
+    "payment_gateways": [
+      "Cash on Delivery (COD)"
+    ]
+  },
+  "product_event.json": {
+    "product_ref": "gid://shopify/Product/788032119674292922",
+    "title": "Kaos contoh",
+    "handle": "kaos-contoh",
+    "status": "active",
+    "vendor": "Toko Contoh",
+    "product_type": "Pakaian",
+    "tags": "baru, kaos"
+  },
+  "product_event_archived.json": {
+    "status": "archived"
+  },
+  "inventory_level_changed.json": {
+    "inventory_level_ref": "gid://shopify/InventoryLevel/24826418?inventory_item_id=271878346596884015",
+    "inventory_item_id": 271878346596884015,
+    "location_id": 24826418,
+    "available": 10
+  },
+  "inventory_level_changed_zero.json": {
+    "available": 0
+  },
+  "get_order.json": {
+    "errors": null
+  },
+  "get_order_throttled.json": {
+    "order": null
+  },
+  "list_orders.json": {
+    "has_next": true,
+    "end_cursor": "eyJsYXN0X2lkIjoxMjM0NTY3ODkwfQ=="
+  },
+  "inventory_set.json": {
+    "adjustment_id": "gid://shopify/InventoryAdjustmentGroup/1234",
+    "user_errors": [],
+    "errors": null
+  },
+  "inventory_set_refused.json": {
+    "adjustment_id": null,
+    "user_errors": [
+      {
+        "field": [
+          "input",
+          "quantities",
+          "0",
+          "locationId"
+        ],
+        "message": "The specified location could not be found.",
+        "code": "INVALID_LOCATION"
+      }
+    ]
+  },
+  "list_products.json": {
+    "has_next": false
+  },
+  "create_product.json": {
+    "product_id": "gid://shopify/Product/788032119674292923",
+    "status": "DRAFT",
+    "user_errors": []
+  },
+  "update_product.json": {
+    "product_id": "gid://shopify/Product/788032119674292922",
+    "status": "ACTIVE"
+  },
+  "update_variant.json": {
+    "user_errors": []
+  },
+  "subscribe_webhook.json": {
+    "subscription_id": "gid://shopify/WebhookSubscription/4321",
+    "user_errors": []
+  },
+  "find_inventory_item.json": {
+    "errors": null
+  },
+  "order_event_paid_test.json": {
+    "channel": "shopify",
+    "order_ref": "gid://shopify/Order/820982911946154508",
+    "order_name": "#1001",
+    "storefront": "web",
+    "currency": "IDR",
+    "buyer_total": "150000.00",
+    "test": true,
+    "status": "paid",
+    "fulfillment_status": null,
+    "sold": false,
+    "paid": true,
+    "shipped": false,
+    "fulfilled": false,
+    "cancelled": false,
+    "refunded": false
+  }
+}

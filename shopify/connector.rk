@@ -1,0 +1,435 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Shopify (online store): read orders, push stock, create and update products through the Admin GraphQL API
+# (the REST Admin API is legacy), and receive order, product and inventory webhooks.
+# Docs (read 27 Nov 2026, API version 2026-10 = "latest stable"; 2027-01 is the release candidate):
+#   Admin GraphQL, endpoint, token header, errors  https://shopify.dev/docs/api/admin-graphql/latest
+#   versioning                                     https://shopify.dev/docs/api/usage/versioning
+#   access scopes                                  https://shopify.dev/docs/api/usage/access-scopes
+#   webhook topics and sample payloads             https://shopify.dev/docs/api/webhooks
+#   webhook delivery, HMAC, headers, retries       https://shopify.dev/docs/apps/build/webhooks/subscribe/https
+#   access tokens (client credentials grant)       https://shopify.dev/docs/apps/build/authentication-authorization/client-credentials-grant
+#
+# GRAPHQL IS EXPRESSIBLE: a GraphQL request is a JSON POST {query, variables} to one URL, so every action here is a
+# normal kernel action whose body holds the query text and its variables. Three things to know:
+#  - The query text is a plain string, but the kernel fills {name} placeholders in every string: every brace in a query
+#    below is followed by a space ("{ id }"), never "{id}", so the renderer does not read it as a placeholder.
+#  - Shopify answers HTTP 200 with an `errors` array for a bad query, a missing scope and THROTTLED, and with HTTP 200 and
+#    `userErrors` for a refused mutation. The kernel's retry: acts on HTTP statuses only, so no action here retries a
+#    GraphQL throttle; every action exposes `errors` (and mutations `user_errors`) and a flow MUST treat a non-empty
+#    one as a failure (hand rule: same as the marketplace connectors' `failures`).
+#  - Webhook payloads are the REST-shaped snake_case JSON documented per topic, not GraphQL.
+#
+# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-SHOP HOST: every shop has its own host (<shop>.myshopify.com), entered as the
+# auth field shop_domain. The kernel matches a request host exactly against hosts: (render.go allowedHosts) and refuses to
+# send a secret to a host it cannot match, so this connector declares NO hosts: (as infobip), and the access token is
+# refused until hosts: accepts a wildcard (*.myshopify.com) or an auth-derived host (experimental.hosts_needed).
+#
+# Auth: header X-Shopify-Access-Token. Two kinds of token exist: the permanent token of an app made in the Shopify admin
+# (no new ones can be created; existing ones keep working), and the 24-hour token of a Dev Dashboard app obtained with the
+# client credentials grant (POST https://<shop>/admin/oauth/access_token, form body grant_type=client_credentials,
+# client_id, client_secret; answer access_token, scope, expires_in=86399). The kernel pastes a token and cannot run that
+# grant (a form body, rule 14, and no client-credentials flow in oauth.go), so a Dev Dashboard app needs
+# experimental.refresh; the first kind works as soon as hosts is solved.
+#
+# Webhooks: verify is HMAC-SHA256 of the raw body, base64, in X-Shopify-Hmac-Sha256, keyed with the app's client secret.
+# The signature covers the whole body, so the kernel's check is a real verification (rule 11): the order flags
+# (paid, cancelled, fulfilled) are real. The topic (X-Shopify-Topic) is a header the kernel cannot read in emit, so the
+# order trigger emits the order's STATE (financial and fulfillment status, cancelled_at) and flows filter on the flags, not
+# on a topic: register orders/create, orders/paid, orders/fulfilled, orders/cancelled (and orders/updated) at ONE URL.
+# Shopify takes one URL per subscription, so product and inventory events get their own triggers and URLs (rule 12).
+# Shopify may deliver a webhook more than once (X-Shopify-Webhook-Id); the kernel drops an event whose emitted values are
+# all unchanged, and every flow on these events keeps its own idempotency key (order_ref + ':' + status flags).
+#
+# Rangka mapping (marketplace/README.md where it fits): Rangka is the stock master (inventory_set is absolute, from the
+# balance computed in Rangka, never written back from Shopify); an order is `sold` once it can be shipped (paid and not
+# cancelled); no buyer personal data is requested or emitted (no customer, email, phone or address key is read); ids are
+# the GraphQL global ids (text), because the numeric ids of a payload can exceed what a JSON number holds exactly.
+name: shopify
+label: {id: Shopify}
+summary:
+  id: Ambil pesanan toko Shopify, kirim stok, kelola produk, terima kabar pesanan dan stok.
+  en: Read Shopify orders, push stock, manage products, receive order and stock webhooks.
+category: sales
+icon: store-2-line
+version: 0.1.0
+vendor: Shopify
+docs: https://shopify.dev/docs/api/admin-graphql/latest
+auth:
+  type: token
+  fields:
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      required: true
+      help: {id: 'Token Admin API aplikasi di toko (shpat_...). Dikirim di header X-Shopify-Access-Token'}
+    - name: client_secret
+      label: {id: Client secret aplikasi}
+      secret: true
+      required: true
+      help: {id: 'Kunci untuk memeriksa tanda tangan webhook (X-Shopify-Hmac-Sha256): client secret aplikasi (Dev Dashboard > aplikasi > Settings)'}
+    - name: shop_domain
+      label: {id: Alamat toko}
+      required: true
+      help: {id: 'Alamat myshopify.com toko, misalnya contoh-toko.myshopify.com (tanpa https://)'}
+triggers:
+  # orders/create, orders/paid, orders/fulfilled, orders/cancelled, orders/updated: one URL, the order's current state.
+  # https://shopify.dev/docs/api/webhooks (orders/*). financial_status: pending, authorized, partially_paid, paid,
+  # partially_refunded, refunded, voided; fulfillment_status: null, partial, fulfilled, restocked.
+  # sold: paid and not cancelled. A cash-on-delivery or bank-transfer order stays `pending` until the merchant marks it paid;
+  # payment_gateways (payment_gateway_names) names the manual method so a flow can treat it as sold (marketplace rule 2).
+  # No customer, address, email or phone key is emitted (marketplace rule 7).
+  - name: order_event
+    label: {id: Pesanan Shopify baru atau berubah, en: Shopify order created or changed}
+    via: webhook
+    verify:
+      signature:
+        # header names match case-insensitively (webhook.go verify reads it with http.Header.Get)
+        header: X-Shopify-Hmac-Sha256
+        alg: hmac-sha256
+        key: client_secret
+        encoding: base64
+    emit:
+      channel: "'shopify'"
+      # the order's global id: stable, the idempotency reference
+      order_ref: admin_graphql_api_id
+      order_name: name
+      storefront: source_name
+      status: financial_status
+      fulfillment_status: fulfillment_status
+      # a test order (test: true, a bogus gateway) is never sold
+      sold: "(financial_status == 'paid' || financial_status == 'partially_refunded') && cancelled_at == null && test != true"
+      paid: "financial_status == 'paid' || financial_status == 'partially_refunded'"
+      shipped: "fulfillment_status == 'fulfilled' || fulfillment_status == 'partial'"
+      fulfilled: "fulfillment_status == 'fulfilled'"
+      cancelled: "cancelled_at != null"
+      refunded: "financial_status == 'refunded'"
+      cancel_reason: cancel_reason
+      test: test
+      currency: currency
+      # a decimal text with the shop's decimals ("150000.00"); a flow converts with double()
+      buyer_total: total_price
+      payment_gateways: payment_gateway_names
+      created_at: created_at
+      processed_at: processed_at
+      updated_at: updated_at
+      lines: line_items
+  # products/create and products/update, one URL. https://shopify.dev/docs/api/webhooks (products/*)
+  - name: product_event
+    label: {id: Produk Shopify baru atau berubah, en: Shopify product created or updated}
+    via: webhook
+    verify:
+      signature:
+        header: X-Shopify-Hmac-Sha256
+        alg: hmac-sha256
+        key: client_secret
+        encoding: base64
+    emit:
+      product_ref: admin_graphql_api_id
+      title: title
+      handle: handle
+      status: status
+      vendor: vendor
+      product_type: product_type
+      tags: tags
+      updated_at: updated_at
+      variants: variants
+  # inventory_levels/update: stock of one item at one location changed (a sale, a restock, an edit in the admin or our own
+  # inventory_set). Rangka never reads this back as stock (it is the master); it is a signal that Shopify's number moved.
+  # https://shopify.dev/docs/api/webhooks (inventory_levels/update)
+  - name: inventory_level_changed
+    label: {id: Stok Shopify berubah, en: Shopify inventory level changed}
+    via: webhook
+    verify:
+      signature:
+        header: X-Shopify-Hmac-Sha256
+        alg: hmac-sha256
+        key: client_secret
+        encoding: base64
+    emit:
+      # gid://shopify/InventoryLevel/<location>?inventory_item_id=<item>: one per item and location
+      inventory_level_ref: admin_graphql_api_id
+      inventory_item_id: inventory_item_id
+      location_id: location_id
+      available: available
+      updated_at: updated_at
+actions:
+  # https://shopify.dev/docs/api/admin-graphql/latest/queries/order (read_orders; orders older than 60 days also need read_all_orders)
+  - name: get_order
+    label: {id: Ambil pesanan Shopify}
+    request:
+      method: POST
+      url: https://{auth.shop_domain}/admin/api/2026-10/graphql.json
+      headers:
+        X-Shopify-Access-Token: '{auth.access_token}'
+      body:
+        query: >-
+          query GetOrder($id: ID!) { order(id: $id) { id name createdAt updatedAt processedAt cancelledAt cancelReason
+          displayFinancialStatus displayFulfillmentStatus currencyCode test
+          currentTotalPriceSet { shopMoney { amount currencyCode } }
+          lineItems(first: 100) { nodes { id sku name quantity currentQuantity } } } }
+        variables:
+          id: '{input.order_id}'
+    input:
+      - {name: order_id, type: data, required: true, help: {id: 'Id global pesanan, misalnya gid://shopify/Order/1234567890 (order_ref dari trigger)'}}
+    output:
+      order: data.order
+      errors: "'errors' in response ? errors : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://shopify.dev/docs/api/admin-graphql/latest/queries/orders (search syntax: updated_at:>=2026-11-01T00:00:00Z,
+  # financial_status:paid). Page with after = end_cursor while has_next is true.
+  - name: list_orders
+    label: {id: Daftar pesanan Shopify}
+    request:
+      method: POST
+      url: https://{auth.shop_domain}/admin/api/2026-10/graphql.json
+      headers:
+        X-Shopify-Access-Token: '{auth.access_token}'
+      body:
+        query: >-
+          query ListOrders($first: Int!, $after: String, $query: String) { orders(first: $first, after: $after, query: $query,
+          sortKey: UPDATED_AT) { nodes { id name createdAt updatedAt processedAt cancelledAt displayFinancialStatus
+          displayFulfillmentStatus currencyCode test currentTotalPriceSet { shopMoney { amount currencyCode } }
+          lineItems(first: 100) { nodes { id sku name quantity currentQuantity } } }
+          pageInfo { hasNextPage endCursor } } }
+        variables:
+          first: '{input.first}'
+          after: '{input.after}'
+          query: '{input.query}'
+    input:
+      - {name: first, type: int, default: '50', help: {id: 'Jumlah per halaman, maks 250'}}
+      - {name: after, type: data, help: {id: 'Kursor halaman berikutnya (end_cursor)'}}
+      - {name: query, type: data, help: {id: 'Filter pencarian Shopify, misalnya updated_at:>=2026-11-01T00:00:00Z'}}
+    output:
+      orders: data.orders.nodes
+      has_next: data.orders.pageInfo.hasNextPage
+      end_cursor: data.orders.pageInfo.endCursor
+      errors: "'errors' in response ? errors : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://shopify.dev/docs/api/admin-graphql/latest/queries/inventoryItems (read_inventory, read_products): find the
+  # inventory item of a SKU and its stock per location, which inventory_set needs.
+  - name: find_inventory_item
+    label: {id: Cari item stok per SKU}
+    request:
+      method: POST
+      url: https://{auth.shop_domain}/admin/api/2026-10/graphql.json
+      headers:
+        X-Shopify-Access-Token: '{auth.access_token}'
+      body:
+        query: >-
+          query FindItem($query: String!) { inventoryItems(first: 5, query: $query) { nodes { id sku tracked
+          inventoryLevels(first: 20) { nodes { id location { id name } quantities(names: ["available"]) { name quantity } } } } } }
+        variables:
+          query: 'sku:"{input.sku}"'
+    input:
+      - {name: sku, type: data, required: true, help: {id: 'SKU varian, sama dengan sku barang di Rangka. Dikirim dalam tanda kutip supaya SKU berisi spasi atau tanda hubung dicari utuh'}}
+    output:
+      items: data.inventoryItems.nodes
+      errors: "'errors' in response ? errors : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://shopify.dev/docs/api/admin-graphql/latest/mutations/inventorySetQuantities (write_inventory)
+  # Sets the `available` quantity to an absolute number (never a delta). From API version 2026-04 the mutation must carry
+  # @idempotent(key:) and changeFromQuantity must be sent (null = no compare-and-swap, since Rangka is the master); both
+  # are in the query text below, so this action needs 2026-04 or later (the URL pins 2026-10). The answer is HTTP 200 even
+  # when refused: a non-empty user_errors (or errors) is a failed push and a flow MUST tell the owner.
+  # Use the numeric ids (the last part of the gid): inventory_item_id from find_inventory_item or the
+  # inventory_level_changed event, location_id likewise. revision is unique per push (the push time in milliseconds), as
+  # in marketplace/README.md rule 1; pass every input explicitly (the kernel builds the idempotency key before defaults).
+  - name: inventory_set
+    label: {id: Atur stok Shopify}
+    request:
+      method: POST
+      url: https://{auth.shop_domain}/admin/api/2026-10/graphql.json
+      headers:
+        X-Shopify-Access-Token: '{auth.access_token}'
+      body:
+        query: >-
+          mutation SetStock($item: ID!, $loc: ID!, $qty: Int!, $key: String!) { inventorySetQuantities(input: { name: "available",
+          reason: "correction", quantities: [{ inventoryItemId: $item, locationId: $loc, quantity: $qty, changeFromQuantity: null }] })
+          @idempotent(key: $key) { inventoryAdjustmentGroup { id changes { name delta } }
+          userErrors { field message code } } }
+        variables:
+          item: 'gid://shopify/InventoryItem/{input.inventory_item_id}'
+          loc: 'gid://shopify/Location/{input.location_id}'
+          qty: '{input.quantity}'
+          key: '{input.inventory_item_id}-{input.location_id}-{input.quantity}-{input.revision}'
+    input:
+      - {name: inventory_item_id, type: data, required: true, help: {id: 'Id angka item stok (bagian akhir gid://shopify/InventoryItem/...)'}}
+      - {name: location_id, type: data, required: true, help: {id: 'Id angka lokasi (bagian akhir gid://shopify/Location/...)'}}
+      - {name: quantity, type: int, required: true, help: {id: 'Jumlah tersedia, angka mutlak'}}
+      - {name: revision, type: data, required: true, help: {id: 'Unik tiap pengiriman, naik terus: waktu kirim dalam milidetik'}}
+    output:
+      adjustment_id: data.inventorySetQuantities.inventoryAdjustmentGroup.id
+      changes: data.inventorySetQuantities.inventoryAdjustmentGroup.changes
+      user_errors: data.inventorySetQuantities.userErrors
+      errors: "'errors' in response ? errors : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.inventory_item_id + ':' + input.location_id + ':' + string(input.quantity) + ':' + input.revision
+  # https://shopify.dev/docs/api/admin-graphql/latest/queries/products (read_products; search: sku:ABC, updated_at:>2026-11-01)
+  - name: list_products
+    label: {id: Daftar produk Shopify}
+    request:
+      method: POST
+      url: https://{auth.shop_domain}/admin/api/2026-10/graphql.json
+      headers:
+        X-Shopify-Access-Token: '{auth.access_token}'
+      body:
+        query: >-
+          query ListProducts($first: Int!, $after: String, $query: String) { products(first: $first, after: $after, query: $query) {
+          nodes { id title handle status vendor productType updatedAt variants(first: 50) { nodes { id sku price inventoryItem { id } } } }
+          pageInfo { hasNextPage endCursor } } }
+        variables:
+          first: '{input.first}'
+          after: '{input.after}'
+          query: '{input.query}'
+    input:
+      - {name: first, type: int, default: '50', help: {id: 'Jumlah per halaman, maks 250'}}
+      - {name: after, type: data, help: {id: 'Kursor halaman berikutnya (end_cursor)'}}
+      - {name: query, type: data, help: {id: 'Filter pencarian Shopify, misalnya sku:KAOS-001'}}
+    output:
+      products: data.products.nodes
+      has_next: data.products.pageInfo.hasNextPage
+      end_cursor: data.products.pageInfo.endCursor
+      errors: "'errors' in response ? errors : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://shopify.dev/docs/api/admin-graphql/latest/mutations/productCreate (write_products). Retries only on 429: no idempotency key, so a retry after a 5xx could create a duplicate. The product starts with its
+  # default variant; set its price and SKU with update_variant, and its stock with inventory_set.
+  - name: create_product
+    label: {id: Buat produk Shopify}
+    request:
+      method: POST
+      url: https://{auth.shop_domain}/admin/api/2026-10/graphql.json
+      headers:
+        X-Shopify-Access-Token: '{auth.access_token}'
+      body:
+        query: >-
+          mutation CreateProduct($product: ProductCreateInput!) { productCreate(product: $product) { product { id handle status
+          variants(first: 1) { nodes { id inventoryItem { id } } } } userErrors { field message } } }
+        variables:
+          product:
+            title: '{input.title}'
+            status: '{input.status}'
+            vendor: '{input.vendor}'
+            productType: '{input.product_type}'
+            descriptionHtml: '{input.description_html}'
+            tags: '{input.tags}'
+    input:
+      - {name: title, type: data, required: true}
+      - {name: status, type: data, default: "'DRAFT'", help: {id: 'ACTIVE, DRAFT atau ARCHIVED'}}
+      - {name: vendor, type: data}
+      - {name: product_type, type: data}
+      - {name: description_html, type: text}
+      - {name: tags, type: json, help: {id: 'Daftar teks, misalnya ["baru", "kaos"]'}}
+    output:
+      product_id: data.productCreate.product.id
+      handle: data.productCreate.product.handle
+      status: data.productCreate.product.status
+      variants: data.productCreate.product.variants.nodes
+      user_errors: data.productCreate.userErrors
+      errors: "'errors' in response ? errors : null"
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://shopify.dev/docs/api/admin-graphql/latest/mutations/productUpdate (write_products)
+  - name: update_product
+    label: {id: Ubah produk Shopify}
+    request:
+      method: POST
+      url: https://{auth.shop_domain}/admin/api/2026-10/graphql.json
+      headers:
+        X-Shopify-Access-Token: '{auth.access_token}'
+      body:
+        query: >-
+          mutation UpdateProduct($product: ProductUpdateInput!) { productUpdate(product: $product) { product { id handle status
+          updatedAt } userErrors { field message } } }
+        variables:
+          product:
+            id: '{input.product_id}'
+            title: '{input.title}'
+            status: '{input.status}'
+            vendor: '{input.vendor}'
+            productType: '{input.product_type}'
+            descriptionHtml: '{input.description_html}'
+            tags: '{input.tags}'
+    input:
+      - {name: product_id, type: data, required: true, help: {id: 'Id global produk, gid://shopify/Product/...'}}
+      - {name: title, type: data}
+      - {name: status, type: data, help: {id: 'ACTIVE, DRAFT atau ARCHIVED'}}
+      - {name: vendor, type: data}
+      - {name: product_type, type: data}
+      - {name: description_html, type: text}
+      - {name: tags, type: json, help: {id: 'Mengganti seluruh daftar tag'}}
+    output:
+      product_id: data.productUpdate.product.id
+      status: data.productUpdate.product.status
+      updated_at: data.productUpdate.product.updatedAt
+      user_errors: data.productUpdate.userErrors
+      errors: "'errors' in response ? errors : null"
+    retry: {max: 3, backoff: exponential, on: [500, 502, 503]}
+  # https://shopify.dev/docs/api/admin-graphql/latest/mutations/productVariantsBulkUpdate (write_products): the SKU of a
+  # variant is on its inventory item (InventoryItemInput.sku).
+  - name: update_variant
+    label: {id: 'Ubah varian Shopify (harga, SKU)'}
+    request:
+      method: POST
+      url: https://{auth.shop_domain}/admin/api/2026-10/graphql.json
+      headers:
+        X-Shopify-Access-Token: '{auth.access_token}'
+      body:
+        query: >-
+          mutation UpdateVariant($productId: ID!, $variants: [ProductVariantsBulkInput!]!) { productVariantsBulkUpdate(productId: $productId,
+          variants: $variants) { productVariants { id sku price } userErrors { field message } } }
+        variables:
+          productId: '{input.product_id}'
+          variants:
+            - id: '{input.variant_id}'
+              price: '{input.price}'
+              barcode: '{input.barcode}'
+              inventoryItem:
+                sku: '{input.sku}'
+    input:
+      - {name: product_id, type: data, required: true, help: {id: 'gid://shopify/Product/...'}}
+      - {name: variant_id, type: data, required: true, help: {id: 'gid://shopify/ProductVariant/...'}}
+      - {name: price, type: data, help: {id: 'Harga jual sebagai teks, misalnya 150000.00'}}
+      - {name: sku, type: data}
+      - {name: barcode, type: data}
+    output:
+      variants: data.productVariantsBulkUpdate.productVariants
+      user_errors: data.productVariantsBulkUpdate.userErrors
+      errors: "'errors' in response ? errors : null"
+    retry: {max: 3, backoff: exponential, on: [500, 502, 503]}
+  # https://shopify.dev/docs/api/admin-graphql/latest/mutations/webhookSubscriptionCreate: registers the callback for a
+  # topic. The webhook secret is the app's client secret (auth.client_secret). Topic is the enum value (ORDERS_CREATE,
+  # ORDERS_PAID, ORDERS_FULFILLED, ORDERS_CANCELLED, ORDERS_UPDATED, PRODUCTS_CREATE, PRODUCTS_UPDATE, INVENTORY_LEVELS_UPDATE).
+  - name: subscribe_webhook
+    label: {id: Daftarkan webhook Shopify}
+    request:
+      method: POST
+      url: https://{auth.shop_domain}/admin/api/2026-10/graphql.json
+      headers:
+        X-Shopify-Access-Token: '{auth.access_token}'
+      body:
+        query: >-
+          mutation Subscribe($topic: WebhookSubscriptionTopic!, $sub: WebhookSubscriptionInput!) { webhookSubscriptionCreate(topic: $topic,
+          webhookSubscription: $sub) { webhookSubscription { id topic uri } userErrors { field message } } }
+        variables:
+          topic: '{input.topic}'
+          sub:
+            uri: '{input.callback_url}'
+            format: JSON
+    input:
+      - {name: topic, type: data, required: true, help: {id: 'Contoh ORDERS_PAID, PRODUCTS_UPDATE, INVENTORY_LEVELS_UPDATE'}}
+      - {name: callback_url, type: data, required: true, help: {id: 'https://<kernel>/hooks/<org>/shopify/<trigger>'}}
+    output:
+      subscription_id: data.webhookSubscriptionCreate.webhookSubscription.id
+      user_errors: data.webhookSubscriptionCreate.userErrors
+      errors: "'errors' in response ? errors : null"
+    retry: {max: 3, backoff: exponential, on: [500, 502, 503]}
+limits:
+  rate: 'points per query cost (the sample shows a 1000 point bucket restoring 50 a second); THROTTLED comes back as HTTP 200'
+  note: {id: 'Webhook: Shopify menjawab 200 dalam 5 detik; 8 kali gagal berturut-turut menghapus langganan yang dibuat lewat API'}
+experimental:
+  hosts_needed: a wildcard (*.myshopify.com) or an auth-derived host in hosts:, because every shop has its own host
+  refresh:
+    note: Dev Dashboard apps get a 24 hour token from the client credentials grant, not a pasted permanent token
+    request: {method: POST, url: 'https://<shop_domain>/admin/oauth/access_token', body: 'application/x-www-form-urlencoded: grant_type=client_credentials, client_id, client_secret (no scope parameter)'}
+    output: {access_token: access_token, expires_in: expires_in}
+    needs: [form request bodies, a client_credentials grant in oauth.go, client_id as an auth field]
+  graphql_errors: the kernel's retry and on_error read HTTP status only; a throttle (errors[].extensions.code THROTTLED) and a refused mutation come back as HTTP 200

@@ -1,0 +1,355 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# WooCommerce (a store on the owner's own WordPress site): read orders, update an order's status, manage products, push
+# stock, and receive order and product webhooks. REST API v3 (/wp-json/wc/v3).
+# Docs (read 27 Nov 2026): https://woocommerce.github.io/woocommerce-rest-api-docs/
+#   authentication  #authentication  (HTTP Basic with the consumer key as user and the consumer secret as password over HTTPS;
+#                   the same page documents the keys as query parameters consumer_key and consumer_secret over HTTPS)
+#   webhooks        #webhooks (topics, headers, X-WC-Webhook-Signature, delivery and the disabling after 5 failures)
+#   orders #order-properties, products #product-properties, variations #product-variation-properties
+#
+# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-SITE HOST: the API lives on the owner's own domain, entered as the auth field
+# site_host. The kernel matches a request host exactly against hosts: (render.go allowedHosts) and refuses to send a secret
+# to a host it cannot match, so this connector declares NO hosts: (as infobip), and the keys are refused until hosts:
+# accepts an auth-derived host (experimental.hosts_needed). Sites also need pretty permalinks for /wp-json/ to resolve.
+#
+# AUTH GAP, query keys instead of Basic: auth.type basic uses the first secret field as the user name and an EMPTY password
+# (render.go), while WooCommerce Basic needs the secret as the password. So every action sends consumer_key and
+# consumer_secret as query parameters, the documented HTTPS alternative, with allow_secret_in: [query] (validator warning
+# accepted). Both are over https, and a secret in a URL can end up in the site's access log: use a key with the least
+# permission each task needs (Read for the poll-only use, Read/Write for stock and status writes).
+#
+# Webhooks: verify is HMAC-SHA256 of the raw body, base64, in X-WC-Webhook-Signature, keyed with the webhook's own secret
+# (auth.webhook_secret: type the same string in the Secret box of every webhook). The signature covers the whole body, so it
+# is a real verification (rule 11) and the order flags (paid, cancelled, ...) are real. The topic is a header (X-WC-Webhook-Topic)
+# the kernel cannot read in emit, so each trigger emits the resource's STATE and flows filter on flags: register order.created
+# and order.updated at one URL (the order trigger), product.created and product.updated at another. Webhook creation also
+# sends a "ping" whose body is form-urlencoded (webhook_id=<id>); the kernel refuses a non-JSON body, which only means
+# the ping shows as failed in WooCommerce. *.deleted topics send only the id and are not covered.
+# Delivery is at least once and WooCommerce disables a webhook after 5 consecutive non-2xx answers, so keep the answer fast;
+# the kernel drops an event whose emitted values are all unchanged, and flows keep an idempotency key (channel + order_id + status).
+#
+# Rangka mapping (marketplace/README.md where it fits): Rangka is the stock master (set_stock is an absolute number computed
+# in Rangka); an order is `sold` when it can be shipped (status processing, paid, or completed); no buyer data is read or
+# emitted (billing, shipping, customer_* and ip keys are never touched).
+name: woocommerce
+label: {id: WooCommerce}
+summary:
+  id: Ambil pesanan toko WooCommerce, ubah status pesanan, kelola produk, kirim stok, terima kabar pesanan dan produk.
+  en: Read WooCommerce orders, update order status, manage products, push stock, receive order and product webhooks.
+category: sales
+icon: store-2-line
+version: 0.1.0
+vendor: WooCommerce
+docs: https://woocommerce.github.io/woocommerce-rest-api-docs/
+auth:
+  type: token
+  fields:
+    - name: consumer_key
+      label: {id: Consumer key}
+      secret: true
+      required: true
+      help: {id: 'WooCommerce > Settings > Advanced > REST API > Add key (ck_...). Izin Read/Write bila stok atau status dikirim'}
+    - name: consumer_secret
+      label: {id: Consumer secret}
+      secret: true
+      required: true
+      help: {id: 'Dari layar yang sama (cs_...), hanya tampil sekali'}
+    - name: webhook_secret
+      label: {id: Secret webhook}
+      secret: true
+      required: true
+      help: {id: 'Teks bebas yang sama dengan kolom Secret di setiap webhook (WooCommerce > Settings > Advanced > Webhooks)'}
+    - name: site_host
+      label: {id: Alamat situs}
+      required: true
+      help: {id: 'Domain situs WordPress, misalnya toko.contoh.co.id (tanpa https://), HTTPS wajib'}
+triggers:
+  # order.created and order.updated (one URL). The payload is the order exactly as GET /orders/<id> returns it.
+  # status: pending, processing, on-hold, completed, cancelled, refunded, failed (trash).
+  # sold: processing (paid, to be packed) or completed. A cash-on-delivery or bank-transfer order waiting on payment is
+  # pending or on-hold, so flows read payment_method for those (marketplace rule 2); failed and trash are none.
+  - name: order_event
+    label: {id: Pesanan WooCommerce baru atau berubah, en: WooCommerce order created or updated}
+    via: webhook
+    verify:
+      signature:
+        header: X-WC-Webhook-Signature
+        alg: hmac-sha256
+        key: webhook_secret
+        encoding: base64
+    emit:
+      channel: "'woocommerce'"
+      order_id: id
+      order_number: number
+      status: status
+      sold: "status == 'processing' || status == 'completed'"
+      # date_paid_gmt stays set on a refunded, cancelled or failed order, so those are excluded: paid means "paid and still standing"
+      paid: "date_paid_gmt != null && status != 'refunded' && status != 'cancelled' && status != 'failed'"
+      fulfilled: "status == 'completed'"
+      cancelled: "status == 'cancelled'"
+      refunded: "status == 'refunded'"
+      payment_method: payment_method
+      currency: currency
+      # a decimal text ("150000"); a flow converts with double()
+      buyer_total: total
+      created_at: date_created_gmt
+      paid_at: date_paid_gmt
+      completed_at: date_completed_gmt
+      updated_at: date_modified_gmt
+      lines: line_items
+  # product.created and product.updated (one URL). The payload is the product as GET /products/<id> returns it.
+  - name: product_event
+    label: {id: Produk WooCommerce baru atau berubah, en: WooCommerce product created or updated}
+    via: webhook
+    verify:
+      signature:
+        header: X-WC-Webhook-Signature
+        alg: hmac-sha256
+        key: webhook_secret
+        encoding: base64
+    emit:
+      product_id: id
+      name: name
+      sku: sku
+      status: status
+      type: type
+      regular_price: regular_price
+      manage_stock: manage_stock
+      stock_quantity: stock_quantity
+      stock_status: stock_status
+      updated_at: date_modified_gmt
+actions:
+  # https://woocommerce.github.io/woocommerce-rest-api-docs/#retrieve-an-order  (GET /wp-json/wc/v3/orders/<id>)
+  - name: get_order
+    label: {id: Ambil pesanan WooCommerce}
+    request:
+      method: GET
+      url: https://{auth.site_host}/wp-json/wc/v3/orders/{input.order_id}
+      query:
+        consumer_key: '{auth.consumer_key}'
+        consumer_secret: '{auth.consumer_secret}'
+    input:
+      - {name: order_id, type: data, required: true, help: {id: 'Id pesanan (bukan nomor pesanan bila situs memakai nomor kustom)'}}
+    output:
+      order_id: id
+      order_number: number
+      status: status
+      currency: currency
+      buyer_total: total
+      payment_method: payment_method
+      created_at: date_created_gmt
+      paid_at: date_paid_gmt
+      completed_at: date_completed_gmt
+      updated_at: date_modified_gmt
+      lines: line_items
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    allow_secret_in: [query]
+  # https://woocommerce.github.io/woocommerce-rest-api-docs/#list-all-orders  (GET /wp-json/wc/v3/orders; total in the X-WP-Total and X-WP-TotalPages headers, which the kernel does not expose: page until count is below per_page)
+  # The answer is a bare JSON list; `size(response) >= 0 ? response : null` is the list itself (written so the fixture checker, which has no bare `response` path, can read it).
+  - name: list_orders
+    label: {id: Daftar pesanan WooCommerce}
+    request:
+      method: GET
+      url: https://{auth.site_host}/wp-json/wc/v3/orders
+      query:
+        consumer_key: '{auth.consumer_key}'
+        consumer_secret: '{auth.consumer_secret}'
+        status: '{input.status}'
+        modified_after: '{input.modified_after}'
+        page: '{input.page}'
+        per_page: '{input.per_page}'
+        orderby: 'modified'
+        order: 'asc'
+    input:
+      - {name: status, type: data, help: {id: 'any, pending, processing, on-hold, completed, cancelled, refunded, failed'}}
+      - {name: modified_after, type: data, help: {id: 'Waktu ISO 8601, hanya pesanan yang berubah setelahnya'}}
+      - {name: page, type: int, default: '1'}
+      - {name: per_page, type: int, default: '50', help: {id: 'Maks 100'}}
+    output:
+      orders: "size(response) >= 0 ? response : null"
+      count: size(response)
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    allow_secret_in: [query]
+  # https://woocommerce.github.io/woocommerce-rest-api-docs/#update-an-order  (PUT /wp-json/wc/v3/orders/<id>, body {status})
+  - name: update_order_status
+    label: {id: Ubah status pesanan WooCommerce}
+    request:
+      method: PUT
+      url: https://{auth.site_host}/wp-json/wc/v3/orders/{input.order_id}
+      query:
+        consumer_key: '{auth.consumer_key}'
+        consumer_secret: '{auth.consumer_secret}'
+      body:
+        status: '{input.status}'
+    input:
+      - {name: order_id, type: data, required: true}
+      - {name: status, type: data, required: true, help: {id: 'pending, processing, on-hold, completed, cancelled, refunded, failed'}}
+      - {name: revision, type: data, required: true, help: {id: 'Unik tiap perubahan (waktu kirim dalam milidetik), supaya perpindahan status yang berulang tidak dibuang sebagai duplikat'}}
+    output:
+      order_id: id
+      status: status
+      updated_at: date_modified_gmt
+    retry: {max: 3, backoff: exponential, on: [500, 502, 503]}
+    idempotency: input.order_id + ':' + input.status + ':' + input.revision
+    allow_secret_in: [query]
+  # https://woocommerce.github.io/woocommerce-rest-api-docs/#list-all-products  (GET /wp-json/wc/v3/products; filters sku, search, modified_after, stock_status)
+  # A bare JSON list, read as in list_orders.
+  - name: list_products
+    label: {id: Daftar produk WooCommerce}
+    request:
+      method: GET
+      url: https://{auth.site_host}/wp-json/wc/v3/products
+      query:
+        consumer_key: '{auth.consumer_key}'
+        consumer_secret: '{auth.consumer_secret}'
+        sku: '{input.sku}'
+        search: '{input.search}'
+        modified_after: '{input.modified_after}'
+        page: '{input.page}'
+        per_page: '{input.per_page}'
+    input:
+      - {name: sku, type: data, help: {id: 'SKU persis'}}
+      - {name: search, type: data}
+      - {name: modified_after, type: data, help: {id: 'Waktu ISO 8601'}}
+      - {name: page, type: int, default: '1'}
+      - {name: per_page, type: int, default: '50', help: {id: 'Maks 100'}}
+    output:
+      products: "size(response) >= 0 ? response : null"
+      count: size(response)
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    allow_secret_in: [query]
+  # https://woocommerce.github.io/woocommerce-rest-api-docs/#create-a-product  (POST /wp-json/wc/v3/products)
+  # Retries only on 429: WooCommerce has no idempotency key, so a retry after a 5xx could create a duplicate product.
+  - name: create_product
+    label: {id: Buat produk WooCommerce}
+    request:
+      method: POST
+      url: https://{auth.site_host}/wp-json/wc/v3/products
+      query:
+        consumer_key: '{auth.consumer_key}'
+        consumer_secret: '{auth.consumer_secret}'
+      body:
+        name: '{input.name}'
+        type: '{input.type}'
+        status: '{input.status}'
+        sku: '{input.sku}'
+        regular_price: '{input.regular_price}'
+        description: '{input.description}'
+        manage_stock: '{input.manage_stock}'
+        stock_quantity: '{input.stock_quantity}'
+    input:
+      - {name: name, type: data, required: true}
+      - {name: type, type: data, default: "'simple'", help: {id: 'simple, grouped, external atau variable'}}
+      - {name: status, type: data, default: "'draft'", help: {id: 'draft, pending, private atau publish'}}
+      - {name: sku, type: data}
+      - {name: regular_price, type: data, help: {id: 'Teks, misalnya 75000'}}
+      - {name: description, type: text}
+      - {name: manage_stock, type: bool}
+      - {name: stock_quantity, type: int}
+    output:
+      product_id: id
+      name: name
+      sku: sku
+      status: status
+      type: type
+      regular_price: regular_price
+      manage_stock: manage_stock
+      stock_quantity: stock_quantity
+      stock_status: stock_status
+      updated_at: date_modified_gmt
+    retry: {max: 3, backoff: exponential, on: [429]}
+    allow_secret_in: [query]
+  # https://woocommerce.github.io/woocommerce-rest-api-docs/#update-a-product  (PUT /wp-json/wc/v3/products/<id>)
+  - name: update_product
+    label: {id: Ubah produk WooCommerce}
+    request:
+      method: PUT
+      url: https://{auth.site_host}/wp-json/wc/v3/products/{input.product_id}
+      query:
+        consumer_key: '{auth.consumer_key}'
+        consumer_secret: '{auth.consumer_secret}'
+      body:
+        name: '{input.name}'
+        status: '{input.status}'
+        sku: '{input.sku}'
+        regular_price: '{input.regular_price}'
+        description: '{input.description}'
+    input:
+      - {name: product_id, type: data, required: true}
+      - {name: name, type: data}
+      - {name: status, type: data, help: {id: 'draft, pending, private atau publish'}}
+      - {name: sku, type: data}
+      - {name: regular_price, type: data}
+      - {name: description, type: text}
+    output:
+      product_id: id
+      name: name
+      sku: sku
+      status: status
+      type: type
+      regular_price: regular_price
+      manage_stock: manage_stock
+      stock_quantity: stock_quantity
+      stock_status: stock_status
+      updated_at: date_modified_gmt
+    retry: {max: 3, backoff: exponential, on: [500, 502, 503]}
+    allow_secret_in: [query]
+  # https://woocommerce.github.io/woocommerce-rest-api-docs/#update-a-product  (PUT /wp-json/wc/v3/products/<id>, body manage_stock and stock_quantity)
+  # Absolute quantity, never a delta (Rangka is the stock master, marketplace/README.md rule 1). revision is unique per push; it is not in the
+  #   request (WooCommerce has no idempotency key), only in the kernel's idempotency key, so a retried job is sent once and every new push is sent.
+  - name: set_stock
+    label: {id: Atur stok produk WooCommerce}
+    request:
+      method: PUT
+      url: https://{auth.site_host}/wp-json/wc/v3/products/{input.product_id}
+      query:
+        consumer_key: '{auth.consumer_key}'
+        consumer_secret: '{auth.consumer_secret}'
+      body:
+        manage_stock: true
+        stock_quantity: '{input.quantity}'
+    input:
+      - {name: product_id, type: data, required: true}
+      - {name: quantity, type: int, required: true, help: {id: 'Jumlah stok, angka mutlak'}}
+      - {name: revision, type: data, required: true, help: {id: 'Unik tiap pengiriman, naik terus: waktu kirim dalam milidetik'}}
+    output:
+      product_id: id
+      manage_stock: manage_stock
+      stock_quantity: stock_quantity
+      stock_status: stock_status
+      updated_at: date_modified_gmt
+    retry: {max: 3, backoff: exponential, on: [500, 502, 503]}
+    idempotency: input.product_id + ':' + string(input.quantity) + ':' + input.revision
+    allow_secret_in: [query]
+  # https://woocommerce.github.io/woocommerce-rest-api-docs/#update-a-product-variation  (PUT /wp-json/wc/v3/products/<product_id>/variations/<id>)
+  - name: set_variation_stock
+    label: {id: Atur stok varian WooCommerce}
+    request:
+      method: PUT
+      url: https://{auth.site_host}/wp-json/wc/v3/products/{input.product_id}/variations/{input.variation_id}
+      query:
+        consumer_key: '{auth.consumer_key}'
+        consumer_secret: '{auth.consumer_secret}'
+      body:
+        manage_stock: true
+        stock_quantity: '{input.quantity}'
+    input:
+      - {name: product_id, type: data, required: true, help: {id: 'Id produk induk'}}
+      - {name: variation_id, type: data, required: true}
+      - {name: quantity, type: int, required: true, help: {id: 'Jumlah stok, angka mutlak'}}
+      - {name: revision, type: data, required: true, help: {id: 'Unik tiap pengiriman, naik terus: waktu kirim dalam milidetik'}}
+    output:
+      variation_id: id
+      sku: sku
+      manage_stock: manage_stock
+      stock_quantity: stock_quantity
+      stock_status: stock_status
+    retry: {max: 3, backoff: exponential, on: [500, 502, 503]}
+    idempotency: input.product_id + ':' + input.variation_id + ':' + string(input.quantity) + ':' + input.revision
+    allow_secret_in: [query]
+limits:
+  rate: not published
+  note: {id: 'Webhook dinonaktifkan WooCommerce setelah 5 kali gagal berturut-turut (bukan 2xx)'}
+experimental:
+  hosts_needed: 'an auth-derived host in hosts: (the site_host auth field), because every site has its own domain'
+  basic_auth: 'auth.type basic with a user (consumer_key) and a password (consumer_secret); the kernel basic sends the first secret with an empty password'

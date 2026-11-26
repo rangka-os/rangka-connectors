@@ -1,0 +1,25 @@
+{
+  "data": {
+    "productVariantsBulkUpdate": {
+      "productVariants": [
+        {
+          "id": "gid://shopify/ProductVariant/642667041472713922",
+          "sku": "KAOS-001",
+          "price": "80000.00"
+        }
+      ],
+      "userErrors": []
+    }
+  },
+  "extensions": {
+    "cost": {
+      "requestedQueryCost": 12,
+      "actualQueryCost": 8,
+      "throttleStatus": {
+        "maximumAvailable": 1000.0,
+        "currentlyAvailable": 992,
+        "restoreRate": 50.0
+      }
+    }
+  }
+}

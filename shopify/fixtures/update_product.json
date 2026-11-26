@@ -1,0 +1,24 @@
+{
+  "data": {
+    "productUpdate": {
+      "product": {
+        "id": "gid://shopify/Product/788032119674292922",
+        "handle": "kaos-contoh",
+        "status": "ACTIVE",
+        "updatedAt": "2026-11-27T03:00:00Z"
+      },
+      "userErrors": []
+    }
+  },
+  "extensions": {
+    "cost": {
+      "requestedQueryCost": 12,
+      "actualQueryCost": 8,
+      "throttleStatus": {
+        "maximumAvailable": 1000.0,
+        "currentlyAvailable": 992,
+        "restoreRate": 50.0
+      }
+    }
+  }
+}

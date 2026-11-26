@@ -1,0 +1,21 @@
+{
+  "admin_graphql_api_id": "gid://shopify/Product/788032119674292922",
+  "id": 788032119674292922,
+  "title": "Kaos contoh",
+  "handle": "kaos-contoh",
+  "status": "archived",
+  "vendor": "Toko Contoh",
+  "product_type": "Pakaian",
+  "tags": "baru, kaos",
+  "updated_at": "2026-11-26T09:00:00+07:00",
+  "variants": [
+    {
+      "admin_graphql_api_id": "gid://shopify/ProductVariant/642667041472713922",
+      "id": 642667041472713922,
+      "sku": "KAOS-001",
+      "price": "75000.00",
+      "inventory_item_id": 271878346596884015,
+      "inventory_quantity": 10
+    }
+  ]
+}

@@ -1,0 +1,142 @@
+{
+  "order_event.json": {
+    "channel": "woocommerce",
+    "order_id": 727,
+    "order_number": "727",
+    "currency": "IDR",
+    "buyer_total": "150000",
+    "status": "pending",
+    "sold": false,
+    "paid": false,
+    "fulfilled": false,
+    "cancelled": false,
+    "refunded": false,
+    "paid_at": null,
+    "completed_at": null,
+    "payment_method": "bacs"
+  },
+  "order_event_processing.json": {
+    "channel": "woocommerce",
+    "order_id": 727,
+    "order_number": "727",
+    "currency": "IDR",
+    "buyer_total": "150000",
+    "status": "processing",
+    "sold": true,
+    "paid": true,
+    "fulfilled": false,
+    "cancelled": false,
+    "refunded": false,
+    "payment_method": "midtrans"
+  },
+  "order_event_completed.json": {
+    "channel": "woocommerce",
+    "order_id": 727,
+    "order_number": "727",
+    "currency": "IDR",
+    "buyer_total": "150000",
+    "status": "completed",
+    "sold": true,
+    "paid": true,
+    "fulfilled": true,
+    "cancelled": false,
+    "refunded": false
+  },
+  "order_event_cancelled.json": {
+    "channel": "woocommerce",
+    "order_id": 727,
+    "order_number": "727",
+    "currency": "IDR",
+    "buyer_total": "150000",
+    "status": "cancelled",
+    "sold": false,
+    "paid": false,
+    "cancelled": true,
+    "refunded": false
+  },
+  "order_event_refunded.json": {
+    "channel": "woocommerce",
+    "order_id": 727,
+    "order_number": "727",
+    "currency": "IDR",
+    "buyer_total": "150000",
+    "status": "refunded",
+    "sold": false,
+    "paid": false,
+    "cancelled": false,
+    "refunded": true
+  },
+  "order_event_onhold_cod.json": {
+    "channel": "woocommerce",
+    "order_id": 727,
+    "order_number": "727",
+    "currency": "IDR",
+    "buyer_total": "150000",
+    "status": "on-hold",
+    "sold": false,
+    "paid": false,
+    "payment_method": "cod"
+  },
+  "order_event_failed.json": {
+    "channel": "woocommerce",
+    "order_id": 727,
+    "order_number": "727",
+    "currency": "IDR",
+    "buyer_total": "150000",
+    "status": "failed",
+    "sold": false,
+    "paid": false,
+    "cancelled": false
+  },
+  "product_event.json": {
+    "product_id": 93,
+    "sku": "KAOS-001",
+    "status": "publish",
+    "manage_stock": true,
+    "stock_quantity": 10,
+    "stock_status": "instock"
+  },
+  "product_event_nostock.json": {
+    "manage_stock": false,
+    "stock_quantity": null,
+    "stock_status": "outofstock"
+  },
+  "get_order.json": {
+    "order_id": 727,
+    "status": "processing",
+    "buyer_total": "150000",
+    "completed_at": null
+  },
+  "list_orders.json": {
+    "count": 2
+  },
+  "update_order_status.json": {
+    "order_id": 727,
+    "status": "completed"
+  },
+  "list_products.json": {
+    "count": 1
+  },
+  "create_product.json": {
+    "product_id": 94,
+    "status": "draft",
+    "sku": "KAOS-002",
+    "stock_quantity": null
+  },
+  "update_product.json": {
+    "regular_price": "80000"
+  },
+  "set_stock.json": {
+    "product_id": 93,
+    "manage_stock": true,
+    "stock_quantity": 7
+  },
+  "set_stock_outofstock.json": {
+    "stock_quantity": 0,
+    "stock_status": "outofstock"
+  },
+  "set_variation_stock.json": {
+    "variation_id": 733,
+    "stock_quantity": 4
+  }
+}

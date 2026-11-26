@@ -1,0 +1,13 @@
+{
+  "id": 93,
+  "name": "Kaos contoh",
+  "type": "simple",
+  "status": "publish",
+  "sku": "KAOS-001",
+  "regular_price": "75000",
+  "price": "75000",
+  "manage_stock": false,
+  "stock_quantity": null,
+  "stock_status": "outofstock",
+  "date_modified_gmt": "2026-11-26T02:00:00"
+}

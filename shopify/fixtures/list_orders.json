@@ -1,0 +1,52 @@
+{
+  "data": {
+    "orders": {
+      "nodes": [
+        {
+          "id": "gid://shopify/Order/820982911946154508",
+          "name": "#1001",
+          "createdAt": "2026-11-26T02:15:00Z",
+          "updatedAt": "2026-11-26T02:20:00Z",
+          "processedAt": "2026-11-26T02:15:00Z",
+          "cancelledAt": null,
+          "displayFinancialStatus": "PAID",
+          "displayFulfillmentStatus": "UNFULFILLED",
+          "currencyCode": "IDR",
+          "test": false,
+          "currentTotalPriceSet": {
+            "shopMoney": {
+              "amount": "150000.0",
+              "currencyCode": "IDR"
+            }
+          },
+          "lineItems": {
+            "nodes": [
+              {
+                "id": "gid://shopify/LineItem/487817672276298554",
+                "sku": "KAOS-001",
+                "name": "Kaos contoh",
+                "quantity": 2,
+                "currentQuantity": 2
+              }
+            ]
+          }
+        }
+      ],
+      "pageInfo": {
+        "hasNextPage": true,
+        "endCursor": "eyJsYXN0X2lkIjoxMjM0NTY3ODkwfQ=="
+      }
+    }
+  },
+  "extensions": {
+    "cost": {
+      "requestedQueryCost": 12,
+      "actualQueryCost": 8,
+      "throttleStatus": {
+        "maximumAvailable": 1000.0,
+        "currentlyAvailable": 992,
+        "restoreRate": 50.0
+      }
+    }
+  }
+}

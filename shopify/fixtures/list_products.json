@@ -1,0 +1,44 @@
+{
+  "data": {
+    "products": {
+      "nodes": [
+        {
+          "id": "gid://shopify/Product/788032119674292922",
+          "title": "Kaos contoh",
+          "handle": "kaos-contoh",
+          "status": "ACTIVE",
+          "vendor": "Toko Contoh",
+          "productType": "Pakaian",
+          "updatedAt": "2026-11-26T02:00:00Z",
+          "variants": {
+            "nodes": [
+              {
+                "id": "gid://shopify/ProductVariant/642667041472713922",
+                "sku": "KAOS-001",
+                "price": "75000.00",
+                "inventoryItem": {
+                  "id": "gid://shopify/InventoryItem/271878346596884015"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": "eyJsYXN0X2lkIjo3ODh9"
+      }
+    }
+  },
+  "extensions": {
+    "cost": {
+      "requestedQueryCost": 12,
+      "actualQueryCost": 8,
+      "throttleStatus": {
+        "maximumAvailable": 1000.0,
+        "currentlyAvailable": 992,
+        "restoreRate": 50.0
+      }
+    }
+  }
+}

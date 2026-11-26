@@ -1,0 +1,31 @@
+{
+  "data": {
+    "inventorySetQuantities": {
+      "inventoryAdjustmentGroup": {
+        "id": "gid://shopify/InventoryAdjustmentGroup/1234",
+        "changes": [
+          {
+            "name": "available",
+            "delta": 41
+          },
+          {
+            "name": "on_hand",
+            "delta": 41
+          }
+        ]
+      },
+      "userErrors": []
+    }
+  },
+  "extensions": {
+    "cost": {
+      "requestedQueryCost": 12,
+      "actualQueryCost": 8,
+      "throttleStatus": {
+        "maximumAvailable": 1000.0,
+        "currentlyAvailable": 992,
+        "restoreRate": 50.0
+      }
+    }
+  }
+}

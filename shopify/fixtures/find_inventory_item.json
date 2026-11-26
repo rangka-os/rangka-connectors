@@ -1,0 +1,41 @@
+{
+  "data": {
+    "inventoryItems": {
+      "nodes": [
+        {
+          "id": "gid://shopify/InventoryItem/271878346596884015",
+          "sku": "KAOS-001",
+          "tracked": true,
+          "inventoryLevels": {
+            "nodes": [
+              {
+                "id": "gid://shopify/InventoryLevel/24826418?inventory_item_id=271878346596884015",
+                "location": {
+                  "id": "gid://shopify/Location/24826418",
+                  "name": "Gudang contoh"
+                },
+                "quantities": [
+                  {
+                    "name": "available",
+                    "quantity": 10
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "extensions": {
+    "cost": {
+      "requestedQueryCost": 12,
+      "actualQueryCost": 8,
+      "throttleStatus": {
+        "maximumAvailable": 1000.0,
+        "currentlyAvailable": 992,
+        "restoreRate": 50.0
+      }
+    }
+  }
+}

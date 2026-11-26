@@ -1,0 +1,13 @@
+{
+  "id": 94,
+  "name": "Kaos baru",
+  "type": "simple",
+  "status": "draft",
+  "sku": "KAOS-002",
+  "regular_price": "75000",
+  "price": "75000",
+  "manage_stock": false,
+  "stock_quantity": null,
+  "stock_status": "instock",
+  "date_modified_gmt": "2026-11-26T02:00:00"
+}
