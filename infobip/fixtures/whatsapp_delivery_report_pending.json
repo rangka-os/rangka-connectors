@@ -1,0 +1,60 @@
+{
+ "results": [
+  {
+   "bulkId": "",
+   "messageId": "INV-CONTOH-0001:1",
+   "to": "6281200000001",
+   "sentAt": "2026-11-26T10:00:00.000+0000",
+   "doneAt": "2026-11-26T10:00:03.000+0000",
+   "messageCount": 1,
+   "callbackData": "contoh",
+   "price": {
+    "pricePerMessage": 0,
+    "currency": "IDR"
+   },
+   "status": {
+    "id": 7,
+    "groupId": 1,
+    "groupName": "PENDING",
+    "name": "PENDING_ENROUTE",
+    "description": "Message sent to next instance"
+   },
+   "error": {
+    "id": 0,
+    "name": "NO_ERROR",
+    "description": "No Error",
+    "groupId": 0,
+    "groupName": "OK",
+    "permanent": false
+   }
+  }
+ ],
+ "item": {
+  "bulkId": "",
+  "messageId": "INV-CONTOH-0001:1",
+  "to": "6281200000001",
+  "sentAt": "2026-11-26T10:00:00.000+0000",
+  "doneAt": "2026-11-26T10:00:03.000+0000",
+  "messageCount": 1,
+  "callbackData": "contoh",
+  "price": {
+   "pricePerMessage": 0,
+   "currency": "IDR"
+  },
+  "status": {
+   "id": 7,
+   "groupId": 1,
+   "groupName": "PENDING",
+   "name": "PENDING_ENROUTE",
+   "description": "Message sent to next instance"
+  },
+  "error": {
+   "id": 0,
+   "name": "NO_ERROR",
+   "description": "No Error",
+   "groupId": 0,
+   "groupName": "OK",
+   "permanent": false
+  }
+ }
+}

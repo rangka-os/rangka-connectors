@@ -1,0 +1,50 @@
+{
+ "whatsapp_message_received.json": {
+  "message_ref": "wamid.CONTOH0001",
+  "from": "6281200000001",
+  "text": "Terima kasih",
+  "message_type": "TEXT",
+  "profile_name": "Pelanggan Contoh"
+ },
+ "whatsapp_message_received_image.json": {
+  "message_ref": "wamid.CONTOH0002",
+  "text": null,
+  "message_type": "IMAGE"
+ },
+ "whatsapp_delivery_report.json": {
+  "message_ref": "INV-CONTOH-0001:1",
+  "status_group": "DELIVERED",
+  "delivered": false,
+  "read": false,
+  "failed": false,
+  "error_code": "NO_ERROR"
+ },
+ "whatsapp_delivery_report_failed.json": {
+  "status_group": "UNDELIVERABLE",
+  "delivered": false,
+  "read": false,
+  "failed": false,
+  "error_code": "EC_MESSAGE_UNDELIVERABLE",
+  "error": "Message undeliverable"
+ },
+ "whatsapp_delivery_report_pending.json": {
+  "status_group": "PENDING",
+  "delivered": false,
+  "read": false,
+  "failed": false
+ },
+ "whatsapp_seen_report.json": {
+  "message_ref": "INV-CONTOH-0001:1",
+  "delivered": false,
+  "read": false,
+  "failed": false
+ },
+ "whatsapp_send_template.json": {
+  "message_ref": "INV-CONTOH-0001:1",
+  "status": "PENDING"
+ },
+ "whatsapp_send_text.json": {
+  "message_ref": "INV-CONTOH-0002:1",
+  "status": "PENDING"
+ }
+}

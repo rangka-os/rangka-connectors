@@ -1,0 +1,16 @@
+{
+ "id": "69282478274a880fe782b2d9",
+ "whatsappMessageId": "wamid.CONTOH0002",
+ "conversationId": "conv-contoh-1",
+ "ticketId": "tiket-contoh-1",
+ "timestamp": "1795600100",
+ "channelId": null,
+ "channelPhoneNumber": "6281200000000",
+ "eventType": "sentMessageREAD_v2",
+ "statusString": "Read",
+ "localMessageId": "INV-CONTOH-0001:1",
+ "text": null,
+ "type": "template",
+ "failedCode": null,
+ "failedDetail": null
+}

@@ -1,0 +1,16 @@
+{
+ "messages": [
+  {
+   "to": "6281200000001",
+   "messageCount": 1,
+   "messageId": "INV-CONTOH-0001:1",
+   "status": {
+    "groupId": 1,
+    "groupName": "PENDING",
+    "id": 7,
+    "name": "PENDING_ENROUTE",
+    "description": "Message sent to next instance"
+   }
+  }
+ ]
+}

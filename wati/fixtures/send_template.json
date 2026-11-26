@@ -1,0 +1,13 @@
+{
+ "success": true,
+ "broadcast_id": "bc-contoh-1",
+ "error": null,
+ "recipients": [
+  {
+   "local_message_id": "INV-CONTOH-0001:1",
+   "phone_number": "6281200000001",
+   "errors": [],
+   "target": "6281200000001"
+  }
+ ]
+}

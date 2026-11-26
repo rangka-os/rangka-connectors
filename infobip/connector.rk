@@ -1,0 +1,199 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Infobip (WhatsApp Business Solution Provider): send an approved template or a session text message, receive
+# customers' messages, delivery reports and seen reports. SMS actions will join later; every WhatsApp action and
+# trigger is therefore prefixed whatsapp_.
+# Docs (official OpenAPI of all Infobip APIs, https://api.infobip.com/platform/1/openapi, version 3.272.0, read 26 Nov 2026):
+#   send template   https://www.infobip.com/docs/api/channels/whatsapp/whatsapp-outbound-messages/send-whatsapp-template-message
+#   send text       https://www.infobip.com/docs/api/channels/whatsapp/whatsapp-outbound-messages/send-whatsapp-text-message
+#   inbound / delivery / seen webhooks  https://www.infobip.com/docs/api/channels/whatsapp (webhooks receive-inbound-whatsapp-messages,
+#                   receive-whatsapp-delivery-reports, receive-whatsapp-seen-reports)
+#   webhook security https://www.infobip.com/docs/developer-resources/api-fundamentals/webhooks and
+#                   https://www.infobip.com/docs/subscriptions/subscription-components
+#   base URL        https://www.infobip.com/docs/essentials/api-essentials/base-url
+#   status groups   https://www.infobip.com/docs/essentials/response-status-and-error-codes
+#
+# Auth: header `Authorization: App <api key>` (API key with scope whatsapp:message:send). Every account has its own base
+# host (<subdomain>.api.infobip.com), entered as the setting base_host.
+#
+# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-ACCOUNT HOST: Infobip documents only the account's own base host
+# (<subdomain>.api.infobip.com, https://www.infobip.com/docs/essentials/api-essentials/base-url), never a shared one.
+# The kernel matches a request host exactly against hosts: (render.go allowedHosts) and refuses to send a secret to a
+# host it cannot match, so this connector declares NO hosts: (nothing here claims to be a working allowlist), the owner
+# enters the base host as the setting base_host, and the API key is refused until hosts: accepts a wildcard or an
+# auth-derived host (experimental.hosts_needed).
+#
+# Webhook verification: Infobip lets the owner attach an authentication setting to the notification profile of a
+# subscription: Basic (username and password), HMAC (secret key + algorithm, signature in X-Hub-Signature by default) or
+# OAuth 2.0 (https://www.infobip.com/docs/subscriptions/subscription-components). Neither the docs page nor the OpenAPI
+# names the header that carries the Basic credentials, and the HMAC value's encoding (hex or base64) and prefix are not
+# stated, so no check the kernel can make is confirmed. By rule 11 the triggers carry no verify:, delivered/read/failed
+# are the constant false and the raw status fields are emitted; the real flag expressions and the verification to add
+# (Basic on Authorization, or HMAC on X-Hub-Signature) are under experimental. Flows take the outcome from a status read.
+#
+# ONE URL PER EVENT TYPE (inferred, not stated outright): Infobip subscriptions (Developer Tools > Subscriptions
+# Management) are per event type and carry their own notification profile (URL), so the owner registers three URLs and each
+# trigger gets its own, as the kernel routes by URL. Confirm when an account is available.
+#
+# Idempotency: the send actions put input.message_ref in the request's messageId; Infobip returns it in the answer and in
+# the delivery and seen reports (single source: the OpenAPI request schema lists messageId; no example shows the echo),
+# so message_ref is meant to be the same value on every trigger of the message. Inbound messages use
+# Infobip's messageId of the customer's message (the WhatsApp wamid).
+name: infobip
+label: {id: Infobip}
+summary:
+  id: Kirim pesan template dan teks WhatsApp lewat Infobip, terima pesan pelanggan, laporan terkirim dan dibaca.
+  en: Send WhatsApp template and text messages through Infobip, receive customer messages, delivery and seen reports.
+category: messaging
+icon: whatsapp-line
+version: 0.1.0
+vendor: Infobip
+docs: https://www.infobip.com/docs/whatsapp/api
+auth:
+  type: token
+  fields:
+    - name: api_key
+      label: {id: API key}
+      secret: true
+      required: true
+      help: {id: 'Portal Infobip > Developer Tools > API keys, scope whatsapp:message:send. Dikirim sebagai "Authorization: App <key>"'}
+    - name: sender
+      label: {id: Nomor pengirim WhatsApp, en: WhatsApp sender number}
+      required: true
+      help: {id: 'Nomor WhatsApp yang terdaftar di Infobip, format internasional tanpa +, misalnya 6281200000000'}
+triggers:
+  # A customer wrote to the sender number. results[] holds one entry per message.
+  - name: whatsapp_message_received
+    label: {id: Pesan WhatsApp masuk, en: Incoming WhatsApp message}
+    via: webhook
+    for_each: results[]
+    emit:
+      message_ref: item.messageId
+      from: item.from
+      to: item.to
+      text: "item.message.type == 'TEXT' ? item.message.text : null"
+      message_type: item.message.type
+      profile_name: item.contact.name
+      received_at: item.receivedAt
+      callback_data: item.callbackData
+  # DELIVERY event: the outcome of a message we sent. groupName (status_group) is PENDING, UNDELIVERABLE, DELIVERED,
+  # EXPIRED or REJECTED. Unverifiable: the flags are the constant false (see header); flows read status_group.
+  - name: whatsapp_delivery_report
+    label: {id: Laporan terkirim WhatsApp, en: WhatsApp delivery report}
+    via: webhook
+    for_each: results[]
+    emit:
+      message_ref: item.messageId
+      to: item.to
+      status_group: item.status.groupName
+      status: item.status.name
+      delivered: 'false == true'
+      read: 'false == true'
+      failed: 'false == true'
+      error_code: item.error.name
+      error: item.error.description
+      done_at: item.doneAt
+      callback_data: item.callbackData
+  # SEEN event: the customer read the message (read receipts on). Unverifiable: flags are the constant false; the
+  # arrival of this event is the raw signal.
+  - name: whatsapp_seen_report
+    label: {id: Laporan dibaca WhatsApp, en: WhatsApp seen report}
+    via: webhook
+    for_each: results[]
+    emit:
+      message_ref: item.messageId
+      to: item.to
+      delivered: 'false == true'
+      read: 'false == true'
+      failed: 'false == true'
+      seen_at: item.seenAt
+actions:
+  # https://www.infobip.com/docs/api/channels/whatsapp/whatsapp-outbound-messages/send-whatsapp-template-message
+  # POST /whatsapp/1/message/template. The template must be approved; language is the template's language code
+  # (id, en, en_GB). placeholders are the body variables in order (templateData.body type POSITIONAL_PARAMETERS).
+  - name: whatsapp_send_template
+    label: {id: Kirim pesan template WhatsApp, en: Send a WhatsApp template message}
+    request:
+      method: POST
+      url: https://{base_host}/whatsapp/1/message/template
+      headers:
+        Authorization: 'App {auth.api_key}'
+        Content-Type: application/json
+        Accept: application/json
+      body:
+        messages:
+          - from: '{auth.sender}'
+            to: '{input.to}'
+            messageId: '{input.message_ref}'
+            content:
+              templateName: '{input.template}'
+              language: '{input.language}'
+              templateData:
+                body:
+                  type: POSITIONAL_PARAMETERS
+                  placeholders: '{input.placeholders}'
+            callbackData: '{input.callback_data}'
+    input:
+      - {name: to, type: phone, required: true, help: {id: 'Format internasional tanpa +, misalnya 6281200000001'}}
+      - {name: template, type: data, required: true}
+      - {name: language, type: data, required: true, help: {id: 'Kode bahasa template, misalnya id atau en'}}
+      - {name: placeholders, type: json, help: {id: 'Daftar nilai variabel isi pesan, berurutan, misalnya ["Budi","INV-001"]'}}
+      - {name: message_ref, type: data, required: true, help: {id: 'ID unik pesan dari kita; kembali di laporan terkirim dan dibaca'}}
+      - {name: callback_data, type: data}
+    output:
+      message_ref: messages[0].messageId
+      status: messages[0].status.groupName
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 500, 502, 503]
+    idempotency: input.message_ref
+  # https://www.infobip.com/docs/api/channels/whatsapp/whatsapp-outbound-messages/send-whatsapp-text-message
+  # POST /whatsapp/1/message/text. Only inside the 24-hour window after the customer's last message.
+  - name: whatsapp_send_text
+    label: {id: Kirim pesan teks WhatsApp (jendela 24 jam), en: Send a WhatsApp text message (24-hour window)}
+    request:
+      method: POST
+      url: https://{base_host}/whatsapp/1/message/text
+      headers:
+        Authorization: 'App {auth.api_key}'
+        Content-Type: application/json
+        Accept: application/json
+      body:
+        from: '{auth.sender}'
+        to: '{input.to}'
+        messageId: '{input.message_ref}'
+        content:
+          text: '{input.text}'
+        callbackData: '{input.callback_data}'
+    input:
+      - {name: to, type: phone, required: true}
+      - {name: text, type: text, required: true}
+      - {name: message_ref, type: data, required: true}
+      - {name: callback_data, type: data}
+    output:
+      message_ref: messageId
+      status: status.groupName
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 500, 502, 503]
+    idempotency: input.message_ref
+limits:
+  rate: 4000 requests/s on the template endpoint (Infobip's documented limit)
+  note: {id: 'Pesan di luar jendela 24 jam wajib template yang disetujui Meta. Template dikenai biaya per pesan oleh Meta dan Infobip.'}
+settings:
+  - {name: base_host, type: data, required: true, help: {id: 'Base URL akun Infobip dari portal, misalnya xxxxx.api.infobip.com (tanpa https://)'}}
+experimental:
+  # Not read by the kernel. What the flags would be once a webhook can be verified.
+  flags:
+    whatsapp_delivery_report:
+      delivered: "item.status.groupName == 'DELIVERED'"
+      failed: "item.status.groupName == 'UNDELIVERABLE' || item.status.groupName == 'EXPIRED' || item.status.groupName == 'REJECTED'"
+    whatsapp_seen_report:
+      delivered: 'true == true'
+      read: 'true == true'
+  # The checks Infobip offers on a notification profile; the header of Basic and the encoding of HMAC are undocumented.
+  verify_options:
+    basic: Authorization header carrying username and password (header name to confirm)
+    hmac: {header: X-Hub-Signature (default, configurable), alg: HMAC_MD5 to HMAC_SHA_512 chosen on the setting, over: raw body, encoding: unknown}
+  hosts_needed: a wildcard (*.api.infobip.com) or an auth-derived host in hosts:, because every account has its own host

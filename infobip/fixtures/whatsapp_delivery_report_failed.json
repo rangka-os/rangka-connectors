@@ -1,0 +1,60 @@
+{
+ "results": [
+  {
+   "bulkId": "",
+   "messageId": "INV-CONTOH-0001:1",
+   "to": "6281200000001",
+   "sentAt": "2026-11-26T10:00:00.000+0000",
+   "doneAt": "2026-11-26T10:00:03.000+0000",
+   "messageCount": 1,
+   "callbackData": "contoh",
+   "price": {
+    "pricePerMessage": 0,
+    "currency": "IDR"
+   },
+   "status": {
+    "id": 9,
+    "groupId": 2,
+    "groupName": "UNDELIVERABLE",
+    "name": "UNDELIVERABLE_NOT_DELIVERED",
+    "description": "Message sent not delivered"
+   },
+   "error": {
+    "id": 131026,
+    "name": "EC_MESSAGE_UNDELIVERABLE",
+    "description": "Message undeliverable",
+    "groupId": 1,
+    "groupName": "HANDSET_ERRORS",
+    "permanent": true
+   }
+  }
+ ],
+ "item": {
+  "bulkId": "",
+  "messageId": "INV-CONTOH-0001:1",
+  "to": "6281200000001",
+  "sentAt": "2026-11-26T10:00:00.000+0000",
+  "doneAt": "2026-11-26T10:00:03.000+0000",
+  "messageCount": 1,
+  "callbackData": "contoh",
+  "price": {
+   "pricePerMessage": 0,
+   "currency": "IDR"
+  },
+  "status": {
+   "id": 9,
+   "groupId": 2,
+   "groupName": "UNDELIVERABLE",
+   "name": "UNDELIVERABLE_NOT_DELIVERED",
+   "description": "Message sent not delivered"
+  },
+  "error": {
+   "id": 131026,
+   "name": "EC_MESSAGE_UNDELIVERABLE",
+   "description": "Message undeliverable",
+   "groupId": 1,
+   "groupName": "HANDSET_ERRORS",
+   "permanent": true
+  }
+ }
+}

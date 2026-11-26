@@ -1,0 +1,164 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# WATI (WhatsApp Business Solution Provider on Meta's Cloud API): send an approved template or a session text, receive
+# customers' messages and the delivery/read/failed events of messages we sent.
+# Docs (official, machine-readable index https://docs.wati.io/llms.txt, read 26 Nov 2026):
+#   authentication   https://docs.wati.io/reference/authentication
+#   send template    https://docs.wati.io/reference/messagetemplate_sendtemplatemessages   (V3, POST /api/ext/v3/messageTemplates/send)
+#   send text        https://docs.wati.io/reference/sendsessionmessage                    (V1, POST /{tenantId}/api/v1/sendSessionMessage/{target})
+#   webhooks         https://docs.wati.io/reference/introduction-1 and the event pages message-received, sent-message-is-delivered,
+#                    send-message-is-read, template-message-failed, session-message-failed
+#   API regions      https://docs.wati.io/reference/introduction#rest-api-regions
+#
+# Auth: `Authorization: Bearer <API token>` (Connector > API > Create API Token; scope messagetemplatev3:write for
+# templates, conversations:write for session text, or the broad `api` scope). The host depends on the workspace region.
+#
+# WEBHOOK VERIFICATION: WATI documents none. The webhook introduction says plainly that it makes no promise of "a
+# universal retry count, interval, signature or replay API", and a subscription has only a URL, a status and
+# eventTypes (no secret, no custom header). So no trigger here can be verified (rule 11 of the catalogue, clarified):
+# delivered, read and failed are the constant false and the raw eventType / statusString / failedCode are emitted instead.
+# The real flag expressions are under experimental.flags. A flow must take the outcome of a send from the send answer
+# plus a status read, never from these flags, until WATI offers a signature or a header secret. The owner can still make
+# the URL hard to guess (the path token of the hook URL is the org's own, rangka-os contract 0002).
+#
+# ONE URL, ONE TRIGGER: the documented model is a subscription = one URL + eventTypes. Several subscriptions with
+# different URLs are not documented, so the owner registers ONE URL with all five event types and the single trigger
+# message_event handles them (rule 12).
+#
+# Idempotency: WATI states that neither broadcast_name nor local_message_id is an idempotency guarantee, so the kernel's
+# idempotency key (input.message_ref) is what stops a double send. message_ref is also sent as local_message_id /
+# localMessageId, which WATI echoes in every status event, so it is the stable reference of a sent message. Inbound
+# messages use WATI's whatsappMessageId (the WhatsApp wamid).
+name: wati
+label: {id: WATI}
+summary:
+  id: Kirim pesan template dan teks sesi WhatsApp lewat WATI, terima pesan pelanggan dan status pesan.
+  en: Send WhatsApp template and session text messages through WATI, receive customer messages and message status events.
+category: messaging
+icon: whatsapp-line
+version: 0.1.0
+vendor: WATI
+docs: https://docs.wati.io/reference/introduction
+# Standard regional hosts (a dedicated workspace host is a kernel gap, see README.md)
+hosts: [live-mt-server.wati.io, eu-api.wati.io, ksa-api.wati.io]
+auth:
+  type: token
+  fields:
+    - name: api_host
+      label: {id: Host API WATI, en: WATI API host}
+      required: true
+      help: {id: 'Global: live-mt-server.wati.io, EU: eu-api.wati.io, KSA: ksa-api.wati.io (tanpa https://)'}
+    - name: api_token
+      label: {id: API token}
+      secret: true
+      required: true
+      help: {id: 'WATI > Connector > API > Create API Token. Scope messagetemplatev3:write dan conversations:write'}
+    - name: tenant_id
+      label: {id: Tenant ID}
+      required: true
+      help: {id: 'ID workspace WATI, dipakai oleh endpoint V1 pesan sesi (angka di URL API Docs WATI)'}
+    - name: channel
+      label: {id: Nomor channel WhatsApp, en: WhatsApp channel number}
+      help: {id: 'Kosongkan kalau workspace hanya punya satu nomor. Isi nomor dengan kode negara kalau ada beberapa nomor'}
+triggers:
+  # ONE trigger for every event (rule 12): a WATI webhook subscription is one URL plus a list of eventTypes (no
+  # documented way to give each event its own URL), and the kernel runs only the trigger named in the URL. `kind` is
+  # message (eventType `message`, a customer wrote) or status (sentMessageDELIVERED_v2, sentMessageREAD_v2,
+  # templateMessageFailed, sessionMessageFailed); the fields of the other shape are null. A flow filters on kind.
+  # The per-type split is under experimental.webhook_split. Unverifiable: delivered, read and failed are the constant
+  # false (see header); flows read event_type, status_string and failed_code.
+  - name: message_event
+    label: {id: 'Pesan masuk dan status pesan (WATI)', en: 'Incoming message and message status (WATI)'}
+    via: webhook
+    emit:
+      kind: "eventType == 'message' ? 'message' : 'status'"
+      event_type: eventType
+      # inbound: the wamid of the customer's message; status: the local id we sent (echoed by WATI)
+      message_ref: "eventType == 'message' ? whatsappMessageId : localMessageId"
+      wa_message_id: whatsappMessageId
+      from: "eventType == 'message' ? waId : null"
+      text: "eventType == 'message' ? text : null"
+      message_type: "eventType == 'message' ? type : null"
+      profile_name: "eventType == 'message' ? senderName : null"
+      status_string: "eventType == 'message' ? null : statusString"
+      failed_code: "eventType == 'templateMessageFailed' || eventType == 'sessionMessageFailed' ? failedCode : null"
+      failed_detail: "eventType == 'templateMessageFailed' || eventType == 'sessionMessageFailed' ? failedDetail : null"
+      conversation_id: conversationId
+      at: timestamp
+      delivered: 'false == true'
+      read: 'false == true'
+      failed: 'false == true'
+actions:
+  # https://docs.wati.io/reference/messagetemplate_sendtemplatemessages
+  # HTTP 200 carries a business result: success false or recipients[].errors means it was not accepted.
+  # Acceptance is not delivery; the outcome comes in the message_status webhook.
+  - name: send_template
+    label: {id: Kirim pesan template, en: Send a template message}
+    request:
+      method: POST
+      url: https://{auth.api_host}/api/ext/v3/messageTemplates/send
+      headers:
+        Authorization: 'Bearer {auth.api_token}'
+        Content-Type: application/json
+      body:
+        channel: '{auth.channel}'
+        template_name: '{input.template}'
+        broadcast_name: '{input.broadcast_name}'
+        recipients:
+          - phone_number: '{input.to}'
+            local_message_id: '{input.message_ref}'
+            custom_params: '{input.params}'
+    input:
+      - {name: to, type: phone, required: true, help: {id: 'Format internasional tanpa +, misalnya 6281200000001'}}
+      - {name: template, type: data, required: true}
+      - {name: broadcast_name, type: data, required: true, help: {id: 'Nama kampanye di WATI, misalnya reminder_tagihan'}}
+      - {name: params, type: json, help: {id: 'Variabel template: [{"name":"nama","value":"Budi"}]'}}
+      - {name: message_ref, type: data, required: true, help: {id: 'ID unik pesan dari kita; kembali di webhook status sebagai localMessageId'}}
+    output:
+      message_ref: recipients[0].local_message_id
+      success: success
+      error: error
+      broadcast_id: broadcast_id
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 502, 503]
+    idempotency: input.message_ref
+  # https://docs.wati.io/reference/sendsessionmessage
+  # V1 route kept by WATI for a caller-supplied localMessageId. Only inside the 24-hour window after the customer's last
+  # message. messageText goes in the query string, as the reference documents.
+  - name: send_session_text
+    label: {id: Kirim pesan teks sesi (jendela 24 jam), en: Send a session text message (24-hour window)}
+    request:
+      method: POST
+      url: https://{auth.api_host}/{auth.tenant_id}/api/v1/sendSessionMessage/{input.to}
+      headers:
+        Authorization: 'Bearer {auth.api_token}'
+      query:
+        messageText: '{input.text}'
+        localMessageId: '{input.message_ref}'
+        channelPhoneNumber: '{auth.channel}'
+    input:
+      - {name: to, type: phone, required: true}
+      - {name: text, type: text, required: true}
+      - {name: message_ref, type: data, required: true}
+    output:
+      ok: ok
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 502, 503]
+    idempotency: input.message_ref
+limits:
+  note: {id: 'Pesan di luar jendela 24 jam wajib template yang disetujui.'}
+experimental:
+  # Not read by the kernel. What the flags would be once a WATI webhook can be verified (signature or secret header).
+  flags:
+    delivered: "eventType == 'sentMessageDELIVERED_v2' || eventType == 'sentMessageREAD_v2'"
+    read: "eventType == 'sentMessageREAD_v2'"
+    failed: "eventType == 'templateMessageFailed' || eventType == 'sessionMessageFailed'"
+  needs_verification: a shared secret header or an HMAC signature on the subscription, which WATI does not offer
+  webhook_split:
+    message_received: eventType == 'message'
+    message_status: eventType in sentMessageDELIVERED_v2, sentMessageREAD_v2, templateMessageFailed, sessionMessageFailed
+    note: one URL per group of events, if WATI documents several subscriptions with different URLs (or a per-type route in the kernel)
+  dedicated_host: a workspace-specific API host that is not one of the three standard regional hosts

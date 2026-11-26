@@ -1,0 +1,18 @@
+{
+ "id": "msg-contoh-1",
+ "created": "2026-11-26T10:14:16.6268572Z",
+ "whatsappMessageId": "wamid.CONTOH0001",
+ "conversationId": "conv-contoh-1",
+ "ticketId": "tiket-contoh-1",
+ "text": "Terima kasih",
+ "type": "text",
+ "data": null,
+ "timestamp": "1795600000",
+ "owner": false,
+ "eventType": "message",
+ "statusString": "SENT",
+ "waId": "6281200000001",
+ "senderName": "Pelanggan Contoh",
+ "replyContextId": "",
+ "channelPhoneNumber": "6281200000000"
+}

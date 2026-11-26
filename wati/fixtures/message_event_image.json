@@ -1,0 +1,15 @@
+{
+ "id": "msg-contoh-2",
+ "whatsappMessageId": "wamid.CONTOH0003",
+ "conversationId": "conv-contoh-1",
+ "text": "",
+ "type": "image",
+ "data": "https://contoh.example/media/1",
+ "timestamp": "1795600010",
+ "owner": false,
+ "eventType": "message",
+ "statusString": "SENT",
+ "waId": "6281200000001",
+ "senderName": "Pelanggan Contoh",
+ "channelPhoneNumber": "6281200000000"
+}

@@ -1,0 +1,77 @@
+{
+ "message_event.json": {
+  "message_ref": "wamid.CONTOH0001",
+  "from": "6281200000001",
+  "text": "Terima kasih",
+  "message_type": "text",
+  "profile_name": "Pelanggan Contoh",
+  "event_type": "message",
+  "kind": "message",
+  "status_string": null,
+  "failed_code": null,
+  "delivered": false,
+  "read": false,
+  "failed": false
+ },
+ "message_event_image.json": {
+  "message_ref": "wamid.CONTOH0003",
+  "message_type": "image",
+  "kind": "message",
+  "from": "6281200000001",
+  "text": ""
+ },
+ "message_event_delivered.json": {
+  "message_ref": "INV-CONTOH-0001:1",
+  "event_type": "sentMessageDELIVERED_v2",
+  "status_string": "Delivered",
+  "failed_code": null,
+  "delivered": false,
+  "read": false,
+  "failed": false,
+  "failed_detail": null,
+  "kind": "status",
+  "from": null,
+  "text": null,
+  "message_type": null,
+  "profile_name": null
+ },
+ "message_event_read.json": {
+  "event_type": "sentMessageREAD_v2",
+  "status_string": "Read",
+  "failed_code": null,
+  "delivered": false,
+  "read": false,
+  "failed": false,
+  "failed_detail": null,
+  "kind": "status",
+  "from": null,
+  "text": null,
+  "message_type": null,
+  "profile_name": null,
+  "message_ref": "INV-CONTOH-0001:1"
+ },
+ "message_event_failed.json": {
+  "event_type": "templateMessageFailed",
+  "status_string": "Failed",
+  "failed_code": "131026",
+  "failed_detail": "Message undeliverable",
+  "delivered": false,
+  "read": false,
+  "failed": false,
+  "kind": "status",
+  "from": null,
+  "text": null,
+  "message_type": null,
+  "profile_name": null,
+  "message_ref": "INV-CONTOH-0001:1"
+ },
+ "send_template.json": {
+  "message_ref": "INV-CONTOH-0001:1",
+  "success": true,
+  "error": null,
+  "broadcast_id": "bc-contoh-1"
+ },
+ "send_session_text.json": {
+  "ok": true
+ }
+}

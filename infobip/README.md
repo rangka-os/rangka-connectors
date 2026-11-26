@@ -1,0 +1,61 @@
+# infobip: WhatsApp through Infobip
+
+**BLOCKED until the kernel supports a per-account or wildcard host (see Needs from the kernel).** Spec for Infobip as a WhatsApp Business Solution Provider. SMS actions come later in the same connector, so every
+WhatsApp action and trigger starts with `whatsapp_`. Status: **Spec**, checked against synthetic fixtures only (no Infobip account yet).
+
+## What it covers
+
+| | Name | Infobip API |
+| --- | --- | --- |
+| Action | `whatsapp_send_template {to, template, language, placeholders, message_ref, callback_data}` | `POST /whatsapp/1/message/template` |
+| Action | `whatsapp_send_text {to, text, message_ref, callback_data}` (24-hour window) | `POST /whatsapp/1/message/text` |
+| Trigger | `whatsapp_message_received` (customer message) | MESSAGE webhook, `results[]` |
+| Trigger | `whatsapp_delivery_report` (flags constant false, read `status_group`) | DELIVERY webhook |
+| Trigger | `whatsapp_seen_report` (flags constant false, the event itself means seen) | SEEN webhook |
+
+`message_ref` is the `messageId` the flow sent (Infobip accepts a caller messageId and returns it in the delivery and seen
+reports), so one value follows a message through every trigger. For inbound messages it is the customer message's wamid.
+
+## Setup for the owner
+
+1. Portal Infobip > Developer Tools > API keys: create a key with scope `whatsapp:message:send`. Copy the account base host
+   shown in the portal (looks like `xxxxx.api.infobip.com`).
+2. Fill the connector: setting `base_host`, auth `api_key` and `sender` (your registered WhatsApp number, e.g. `6281200000000`).
+3. Webhooks (inferred, not stated outright: Infobip subscriptions are per event type with their own notification profile
+   and URL, so register one URL per event type; the kernel runs only the trigger in the URL; confirm on an account):
+
+   | Event | URL |
+   | --- | --- |
+   | MESSAGE (inbound) | `/hooks/<org>/infobip/whatsapp_message_received` |
+   | DELIVERY | `/hooks/<org>/infobip/whatsapp_delivery_report` |
+   | SEEN | `/hooks/<org>/infobip/whatsapp_seen_report` |
+
+   Infobip can protect a notification profile with Basic, HMAC or OAuth 2.0, but its docs do not name the Basic header or the
+   HMAC encoding, so the kernel cannot check calls yet (see below).
+
+## Flow example
+
+The webhooks are unverified, so `delivered`, `read` and `failed` are the constant false (rule 11). Flows read
+`status_group` (PENDING, UNDELIVERABLE, DELIVERED, EXPIRED, REJECTED), `error_code` and `error` as raw values, and take
+the real outcome from a status read, not from the webhook. The flag expressions are under `experimental.flags`.
+
+## Needs from the kernel
+
+- **Per-account host (blocks the connector).** Infobip documents only the account's own base host
+  (`<subdomain>.api.infobip.com`), not a shared one. The kernel matches the request host exactly against `hosts:` and refuses
+  to send the API key to a host it cannot match, so `hosts:` is left out (nothing claims to be an allowlist) and the owner
+  enters the host as the setting `base_host`. Until `hosts:` accepts a wildcard (`*.api.infobip.com`) or an auth-derived
+  host, the send actions are refused.
+- **Webhook verification.** Infobip offers Basic (credentials, header not named in the docs), HMAC (default header
+  `X-Hub-Signature`, algorithm chosen on the setting, over the raw body, encoding and prefix not stated) and OAuth 2.0.
+  Confirm one of them on an account, then add `verify:` and restore the real flags (`experimental.flags`).
+- The `messageId` echo in delivery and seen reports comes from one source (the OpenAPI request schema; no example shows it).
+
+## Sources
+
+- OpenAPI of all Infobip APIs: https://api.infobip.com/platform/1/openapi (version 3.272.0 read)
+- https://www.infobip.com/docs/api/channels/whatsapp (send template, send text, inbound, delivery, seen)
+- https://www.infobip.com/docs/developer-resources/api-fundamentals/webhooks
+- https://www.infobip.com/docs/subscriptions/subscription-components
+- https://www.infobip.com/docs/essentials/api-essentials/base-url
+- https://www.infobip.com/docs/essentials/response-status-and-error-codes
