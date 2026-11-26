@@ -1,0 +1,76 @@
+{
+ "payment_notified.json": {
+  "gateway_ref": "INV-2026-00021",
+  "external_id": "INV-2026-00021",
+  "status": "PAID",
+  "paid": true,
+  "paid_amount": 750000,
+  "refunded": false,
+  "refundable_amount": 750000,
+  "transaction_id": "MTX-contoh-0021",
+  "channel": "atome"
+ },
+ "payment_notified_processing.json": {
+  "status": "PROCESSING",
+  "paid": false,
+  "refunded": false,
+  "transaction_id": null
+ },
+ "payment_notified_failed.json": {
+  "status": "FAILED",
+  "paid": false,
+  "refunded": false
+ },
+ "payment_notified_cancelled.json": {
+  "status": "CANCELLED",
+  "paid": false,
+  "refunded": false
+ },
+ "payment_notified_refund.json": {
+  "status": "REFUNDED",
+  "paid": false,
+  "refunded": true,
+  "refundable_amount": 0
+ },
+ "payment_notified_partial_refund.json": {
+  "status": "PAID",
+  "paid": false,
+  "refunded": true,
+  "refundable_amount": 250000
+ },
+ "payment_notified_second_attempt.json": {
+  "gateway_ref": "INV-2026-00025_2",
+  "external_id": "INV-2026-00025",
+  "paid": true,
+  "paid_amount": 400000
+ },
+ "payment_notified_other_reference.json": {
+  "gateway_ref": "INV-2026-00021",
+  "paid": false
+ },
+ "create_payment.json": {
+  "gateway_ref": "INV-2026-00021",
+  "payment_url": "https://gateway.apaylater.net/payments/contoh0021",
+  "app_payment_url": "https://app.apaylater.com/entry?q=contoh",
+  "status": "PROCESSING"
+ },
+ "get_payment.json": {
+  "reference_id": "INV-2026-00021",
+  "status": "PAID",
+  "paid": true,
+  "refunded": false,
+  "amount": 750000,
+  "refundable_amount": 750000,
+  "merchant_reference_id": "INV-2026-00021",
+  "transaction_id": "MTX-contoh-0021"
+ },
+ "cancel_payment.json": {
+  "reference_id": "INV-2026-00024",
+  "status": "CANCELLED"
+ },
+ "refund_payment.json": {
+  "reference_id": "INV-2026-00021",
+  "status": "REFUNDED",
+  "refundable_amount": 0
+ }
+}

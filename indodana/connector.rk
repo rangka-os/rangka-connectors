@@ -1,0 +1,214 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Indodana Paylater (Indonesia): instalments and buy-now-pay-later. checkout_url makes an Indodana payment page, the
+# customer picks a tenor and pays there, and Indodana POSTs a confirmation to approvedNotificationUrl when the
+# transaction is approved. Online Transaction API: https://dev.indodana.id/indodana-paylater/api-reference/api-reference
+# and the integration guide https://dev.indodana.id/indodana-paylater/integration/direct-api (read 26 Nov 2026).
+# Hosts: sandbox sandbox01-api.indodanafinance.co.id, live api.indodanafinance.co.id, both under /chermes/merchant.
+# Auth: every call carries Authorization: Bearer <api_key>:<nonce>:<signature>, nonce = Unix time in seconds and
+# signature = hex(HMAC-SHA256(secret_key, "<api_key>:<nonce>")) (direct-api, "Authorizing Your Request"). The kernel's
+# `auth.sign` signs lines into one header with a UTC timestamp and cannot put an epoch nonce and the signature
+# together in one Bearer value, so the signing is described under experimental.sign (README, Needs from the kernel);
+# the actions below carry no Authorization header of their own.
+# The confirmation notification is verified the same way, from the Authorization header of Indodana's own request
+# (HMAC-SHA256 of "<api_key>:<nonce>" with the secret, compared with the signature part): the kernel cannot split a
+# header like that either (experimental.verify). That signature covers no part of the body, so it proves the sender,
+# not the fields: the trigger confirms every notification with check_status (contract 0002 confirmed webhooks) and
+# takes paid, the status and the amount from Indodana's answer (`confirmed`), never from the body. A notification
+# Indodana cannot confirm (no answer, unknown order) starts no flow; Indodana sends it again until it is acknowledged.
+# Indodana expects an acknowledgement {"status": "OK"} (or REJECT) in reply: the kernel answers a plain text body today
+# (README).
+# Statuses seen in the docs: INITIATED (checked, not paid), PAID (the notification), PROCESSED (after a partial
+# cancellation), CANCELLED (full cancellation). The docs list no others: anything else is not paid.
+# The notification is sent only when a transaction is approved (PAID); there is no refund notification. A refund is
+# done by refund_order (cancellation), and `refunded` in the trigger is true only when check_status already answers
+# CANCELLED.
+# The trigger fires for every notification: a flow that records money starts with `if: event.paid` and holds gateway_ref
+# in gateway_ref_claim, as with midtrans and xendit.
+# A merchantOrderId is used once at Indodana: the first checkout for an invoice uses the invoice number, a later one (the
+# first expired) uses <number>_R<attempt>, attempt 2 to 9, and external_id drops that ending again. Indodana allows at
+# most 32 characters in merchantOrderId, so the invoice number must leave room for the ending.
+name: indodana
+label: {id: Indodana}
+summary:
+  id: Terima pembayaran cicilan Indodana Paylater dan batalkan atau refund dari Rangka.
+  en: Take Indodana Paylater instalment payments, and cancel or refund from Rangka.
+category: payments
+icon: secure-payment-line
+version: 0.1.0
+vendor: Indodana
+docs: https://dev.indodana.id/indodana-paylater/api-reference/api-reference
+hosts: [sandbox01-api.indodanafinance.co.id, api.indodanafinance.co.id]
+auth:
+  type: hmac
+  fields:
+    - name: api_key
+      label: {id: Merchant API key}
+      required: true
+      help: {id: 'Dashboard merchant Indodana > API Key (Merchant API Key)'}
+    - name: secret_key
+      label: {id: Merchant secret key}
+      secret: true
+      required: true
+      help: {id: 'Pasangan dari Merchant API key. Dipakai menandatangani setiap permintaan'}
+    - name: api_host
+      label: {id: Server Indodana}
+      required: true
+      help: {id: 'sandbox01-api.indodanafinance.co.id untuk uji, api.indodanafinance.co.id untuk transaksi nyata'}
+experimental:
+  # Not read by the kernel yet. Outgoing: one header, an epoch-seconds nonce, a hex HMAC-SHA256 over api_key:nonce.
+  sign:
+    header: Authorization
+    value: 'Bearer {auth.api_key}:{request.epoch}:{signature}'
+    alg: hmac-sha256
+    key: secret_key
+    encoding: hex
+    lines: ['{auth.api_key}:{request.epoch}']
+  # Incoming: the same value in the Authorization header of Indodana's notification, split on ':' after "Bearer ".
+  # The apiKey part must equal auth.api_key; the signature part must equal the hex HMAC-SHA256 of "<apiKey>:<nonce>".
+  verify:
+    header: Authorization
+    prefix: 'Bearer '
+    split: ':'
+    parts: [api_key, nonce, signature]
+    alg: hmac-sha256
+    key: secret_key
+    lines: ['{part.api_key}:{part.nonce}']
+    encoding: hex
+triggers:
+  - name: payment_notified
+    label: {id: Notifikasi pembayaran Indodana}
+    via: webhook
+    # no verify until the kernel can split the Authorization header (experimental.verify above): the notification is
+    # confirmed with Indodana before any flow runs
+    confirm:
+      action: check_status
+      input: {merchant_order_id: merchantOrderId}
+    emit:
+      # the order id as Indodana reports it in the confirmed answer: stable per payment, the idempotency key and
+      # payment.gateway_ref
+      gateway_ref: confirmed.gateway_ref
+      # our invoice number: the order id without the _R<attempt> ending of a second or later checkout
+      external_id: >-
+        confirmed.gateway_ref.endsWith('_R2') ? confirmed.gateway_ref.replace('_R2', '')
+        : confirmed.gateway_ref.endsWith('_R3') ? confirmed.gateway_ref.replace('_R3', '')
+        : confirmed.gateway_ref.endsWith('_R4') ? confirmed.gateway_ref.replace('_R4', '')
+        : confirmed.gateway_ref.endsWith('_R5') ? confirmed.gateway_ref.replace('_R5', '')
+        : confirmed.gateway_ref.endsWith('_R6') ? confirmed.gateway_ref.replace('_R6', '')
+        : confirmed.gateway_ref.endsWith('_R7') ? confirmed.gateway_ref.replace('_R7', '')
+        : confirmed.gateway_ref.endsWith('_R8') ? confirmed.gateway_ref.replace('_R8', '')
+        : confirmed.gateway_ref.endsWith('_R9') ? confirmed.gateway_ref.replace('_R9', '')
+        : confirmed.gateway_ref
+      # the status as Indodana reports it now, not as the notification says
+      status: confirmed.status
+      # paid only when Indodana's own answer says PAID (fraud status ACCEPT) for the order the notification names
+      paid: "confirmed.paid == true && confirmed.gateway_ref == merchantOrderId"
+      paid_amount: confirmed.paid_amount
+      # a full cancellation already done at Indodana: money out, never money in
+      refunded: "confirmed.status == 'CANCELLED'"
+      # Indodana's paymentType: 30_days, 3_months, 6_months, 12_months ...
+      channel: confirmed.channel
+      transaction_id: confirmed.transaction_id
+      # not confirmed, for people to read only
+      paid_at: transactionTime
+actions:
+  # https://dev.indodana.id/indodana-paylater/api-reference/api-reference (Purchase Transaction Checkout)
+  - name: create_checkout
+    label: {id: Buat halaman bayar Indodana}
+    request:
+      method: POST
+      url: https://{auth.api_host}/chermes/merchant/v2/checkout_url
+      body:
+        transactionDetails:
+          merchantOrderId: '{input.order_id}'
+          amount: '{input.amount}'
+          items: '{input.items}'
+        customerDetails:
+          firstName: '{input.customer_first_name}'
+          lastName: '{input.customer_last_name}'
+          email: '{input.customer_email}'
+          phone: '{input.customer_phone}'
+        sellers: '{input.sellers}'
+        billingAddress: '{input.billing_address}'
+        shippingAddress: '{input.shipping_address}'
+        paymentType: '{input.payment_type}'
+        approvedNotificationUrl: '{input.notify_url}'
+        backToStoreUrl: '{input.return_url}'
+        cancellationRedirectUrl: '{input.cancel_url}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur penjualan (maks 28 karakter), kembali sebagai external_id'}}
+      - {name: amount, type: currency, required: true, help: {id: 'Rupiah utuh. Harus sama dengan jumlah harga item'}}
+      - {name: items, type: json, required: true, help: {id: 'Daftar [{id, name, price, category, quantity, parentType, parentId}]. Biaya: id shippingfee, adminfee, dst'}}
+      - {name: sellers, type: json, required: true, help: {id: 'Daftar [{id, name, url, email}]'}}
+      - {name: customer_first_name, type: data, required: true}
+      - {name: customer_last_name, type: data}
+      - {name: customer_email, type: data, required: true}
+      - {name: customer_phone, type: data, required: true}
+      - {name: billing_address, type: json, required: true, help: {id: '{firstName, lastName, address, city, postalCode, phone, countryCode: IDN}'}}
+      - {name: shipping_address, type: json, help: {id: 'Wajib untuk barang fisik, sama bentuknya dengan alamat penagihan'}}
+      - {name: notify_url, type: data, required: true, help: {id: 'https://<host>/hooks/<org>/indodana/payment_notified (wajib https)'}}
+      - {name: return_url, type: data, help: {id: 'Alamat toko setelah selesai bayar (wajib https)'}}
+      - {name: cancel_url, type: data, help: {id: 'Alamat kembali kalau pelanggan batal (wajib https)'}}
+      - {name: payment_type, type: data, help: {id: '30_days, 3_months, 6_months, 12_months, 15_months atau 18_months. Kosong: pelanggan memilih'}}
+      # an order id is used once at Indodana: a new page for the same invoice after the old one expired is the next
+      # attempt (2 to 9), sent as <number>_R<attempt>
+      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan (2 sampai 9) untuk membuat halaman bayar baru setelah yang lama kedaluwarsa'}}
+      # derived, leave it out: the invoice number, or <number>_R<attempt> from the second attempt on
+      - {name: order_id, type: data, default: "input.attempt > 1 ? input.external_id + '_R' + string(input.attempt) : input.external_id"}
+    output:
+      payment_url: redirectUrl
+      transaction_id: transactionId
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
+  # https://dev.indodana.id/indodana-paylater/api-reference/api-reference (Check Transaction Status)
+  - name: check_status
+    label: {id: Cek status pembayaran Indodana}
+    request:
+      method: GET
+      url: https://{auth.api_host}/chermes/merchant/v1/transactions/check_status
+      query:
+        merchantOrderId: '{input.merchant_order_id}'
+    input:
+      - {name: merchant_order_id, type: data, required: true, help: {id: 'Order id yang dikirim ke Indodana (gateway_ref pembayaran)'}}
+    output:
+      gateway_ref: "'merchantOrderId' in response ? merchantOrderId : null"
+      status: "'transactionStatus' in response ? transactionStatus : null"
+      paid: "'transactionStatus' in response && transactionStatus == 'PAID' && (!('fraudStatus' in response) || fraudStatus == 'ACCEPT')"
+      paid_amount: "'amount' in response ? amount : null"
+      channel: "'paymentType' in response ? paymentType : null"
+      transaction_id: "'transactionId' in response ? transactionId : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.merchant_order_id
+  # https://dev.indodana.id/indodana-paylater/api-reference/api-reference (Transaction Cancellation / Refund):
+  # POST /v3/order_cancellation, idempotent on refundId (a reused one answers 422 DuplicateRefundError)
+  - name: refund_order
+    label: {id: Batalkan atau refund transaksi Indodana}
+    request:
+      method: POST
+      url: https://{auth.api_host}/chermes/merchant/v3/order_cancellation
+      body:
+        merchantOrderId: '{input.merchant_order_id}'
+        refundId: '{input.refund_id}'
+        cancellationAmount: '{input.amount}'
+        cancellationReason: '{input.reason}'
+        cancelledBy: '{input.cancelled_by}'
+        cancellationDate: '{input.cancellation_date}'
+    input:
+      - {name: merchant_order_id, type: data, required: true, help: {id: 'Order id yang dikirim ke Indodana (gateway_ref pembayaran)'}}
+      - {name: refund_id, type: data, required: true, help: {id: 'Nomor refund unik. Dipakai ulang = ditolak, tidak refund dua kali'}}
+      - {name: amount, type: currency, required: true, help: {id: 'Rupiah utuh, lebih dari 0 dan tidak melebihi nominal transaksi'}}
+      - {name: reason, type: data, required: true}
+      - {name: cancelled_by, type: data, required: true, help: {id: 'SELLER atau CUSTOMER'}}
+      - {name: cancelled_at, type: datetime, required: true}
+      # derived, leave it out: Indodana takes ISO 8601
+      - {name: cancellation_date, type: data, default: 'string(input.cancelled_at)'}
+    output:
+      gateway_ref: merchantOrderId
+      status: transactionStatus
+      original_amount: originalTransactionAmount
+      cancelled_amount: cancellationAmount
+      remaining_amount: afterCancellationTransactionAmount
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.merchant_order_id + ':' + input.refund_id
+limits:
+  rate: not published
+  note: {id: 'Semua alamat callback wajib https. Indodana mengirim ulang notifikasi sampai dijawab OK, jadi alur harus idempoten'}

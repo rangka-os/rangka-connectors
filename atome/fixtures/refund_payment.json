@@ -1,0 +1,21 @@
+{
+ "referenceId": "INV-2026-00021",
+ "currency": "IDR",
+ "amount": 750000,
+ "refundableAmount": 0,
+ "paymentTransaction": {
+  "orderId": "O-contoh-0021",
+  "transactionId": "MTX-contoh-0021",
+  "createAt": "1795600000000"
+ },
+ "refundTransactions": [
+  {
+   "refundId": "RF-2026-00001",
+   "transactionId": "MTX-contoh-R001",
+   "amount": 750000,
+   "createAt": "1795700000000"
+  }
+ ],
+ "status": "REFUNDED",
+ "merchantReferenceId": "INV-2026-00021"
+}

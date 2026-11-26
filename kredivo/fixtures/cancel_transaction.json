@@ -1,0 +1,11 @@
+{
+ "status": "OK",
+ "fraud_status": "accept",
+ "order_id": "INV-2026-00031",
+ "transaction_time": 1795600000,
+ "amount": "500000.00",
+ "payment_type": "30_days",
+ "transaction_status": "settlement",
+ "message": "Succes cancelling transaction by amount",
+ "transaction_id": "00000000-0000-4000-8000-000000000031"
+}

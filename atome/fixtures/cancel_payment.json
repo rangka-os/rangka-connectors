@@ -1,0 +1,11 @@
+{
+ "referenceId": "INV-2026-00024",
+ "currency": "IDR",
+ "amount": 300000,
+ "refundableAmount": 0,
+ "paymentTransaction": null,
+ "refundTransactions": [],
+ "status": "CANCELLED",
+ "merchantReferenceId": "INV-2026-00024",
+ "redirectUrl": "https://gateway.apaylater.net/payment/contoh0024"
+}

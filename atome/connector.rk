@@ -1,0 +1,181 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Atome (Indonesia, also SG, MY, TH, PH): a buy-now-pay-later checkout. The shop creates a payment, sends the customer
+# to Atome's redirect URL, and Atome calls the shop back when the payment changes. Atome Payment API v2 (online
+# integration): https://doc.apaylater.com/v2/ (OpenAPI file https://doc.apaylater.com/v2/swagger.yaml, read 26 Nov 2026).
+# Test host api.apaylater.net, live host api.apaylater.com, both under /v2.
+# Auth: HTTP Basic with the user name and password that the Atome account manager issues. The kernel's `basic` type
+# sends one secret as user name with an empty password, so the owner pastes base64(user:password) once (credentials)
+# and every action sends it as Authorization: Basic <credentials>. See README.
+# Amounts are whole rupiah integers for IDR (Atome: "IDR: in rupiah"), minimum Rp50,000 per payment.
+# The callback carries only referenceId (Atome: "use the Get Payment Information API" for details) and is signed:
+# HMAC-SHA256 over the raw body in the X-Signature header (doc.apaylater.com/v2, Callback; the key and the exact
+# encoding are given by the account manager, hex is assumed here, set verify.signature.encoding: base64 if Atome says
+# so). Since the callback holds no status or amount, the trigger confirms every callback with get_payment
+# (contract 0002 confirmed webhooks): paid, the status, the amount and the refund state come from Atome's answer, and
+# external_id is our merchantReferenceId read back from it. A callback Atome cannot confirm starts no flow.
+# The trigger fires for every status change (PROCESSING, PAID, FAILED, CANCELLED, REFUNDED): a flow that records money
+# starts with `if: event.paid` and holds gateway_ref in gateway_ref_claim, as with midtrans and xendit.
+# A partial refund leaves the payment PAID and shrinks refundableAmount; a full refund makes it REFUNDED. Either way
+# `refunded` is true and `paid` false: money out, never money in. Refunds are made by refund_payment (merchant
+# initiated only, synchronous, idempotent on refundId).
+# A referenceId is used once at Atome (idempotent on it): the first payment for an invoice uses the invoice number, a
+# later one (the first expired or was cancelled) uses <number>_<attempt>, attempt 2 to 9. external_id is always the
+# invoice number again, because merchantReferenceId is sent as the plain invoice number.
+name: atome
+label: {id: Atome}
+summary:
+  id: Terima pembayaran cicilan Atome (bayar nanti) dan buat refund dari Rangka.
+  en: Take Atome buy-now-pay-later payments and issue refunds from Rangka.
+category: payments
+icon: secure-payment-line
+version: 0.1.0
+vendor: Atome
+docs: https://doc.apaylater.com/v2/
+hosts: [api.apaylater.net, api.apaylater.com]
+auth:
+  type: token
+  fields:
+    - name: credentials
+      label: {id: Kredensial Basic Atome}
+      secret: true
+      required: true
+      help: {id: 'Base64 dari "username:password" yang diberikan Account Manager Atome (misalnya: echo -n user:password | base64)'}
+    - name: callback_secret
+      label: {id: Secret tanda tangan callback}
+      secret: true
+      required: true
+      help: {id: 'Secret HMAC untuk header X-Signature callback. Minta ke Account Manager Atome'}
+    - name: api_host
+      label: {id: Server Atome}
+      required: true
+      help: {id: 'api.apaylater.net untuk uji, api.apaylater.com untuk transaksi nyata'}
+triggers:
+  - name: payment_notified
+    label: {id: Notifikasi pembayaran Atome}
+    via: webhook
+    verify:
+      # https://doc.apaylater.com/v2/ (Callback): HMAC-SHA256 over the raw body, in X-Signature
+      signature:
+        header: X-Signature
+        alg: hmac-sha256
+        key: callback_secret
+    confirm:
+      action: get_payment
+      input: {reference_id: referenceId}
+    emit:
+      # the referenceId (signed): stable per payment, the idempotency key and payment.gateway_ref
+      gateway_ref: referenceId
+      # our invoice number, read back from Atome (merchantReferenceId)
+      external_id: confirmed.merchant_reference_id
+      # the status as Atome reports it now: PROCESSING, PAID, FAILED, CANCELLED or REFUNDED
+      status: confirmed.status
+      # paid only when Atome confirms PAID for this reference with no refund on it
+      paid: "confirmed.paid == true && confirmed.refunded == false && confirmed.reference_id == referenceId"
+      paid_amount: confirmed.amount
+      # a full (REFUNDED) or partial refund: money out of Atome, never money in
+      refunded: confirmed.refunded
+      refundable_amount: confirmed.refundable_amount
+      transaction_id: confirmed.transaction_id
+      channel: "'atome'"
+actions:
+  # https://doc.apaylater.com/v2/ (Payment > Create new payment): POST /payments, idempotent on referenceId
+  - name: create_payment
+    label: {id: Buat pembayaran Atome}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v2/payments
+      headers: {Authorization: 'Basic {auth.credentials}'}
+      body:
+        referenceId: '{input.reference_id}'
+        merchantReferenceId: '{input.external_id}'
+        currency: IDR
+        amount: '{input.amount}'
+        callbackUrl: '{input.callback_url}'
+        paymentResultUrl: '{input.return_url}'
+        paymentCancelUrl: '{input.cancel_url}'
+        customerInfo:
+          mobileNumber: '{input.customer_phone}'
+          fullName: '{input.customer_name}'
+          email: '{input.customer_email}'
+        shippingAddress: '{input.shipping_address}'
+        items: '{input.items}'
+        expirationTime: '{input.expires_in_seconds}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur (huruf, angka, - _ . ; maks 36), dikirim sebagai merchantReferenceId'}}
+      - {name: amount, type: currency, required: true, help: {id: 'Rupiah utuh, minimal 50.000. Harus sama dengan jumlah harga item'}}
+      - {name: callback_url, type: data, required: true, help: {id: 'https://<host>/hooks/<org>/atome/payment_notified'}}
+      - {name: return_url, type: data, required: true, help: {id: Alamat kembali setelah pelanggan selesai bayar}}
+      - {name: cancel_url, type: data, help: {id: Alamat kembali kalau pelanggan batal}}
+      - {name: customer_phone, type: data, required: true, help: {id: 'Format E.164, misalnya +6281234567890'}}
+      - {name: customer_name, type: data}
+      - {name: customer_email, type: data}
+      - {name: shipping_address, type: json, required: true, help: {id: 'Contoh: {countryCode: ID, lines: [Jalan Contoh 1], postCode: "12345"}'}}
+      - {name: items, type: json, required: true, help: {id: 'Daftar [{itemId, name, quantity, price}], price dalam rupiah'}}
+      - {name: expires_in_seconds, type: int, default: '43200', help: {id: 'Detik sebelum kedaluwarsa (300 sampai 43200)'}}
+      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan (2 sampai 9) untuk membuat pembayaran baru setelah yang lama kedaluwarsa atau dibatalkan'}}
+      # derived, leave it out: the invoice number, or <number>_<attempt> from the second attempt on
+      - {name: reference_id, type: data, default: "input.attempt > 1 ? input.external_id + '_' + string(input.attempt) : input.external_id"}
+    output:
+      gateway_ref: referenceId
+      payment_url: redirectUrl
+      app_payment_url: "'appPaymentUrl' in response ? appPaymentUrl : null"
+      status: status
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
+  # https://doc.apaylater.com/v2/ (Payment > Get payment information): GET /payments/{referenceId}
+  - name: get_payment
+    label: {id: Cek status pembayaran Atome}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v2/payments/{input.reference_id}
+      headers: {Authorization: 'Basic {auth.credentials}'}
+    input:
+      - {name: reference_id, type: data, required: true, help: {id: 'referenceId Atome (gateway_ref pembayaran)'}}
+    output:
+      reference_id: referenceId
+      status: status
+      paid: "status == 'PAID'"
+      refunded: "status == 'REFUNDED' || ('refundTransactions' in response && size(refundTransactions) > 0)"
+      amount: amount
+      refundable_amount: "'refundableAmount' in response ? refundableAmount : null"
+      merchant_reference_id: "'merchantReferenceId' in response ? merchantReferenceId : null"
+      transaction_id: "'paymentTransaction' in response && paymentTransaction != null ? paymentTransaction.transactionId : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.reference_id
+  # https://doc.apaylater.com/v2/ (Payment > Cancel payment): only before the customer has paid
+  - name: cancel_payment
+    label: {id: Batalkan pembayaran Atome}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v2/payments/{input.reference_id}/cancel
+      headers: {Authorization: 'Basic {auth.credentials}'}
+    input:
+      - {name: reference_id, type: data, required: true, help: {id: 'referenceId Atome. Hanya bisa sebelum pelanggan membayar'}}
+    output:
+      reference_id: referenceId
+      status: status
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.reference_id
+  # https://doc.apaylater.com/v2/ (Payment > Refund payment): synchronous, idempotent on refundId, partial refunds allowed
+  - name: refund_payment
+    label: {id: Refund pembayaran Atome}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v2/payments/{input.reference_id}/refund
+      headers: {Authorization: 'Basic {auth.credentials}'}
+      body:
+        refundId: '{input.refund_id}'
+        refundAmount: '{input.amount}'
+    input:
+      - {name: reference_id, type: data, required: true, help: {id: 'referenceId Atome (gateway_ref pembayaran)'}}
+      - {name: refund_id, type: data, required: true, help: {id: 'Nomor refund unik (huruf, angka, - _ ; maks 40). Dipakai ulang = tidak refund dua kali'}}
+      - {name: amount, type: currency, required: true, help: {id: 'Rupiah utuh, tidak melebihi sisa yang bisa di-refund'}}
+    output:
+      reference_id: referenceId
+      status: status
+      refundable_amount: refundableAmount
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.reference_id + ':' + input.refund_id
+limits:
+  rate: not published
+  note: {id: 'Pembayaran kedaluwarsa otomatis dalam 12 jam. Refund hanya dari merchant, bukan dari pelanggan'}

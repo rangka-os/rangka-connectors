@@ -1,0 +1,16 @@
+{
+ "amount": 750000.0,
+ "paymentType": "30_days",
+ "transactionStatus": "PAID",
+ "merchantOrderId": "INV-2026-00041",
+ "transactionTime": "2026-11-20T10:18:18+07:00",
+ "transactionId": "idn-contoh-0041",
+ "confirmed": {
+  "gateway_ref": "INV-2026-00041",
+  "status": "CANCELLED",
+  "paid": false,
+  "paid_amount": 750000,
+  "channel": "30_days",
+  "transaction_id": "idn-contoh-0041"
+ }
+}

@@ -1,0 +1,14 @@
+{
+ "fraud_status": "accept",
+ "transaction_time": 1795600000,
+ "order_id": "INV-2026-00031",
+ "external_userid": "contoh-user-0001",
+ "status": "OK",
+ "legal_name": "CONTOH PEMBELI",
+ "message": "Transaction is settlement",
+ "amount": "750000.00",
+ "discount_amount": 0,
+ "transaction_id": "00000000-0000-4000-8000-000000000031",
+ "payment_type": "30_days",
+ "transaction_status": "settlement"
+}

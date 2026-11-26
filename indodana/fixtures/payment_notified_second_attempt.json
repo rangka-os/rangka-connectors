@@ -1,0 +1,16 @@
+{
+ "amount": 400000.0,
+ "paymentType": "6_months",
+ "transactionStatus": "PAID",
+ "merchantOrderId": "INV-2026-00042_R2",
+ "transactionTime": "2026-11-20T10:18:18+07:00",
+ "transactionId": "idn-contoh-0042",
+ "confirmed": {
+  "gateway_ref": "INV-2026-00042_R2",
+  "status": "PAID",
+  "paid": true,
+  "paid_amount": 400000,
+  "channel": "6_months",
+  "transaction_id": "idn-contoh-0042"
+ }
+}

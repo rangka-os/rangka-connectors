@@ -1,0 +1,218 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Kredivo (Indonesia): buy-now-pay-later and instalments. checkout_url makes a Kredivo payment page (2-click checkout:
+# 30 days or 3 to 24 months), the customer pays there, and Kredivo POSTs a push notification to the push_uri given at
+# checkout. Merchant API reference: https://doc.kredivo.com/ (read 26 Nov 2026).
+# Auth: no header. The merchant's server_key goes in the JSON body of every call that needs it (checkout_url,
+# transaction/status, cancel_transaction); v2/update takes the notification's own transaction_id and signature_key.
+# The validator refuses a secret in a request body (secret_misplaced, contract 0017 §5) and allow_secret_in only knows
+# the query string, so those three bodies below leave server_key out and experimental.body_secret says what the kernel
+# must add (README, Needs from the kernel). Not faked with a plain field: the key stays a secret auth field.
+# Hosts: Kredivo publishes only the sandbox (https://staging.kredivo.com/; testing server key from merchops@finaccel.co).
+# The live endpoint is given by Kredivo merchant operations "before you go live": api_host holds it, and hosts: below
+# needs that host added before live use (README).
+# The push notification has no signature the merchant can compute: signature_key is opaque, and Kredivo's own way to
+# check it is the update call: "Call update to get the order status and verify that the push notification came from
+# Kredivo" (GET /kredivo/v2/update?transaction_id=...&signature_key=...). The push "can be ignored as long as you call
+# v2/update". So the trigger confirms every push with update (contract 0002 confirmed webhooks): paid, the status and
+# the amount come from Kredivo's answer (`confirmed`), never from the push body. A push Kredivo does not confirm (a forged
+# transaction_id or signature_key, an unknown order) starts no flow.
+# Statuses: settlement (paid), pending, deny, cancel (cancelled by the merchant), expire. Kredivo has no refund call: a
+# refund or partial refund is cancel_transaction (a full cancel turns the status to cancel; a partial cancel keeps
+# settlement and lowers the amount). The trigger's `refunded` is therefore true for status cancel, whether or not the
+# customer had settled: a flow that books a refund checks that its invoice has a claimed payment (gateway_ref_claim).
+# The trigger fires for every push (pending, settlement, deny, cancel, expire): a flow that records money starts with
+# `if: event.paid` and holds gateway_ref in gateway_ref_claim, as with midtrans and xendit.
+# An order id is used once at Kredivo ("This order is already PROCESSED"): the first checkout for an invoice uses the
+# invoice number, a later one (the first expired) uses <number>-R<attempt>, attempt 2 to 9, and external_id drops that
+# ending again.
+name: kredivo
+label: {id: Kredivo}
+summary:
+  id: Terima pembayaran cicilan dan bayar nanti Kredivo, dan batalkan atau refund dari Rangka.
+  en: Take Kredivo pay-later and instalment payments, and cancel or refund from Rangka.
+category: payments
+icon: secure-payment-line
+version: 0.1.0
+vendor: Kredivo
+docs: https://doc.kredivo.com/
+hosts: [staging.kredivo.com]
+auth:
+  type: token
+  fields:
+    - name: server_key
+      label: {id: Server key}
+      secret: true
+      required: true
+      help: {id: 'Diberikan Tim Merchant Kredivo (merchops@finaccel.co). Kunci uji untuk server staging'}
+    - name: api_host
+      label: {id: Server Kredivo}
+      required: true
+      help: {id: 'staging.kredivo.com untuk uji. Alamat live diberikan Kredivo sebelum go-live'}
+experimental:
+  # Not read by the kernel yet: the secret auth field server_key is added to the JSON body of these actions as
+  # `server_key`, over https to a declared host, scrubbed like any secret.
+  body_secret:
+    param: server_key
+    auth: server_key
+    actions: [create_checkout, get_status, cancel_transaction]
+triggers:
+  - name: payment_notified
+    label: {id: Notifikasi pembayaran Kredivo}
+    via: webhook
+    # no verify: Kredivo's signature_key is opaque. confirm (the update call) is Kredivo's own check of the push
+    confirm:
+      action: update_status
+      input: {transaction_id: transaction_id, signature_key: signature_key}
+    emit:
+      # our order id as Kredivo reports it in the update answer: stable per payment, the idempotency key and
+      # payment.gateway_ref
+      gateway_ref: confirmed.gateway_ref
+      # our invoice number: the order id without the -R<attempt> ending of a second or later checkout
+      external_id: >-
+        confirmed.gateway_ref.endsWith('-R2') ? confirmed.gateway_ref.replace('-R2', '')
+        : confirmed.gateway_ref.endsWith('-R3') ? confirmed.gateway_ref.replace('-R3', '')
+        : confirmed.gateway_ref.endsWith('-R4') ? confirmed.gateway_ref.replace('-R4', '')
+        : confirmed.gateway_ref.endsWith('-R5') ? confirmed.gateway_ref.replace('-R5', '')
+        : confirmed.gateway_ref.endsWith('-R6') ? confirmed.gateway_ref.replace('-R6', '')
+        : confirmed.gateway_ref.endsWith('-R7') ? confirmed.gateway_ref.replace('-R7', '')
+        : confirmed.gateway_ref.endsWith('-R8') ? confirmed.gateway_ref.replace('-R8', '')
+        : confirmed.gateway_ref.endsWith('-R9') ? confirmed.gateway_ref.replace('-R9', '')
+        : confirmed.gateway_ref
+      # the status as Kredivo reports it now, not as the push says
+      status: confirmed.status
+      # paid only when Kredivo's update answer says settlement with fraud status accept
+      paid: confirmed.paid == true
+      # Kredivo reports "750000.00": whole rupiah as text, "750000"
+      paid_amount: confirmed.paid_amount.replace('.00', '')
+      # a merchant cancellation (cancel_transaction, full): money out, never money in
+      refunded: "confirmed.status == 'cancel'"
+      # Kredivo's payment_type: 30_days, 3_months ... 24_months
+      channel: confirmed.channel
+      transaction_id: confirmed.transaction_id
+      # the push's own time (epoch seconds), not confirmed: for people to read only
+      paid_at: transaction_time
+actions:
+  # https://doc.kredivo.com/ (Checkout, 2-click): POST /kredivo/v2/checkout_url
+  - name: create_checkout
+    label: {id: Buat halaman bayar Kredivo}
+    request:
+      method: POST
+      url: https://{auth.api_host}/kredivo/v2/checkout_url
+      body:
+        payment_type: '{input.payment_type}'
+        transaction_details:
+          order_id: '{input.order_id}'
+          amount: '{input.amount}'
+          items: '{input.items}'
+        customer_details:
+          first_name: '{input.customer_first_name}'
+          last_name: '{input.customer_last_name}'
+          email: '{input.customer_email}'
+          phone: '{input.customer_phone}'
+        billing_address: '{input.billing_address}'
+        shipping_address: '{input.shipping_address}'
+        push_uri: '{input.push_url}'
+        back_to_store_uri: '{input.return_url}'
+        user_cancel_uri: '{input.cancel_url}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur penjualan, kembali sebagai external_id'}}
+      - {name: amount, type: currency, required: true, help: {id: 'Rupiah utuh. Harus sama dengan jumlah harga item (termasuk item biaya)'}}
+      - {name: items, type: json, required: true, help: {id: 'Daftar [{id, name, price, url, type, quantity}]. Biaya: id shippingfee, adminfee, discount, dst'}}
+      - {name: customer_first_name, type: data, required: true}
+      - {name: customer_last_name, type: data}
+      - {name: customer_email, type: data, required: true}
+      - {name: customer_phone, type: data, required: true}
+      - {name: shipping_address, type: json, required: true, help: {id: 'Barang fisik: {first_name, last_name, address, city, postal_code, phone, country_code: IDN}'}}
+      - {name: billing_address, type: json}
+      - {name: push_url, type: data, required: true, help: {id: 'https://<host>/hooks/<org>/kredivo/payment_notified'}}
+      - {name: return_url, type: data, required: true, help: {id: Alamat toko tempat pelanggan kembali setelah bayar}}
+      - {name: cancel_url, type: data, help: {id: Alamat kembali kalau pelanggan batal}}
+      - {name: payment_type, type: data, default: "'30_days'", help: {id: '30_days, 3_months, 6_months, 9_months, 12_months, 18_months atau 24_months'}}
+      # an order id is used once at Kredivo: a new page for the same invoice after the old one expired is the next
+      # attempt (2 to 9), sent as <number>-R<attempt>
+      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan (2 sampai 9) untuk membuat halaman bayar baru setelah yang lama kedaluwarsa'}}
+      # derived, leave it out: the invoice number, or <number>-R<attempt> from the second attempt on
+      - {name: order_id, type: data, default: "input.attempt > 1 ? input.external_id + '-R' + string(input.attempt) : input.external_id"}
+    output:
+      payment_url: redirect_url
+      status: status
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
+  # https://doc.kredivo.com/ (Confirm Transaction): GET /kredivo/v2/update, the call that confirms a push
+  - name: update_status
+    label: {id: Konfirmasi notifikasi Kredivo}
+    request:
+      method: GET
+      url: https://{auth.api_host}/kredivo/v2/update
+      query:
+        transaction_id: '{input.transaction_id}'
+        signature_key: '{input.signature_key}'
+    input:
+      - {name: transaction_id, type: data, required: true, help: {id: 'transaction_id dari notifikasi Kredivo'}}
+      - {name: signature_key, type: data, required: true, help: {id: 'signature_key dari notifikasi Kredivo'}}
+    output:
+      gateway_ref: "'order_id' in response ? order_id : null"
+      status: "'transaction_status' in response ? transaction_status : null"
+      paid: "status == 'OK' && 'transaction_status' in response && transaction_status == 'settlement' && (!('fraud_status' in response) || fraud_status == 'accept')"
+      paid_amount: "'amount' in response ? amount : null"
+      channel: "'payment_type' in response ? payment_type : null"
+      transaction_id: "'transaction_id' in response ? transaction_id : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.transaction_id
+  # https://doc.kredivo.com/ (Additional APIs, Check Transaction Status): POST /kredivo/transaction/status, for when a
+  # push did not arrive
+  - name: get_status
+    label: {id: Cek status pembayaran Kredivo}
+    request:
+      method: POST
+      url: https://{auth.api_host}/kredivo/transaction/status
+      body:
+        order_id: '{input.order_id}'
+    input:
+      - {name: order_id, type: data, required: true, help: {id: 'Order id yang dikirim ke Kredivo (gateway_ref pembayaran)'}}
+    output:
+      gateway_ref: "'order_id' in response ? order_id : null"
+      status: "'transaction_status' in response ? transaction_status : null"
+      paid: "status == 'OK' && 'transaction_status' in response && transaction_status == 'settlement' && (!('fraud_status' in response) || fraud_status == 'accept')"
+      paid_amount: "'amount' in response ? amount : null"
+      channel: "'payment_type' in response ? payment_type : null"
+      transaction_id: "'transaction_id' in response ? transaction_id : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.order_id
+  # https://doc.kredivo.com/ (Additional APIs, Cancel Transaction): POST /kredivo/v2/cancel_transaction. Kredivo's
+  # refund: a full cancel (amount omitted or equal) or a partial one. cancellation_id keeps a retry from cancelling twice
+  - name: cancel_transaction
+    label: {id: Batalkan atau refund transaksi Kredivo}
+    request:
+      method: POST
+      url: https://{auth.api_host}/kredivo/v2/cancel_transaction
+      body:
+        order_id: '{input.order_id}'
+        transaction_id: '{input.transaction_id}'
+        cancellation_id: '{input.cancellation_id}'
+        cancellation_amount: '{input.amount}'
+        cancellation_reason: '{input.reason}'
+        cancelled_by: '{input.cancelled_by}'
+        cancellation_date: '{input.cancellation_date}'
+    input:
+      - {name: order_id, type: data, required: true, help: {id: 'Order id yang dikirim ke Kredivo (gateway_ref pembayaran)'}}
+      - {name: transaction_id, type: data, required: true, help: {id: 'transaction_id Kredivo dari pembayaran'}}
+      - {name: cancellation_id, type: data, required: true, help: {id: 'Nomor pembatalan unik (maks 60). Dipakai ulang = tidak dibatalkan dua kali'}}
+      - {name: amount, type: currency, help: {id: 'Rupiah utuh. Kosong = batalkan seluruhnya; lebih kecil dari nominal = refund sebagian'}}
+      - {name: reason, type: data, required: true}
+      - {name: cancelled_by, type: data, required: true, help: {id: Nama atau id pembuat pembatalan}}
+      - {name: cancelled_at, type: datetime, required: true}
+      # derived, leave it out: Kredivo takes the time in epoch seconds
+      - {name: cancellation_date, type: int, default: 'epoch(input.cancelled_at)'}
+    output:
+      gateway_ref: "'order_id' in response ? order_id : null"
+      status: "'transaction_status' in response ? transaction_status : null"
+      # a full cancel answers cancel; a partial one keeps settlement and lowers amount to what is left
+      remaining_amount: "'amount' in response ? amount : null"
+      transaction_id: "'transaction_id' in response ? transaction_id : null"
+      message: "'message' in response ? message : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.order_id + ':' + input.cancellation_id
+limits:
+  rate: not published
+  note: {id: 'Transaksi pending kedaluwarsa dalam 24 jam. Selalu kirim cancellation_id agar batal tidak ganda'}

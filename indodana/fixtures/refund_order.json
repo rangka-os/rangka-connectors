@@ -1,0 +1,12 @@
+{
+ "status": "OK",
+ "fraudStatus": "ACCEPT",
+ "merchantOrderId": "INV-2026-00041",
+ "originalTransactionAmount": 750000,
+ "cancellationAmount": 250000,
+ "afterCancellationTransactionAmount": 500000,
+ "transactionStatus": "PROCESSED",
+ "transactionTime": "2026-11-20T03:18:18+0000",
+ "paymentType": "30_days",
+ "refundId": "RF-2026-00001"
+}

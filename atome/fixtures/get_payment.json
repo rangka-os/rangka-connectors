@@ -1,0 +1,17 @@
+{
+ "referenceId": "INV-2026-00021",
+ "currency": "IDR",
+ "amount": 750000,
+ "refundableAmount": 750000,
+ "paymentTransaction": {
+  "orderId": "O-contoh-0021",
+  "transactionId": "MTX-contoh-0021",
+  "createAt": "1795600000000",
+  "tenor": 3
+ },
+ "refundTransactions": [],
+ "status": "PAID",
+ "merchantReferenceId": "INV-2026-00021",
+ "redirectUrl": "https://gateway.apaylater.net/payment?token=contoh0021",
+ "appPaymentUrl": "https://app.apaylater.com/entry?q=contoh"
+}

@@ -1,0 +1,56 @@
+{
+ "payment_notified.json": {
+  "gateway_ref": "INV-2026-00041",
+  "external_id": "INV-2026-00041",
+  "status": "PAID",
+  "paid": true,
+  "paid_amount": 750000,
+  "refunded": false,
+  "channel": "30_days",
+  "transaction_id": "idn-contoh-0041",
+  "paid_at": "2026-11-20T10:18:18+07:00"
+ },
+ "payment_notified_second_attempt.json": {
+  "gateway_ref": "INV-2026-00042_R2",
+  "external_id": "INV-2026-00042",
+  "paid": true,
+  "paid_amount": 400000,
+  "channel": "6_months"
+ },
+ "payment_notified_initiated.json": {
+  "status": "INITIATED",
+  "paid": false,
+  "refunded": false
+ },
+ "payment_notified_cancelled.json": {
+  "status": "CANCELLED",
+  "paid": false,
+  "refunded": true
+ },
+ "payment_notified_other_order.json": {
+  "paid": false
+ },
+ "payment_notified_fraud.json": {
+  "status": "PAID",
+  "paid": false
+ },
+ "create_checkout.json": {
+  "payment_url": "https://sandbox01.indodanafinance.co.id/product-installment/payment?purchaseTransactionId=contoh-0041&tenure=3",
+  "transaction_id": "idn-contoh-0041"
+ },
+ "check_status.json": {
+  "gateway_ref": "INV-2026-00041",
+  "status": "PAID",
+  "paid": true,
+  "paid_amount": 750000,
+  "channel": "30_days",
+  "transaction_id": "idn-contoh-0041"
+ },
+ "refund_order.json": {
+  "gateway_ref": "INV-2026-00041",
+  "status": "PROCESSED",
+  "original_amount": 750000,
+  "cancelled_amount": 250000,
+  "remaining_amount": 500000
+ }
+}

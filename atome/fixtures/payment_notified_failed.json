@@ -1,0 +1,13 @@
+{
+ "referenceId": "INV-2026-00023",
+ "confirmed": {
+  "reference_id": "INV-2026-00023",
+  "status": "FAILED",
+  "paid": false,
+  "refunded": false,
+  "amount": 300000,
+  "refundable_amount": 0,
+  "merchant_reference_id": "INV-2026-00023",
+  "transaction_id": null
+ }
+}

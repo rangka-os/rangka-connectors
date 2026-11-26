@@ -1,0 +1,13 @@
+{
+ "referenceId": "INV-2026-00021",
+ "confirmed": {
+  "reference_id": "INV-2026-00021",
+  "status": "PAID",
+  "paid": true,
+  "refunded": true,
+  "amount": 750000,
+  "refundable_amount": 250000,
+  "merchant_reference_id": "INV-2026-00021",
+  "transaction_id": "MTX-contoh-0021"
+ }
+}

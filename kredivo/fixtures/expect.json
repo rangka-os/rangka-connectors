@@ -1,0 +1,76 @@
+{
+ "payment_notified.json": {
+  "gateway_ref": "INV-2026-00031",
+  "external_id": "INV-2026-00031",
+  "status": "settlement",
+  "paid": true,
+  "paid_amount": "750000",
+  "refunded": false,
+  "channel": "30_days",
+  "transaction_id": "00000000-0000-4000-8000-000000000031",
+  "paid_at": 1795600000
+ },
+ "payment_notified_pending.json": {
+  "status": "pending",
+  "paid": false,
+  "refunded": false
+ },
+ "payment_notified_deny.json": {
+  "status": "deny",
+  "paid": false,
+  "refunded": false
+ },
+ "payment_notified_expire.json": {
+  "status": "expire",
+  "paid": false,
+  "refunded": false
+ },
+ "payment_notified_cancel.json": {
+  "status": "cancel",
+  "paid": false,
+  "refunded": true
+ },
+ "payment_notified_second_attempt.json": {
+  "gateway_ref": "INV-2026-00035-R2",
+  "external_id": "INV-2026-00035",
+  "paid": true,
+  "paid_amount": "400000",
+  "channel": "12_months"
+ },
+ "payment_notified_relabelled.json": {
+  "status": "pending",
+  "paid": false,
+  "refunded": false
+ },
+ "payment_notified_fraud.json": {
+  "status": "settlement",
+  "paid": false
+ },
+ "create_checkout.json": {
+  "payment_url": "https://staging.kredivo.com/kredivo/v2/signin?tk=contoh-token-0031",
+  "status": "OK"
+ },
+ "update_status.json": {
+  "gateway_ref": "INV-2026-00031",
+  "status": "settlement",
+  "paid": true,
+  "paid_amount": "750000.00",
+  "channel": "30_days",
+  "transaction_id": "00000000-0000-4000-8000-000000000031"
+ },
+ "get_status.json": {
+  "gateway_ref": "INV-2026-00031",
+  "status": "settlement",
+  "paid": true,
+  "paid_amount": "750000.00",
+  "channel": "30_days",
+  "transaction_id": "00000000-0000-4000-8000-000000000031"
+ },
+ "cancel_transaction.json": {
+  "gateway_ref": "INV-2026-00031",
+  "status": "settlement",
+  "remaining_amount": "500000.00",
+  "transaction_id": "00000000-0000-4000-8000-000000000031",
+  "message": "Succes cancelling transaction by amount"
+ }
+}

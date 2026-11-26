@@ -1,0 +1,12 @@
+{
+ "referenceId": "INV-2026-00021",
+ "currency": "IDR",
+ "amount": 750000,
+ "refundableAmount": 0,
+ "paymentTransaction": null,
+ "refundTransactions": [],
+ "status": "PROCESSING",
+ "merchantReferenceId": "INV-2026-00021",
+ "redirectUrl": "https://gateway.apaylater.net/payments/contoh0021",
+ "appPaymentUrl": "https://app.apaylater.com/entry?q=contoh"
+}

@@ -1,0 +1,31 @@
+{
+ "status": "OK",
+ "amount": "300000.00",
+ "payment_type": "30_days",
+ "transaction_status": "deny",
+ "order_id": "INV-2026-00033",
+ "message": "Transaction status is deny",
+ "shipping_address": {
+  "city": "Kota Contoh",
+  "first_name": "Contoh",
+  "last_name": "Pembeli",
+  "countrycode": "IDN",
+  "creation_date": "2026-11-20T10:00:00",
+  "phone": "080000000000",
+  "state": "",
+  "transaction": 1000001,
+  "postcode": "12345",
+  "location_details": "Jalan Contoh 1"
+ },
+ "transaction_time": 1795600000,
+ "transaction_id": "00000000-0000-4000-8000-000000000033",
+ "signature_key": "contoh-signature-key-0033",
+ "confirmed": {
+  "gateway_ref": "INV-2026-00033",
+  "status": "deny",
+  "paid": false,
+  "paid_amount": "300000.00",
+  "channel": "30_days",
+  "transaction_id": "00000000-0000-4000-8000-000000000033"
+ }
+}
