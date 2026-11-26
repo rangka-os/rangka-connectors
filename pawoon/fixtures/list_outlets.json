@@ -1,0 +1,21 @@
+{
+ "data": [
+  {
+   "id": "00000000-0000-4000-8000-0000000000a1",
+   "name": "Tahu Contoh - Braga",
+   "address": "Jl. Contoh Braga No. 2",
+   "city_id": 1,
+   "province_id": 1
+  },
+  {
+   "id": "00000000-0000-4000-8000-0000000000a2",
+   "name": "Tahu Contoh - Dago"
+  }
+ ],
+ "meta": {
+  "count": 2,
+  "total": 2,
+  "page": 1,
+  "per_page": 25
+ }
+}

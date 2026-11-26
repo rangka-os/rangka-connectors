@@ -1,0 +1,32 @@
+{
+ "transaction_created.json": {
+  "transaction_ref": "00000000-0000-4000-8000-000000000101",
+  "receipt_no": "BRG-000101",
+  "outlet_name": "Tahu Contoh - Braga",
+  "sold_at": 1794285730,
+  "final_amount": 63000,
+  "void_id": null,
+  "deleted_at": null
+ },
+ "transaction_created_void.json": {
+  "transaction_ref": "00000000-0000-4000-8000-000000000102",
+  "void_id": "00000000-0000-4000-8000-000000000103",
+  "void_reason": "salah input",
+  "final_amount": 15000
+ },
+ "transaction_created_late_sync.json": {
+  "transaction_ref": "00000000-0000-4000-8000-000000000104",
+  "total_discount": 2000,
+  "final_amount": 40000
+ },
+ "latest_transactions.json": {
+  "next": 2
+ },
+ "list_outlets.json": {},
+ "list_items.json": {
+  "next": null
+ },
+ "list_transaction_items.json": {
+  "next": null
+ }
+}

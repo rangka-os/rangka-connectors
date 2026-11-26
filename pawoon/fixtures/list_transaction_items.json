@@ -1,0 +1,22 @@
+{
+ "data": [
+  {
+   "id": 900001,
+   "title": "Tahu goreng original",
+   "transaction_id": "00000000-0000-4000-8000-000000000101",
+   "product_id": "00000000-0000-4000-8000-000000000201",
+   "discount_amount": 0,
+   "qty": 2,
+   "amount": 30000,
+   "price": 15000,
+   "subtotal": 30000,
+   "modifiers": []
+  }
+ ],
+ "meta": {
+  "count": 1,
+  "total": 1,
+  "page": 1,
+  "per_page": 100
+ }
+}

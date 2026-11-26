@@ -1,0 +1,150 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Pawoon POS: transactions, outlets and products through the Pawoon Open API v1.0 (host open-api.pawoon.com).
+# Status: spec. Read from Pawoon's official Postman documentation (collection "Pawoon OpenAPI", changelog to 1.1.1,
+# 18 Nov 2022): https://documenter.getpostman.com/view/2468476/UVRGF4ms . Not checked against a live account, and the
+# collection's example answers are the only field source, so a rename after access changes this file, its fixtures and
+# the staging flow together. Open API needs activating in the Pawoon back office (Aplikasi > Marketplace > Open API >
+# create app); the free plan is capped, see README.
+# Migration use: run Pawoon side by side with the new POS while switching, and carry the history over.
+# Auth: POST /oauth/token with grant_type client_credentials (client_id and client_secret of the Pawoon app) answers
+# {token_type: Bearer, expires_in: 31536000, access_token}, a token valid about one year. The kernel does not run client
+# credentials, so the owner gets that token once (curl or Postman) and pastes it; renewal after a year is also by hand.
+# See experimental.oauth_client_credentials and README "Needs from the kernel".
+# Ids are UUID texts. Times are ISO with offset (device_timestamp is the till's own clock, created_at the server's):
+# emit turns them into Unix seconds with epoch(). Money in the examples is whole rupiah.
+name: pawoon
+label: {id: Pawoon POS}
+summary:
+  id: Ambil transaksi, outlet dan produk dari kasir Pawoon.
+  en: Pull transactions, outlets and products from Pawoon POS.
+category: sales
+icon: store-2-line
+version: 0.1.0
+vendor: Pawoon
+docs: https://documenter.getpostman.com/view/2468476/UVRGF4ms
+hosts: [open-api.pawoon.com]
+auth:
+  type: token
+  fields:
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Hasil POST /oauth/token (grant_type client_credentials) dengan ID dan secret aplikasi Open API Pawoon; berlaku sekitar satu tahun'}
+triggers:
+  # Pawoon has no webhook for sales: the kernel polls GET /transactions per outlet every 5 minutes (each:, list_outlets
+  # first). The filter is start_device_timestamp (the till's sale time), so every poll reads the last two days again:
+  # a sale an offline till uploads late still carries its own device_timestamp and lands inside the window, and a void
+  # or other change shows as a new event because the emitted fields (updated_at, void ids, deleted_at) change; an
+  # unchanged transaction emits the same event, which the kernel drops. Pages: the answer's meta has page, per_page and
+  # total; the action's output `next` is the next page number until the last, bound as page (rule 15: next reads the
+  # mapped output). A change older than two days is outside the window.
+  # Items (lines) are a second call per transaction (list_transaction_items), which a poll cannot make: the staging flow
+  # calls it for each transaction_id.
+  # To confirm with access: the format start_device_timestamp accepts (the doc says <date>T<time>; a Z time is sent),
+  # the largest per_page, how a void is stored (void_master_id on the void row, deleted_at on the sale?).
+  - name: transaction_created
+    label: {id: Transaksi baru atau berubah}
+    via: poll
+    every: 5m
+    action: latest_transactions
+    each: {action: list_outlets, items: outlets, as: outlet, key: outlet.id}
+    input:
+      outlet_id: outlet.id
+      start_device_timestamp: "timestamp((days_between('1970-01-01', today()) - 2) * 86400)"
+      page: page
+    next: next
+    for_each: transactions[]
+    emit:
+      transaction_ref: item.id
+      transaction_id: item.id
+      receipt_no: item.receipt_code
+      outlet_id: item.outlet_id
+      outlet_name: outlet.name
+      sold_at: epoch(item.device_timestamp)
+      created_at: epoch(item.created_at)
+      updated_at: epoch(item.updated_at)
+      deleted_at: epoch(item.deleted_at)
+      timezone: item.timezone
+      sales_type_name: item.sales_type_name
+      void_id: item.void_id
+      void_master_id: item.void_master_id
+      void_reason: item.void_reason
+      total_item_amount: item.total_item_amount
+      total_discount: item.total_discount
+      total_tax: item.total_tax
+      total_service: item.total_service
+      round_amount: item.round_amount
+      final_amount: item.final_amount
+      total_payment: item.total_payment
+actions:
+  # https://documenter.getpostman.com/view/2468476/UVRGF4ms (Transactions > Transaction): GET /transactions, optional
+  # page, per_page, outlet_id, cashier_id, void_id, device_timestamp, created_at, updated_at, start_device_timestamp,
+  # end_device_timestamp. Answer {data: [transaction], meta: {count, total, page, per_page}}.
+  - name: latest_transactions
+    label: {id: Ambil transaksi}
+    request:
+      method: GET
+      url: https://open-api.pawoon.com/transactions
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {outlet_id: '{input.outlet_id}', start_device_timestamp: '{input.start_device_timestamp}', end_device_timestamp: '{input.end_device_timestamp}', per_page: '100', page: '{input.page}'}
+    input:
+      - {name: outlet_id, type: data, required: true}
+      - {name: start_device_timestamp, type: data, help: {id: 'Tanggal dan jam, contoh 2026-11-25T00:00:00Z'}}
+      - {name: end_device_timestamp, type: data}
+      - {name: page, type: int}
+    output:
+      transactions: data
+      next: "meta.page * meta.per_page < meta.total ? meta.page + 1 : null"
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+  # Transactions > Item: GET /transactions/{transaction-id}/items?include=modifiers (page, per_page).
+  - name: list_transaction_items
+    label: {id: Ambil baris transaksi}
+    request:
+      method: GET
+      url: https://open-api.pawoon.com/transactions/{input.transaction_id}/items
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {include: modifiers, per_page: '100', page: '{input.page}'}
+    input:
+      - {name: transaction_id, type: data, required: true}
+      - {name: page, type: int}
+    output:
+      items: data
+      next: "meta.page * meta.per_page < meta.total ? meta.page + 1 : null"
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+  # Outlet > Outlet: GET /outlets (optional start_updated_at, end_updated_at, with_trashed). The example answer has
+  # meta.per_page 25 and the documented query has no page parameter: a business with more than 25 outlets needs Pawoon's
+  # answer on paging (open question in README).
+  - name: list_outlets
+    label: {id: Daftar outlet}
+    request:
+      method: GET
+      url: https://open-api.pawoon.com/outlets
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+    output: {outlets: data}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Product > Product: GET /products (optional outlet_id, is_sellable, start_updated_at, end_updated_at, with_trashed,
+  # page, per_page). Answer {data: [product], meta}.
+  - name: list_items
+    label: {id: Daftar produk}
+    request:
+      method: GET
+      url: https://open-api.pawoon.com/products
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {outlet_id: '{input.outlet_id}', per_page: '100', page: '{input.page}'}
+    input:
+      - {name: outlet_id, type: data}
+      - {name: page, type: int}
+    output:
+      items: data
+      next: "meta.page * meta.per_page < meta.total ? meta.page + 1 : null"
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+experimental:
+  # POST https://open-api.pawoon.com/oauth/token, JSON body {grant_type: client_credentials, client_id, client_secret}.
+  # The kernel's oauth2 only refreshes with a refresh_token, refuses a secret in a request body, and has no client
+  # credentials grant, so the token is pasted by the owner and replaced by hand before expires_in (31536000 s) runs out.
+  oauth_client_credentials:
+    token_url: https://open-api.pawoon.com/oauth/token
+    body: {grant_type: client_credentials, client_id: '{auth.client_id}', client_secret: '{auth.client_secret}'}
+    answer: {token_type: Bearer, expires_in: 31536000, access_token: '...'}
+limits:
+  note: {id: 'Paket gratis Pawoon dibatasi jumlah transaksi dan outlet (lihat halaman harga Pawoon); batas laju tidak dipublikasikan'}
