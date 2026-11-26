@@ -166,6 +166,11 @@ Part of the Rangka family: [rangka-os](https://github.com/rangka-os/rangka-os) Â
 | [`shopeefood`](shopeefood/README.md) | ShopeeFood: partner integration under NDA, no public docs | none | none | Research note |
 | [`traveloka`](traveloka/README.md) | Traveloka hotel connectivity: NDA and certification, OTA XML | none | none | Research note |
 | [`tiket_com`](tiket_com/README.md) | tiket.com: public affiliate (demand-side) and corporate APIs; no public supply-side spec | none | none | Research note |
+| [`pawoon`](pawoon/connector.rk) | Pawoon: Pull transactions, outlets and products from Pawoon POS. | `transaction_created` | `latest_transactions`, `list_transaction_items`, `list_outlets`, `list_items` | Spec (needs kernel features, see README) |
+| [`iseller`](iseller/connector.rk) | iSeller: BLOCKED until the kernel supports a per-store host: iSeller POS outlets, products, stock. | none | `list_outlets`, `get_product`, `list_outlet_stock` | Spec (needs kernel features, see README) |
+| [`olsera`](olsera/connector.rk) | Olsera: Read stores, products and orders from Olsera POS and get order status changes. | `status_changed` | `list_stores`, `get_store`, `list_products`, `get_product`, `list_closed_orders`, `get_closed_order`, `list_cancelled_orders`, `list_sales_returns` | Spec (needs kernel features, see README) |
+| [`majoo`](majoo/README.md) | majoo Open API: paid (Rp25M first year, Rp12M a year after), documents only after approval | none | none | Research note |
+| [`qasir`](qasir/README.md) | Qasir: no public API; use the pos_sales_file import | none | none | Research note |
 
 Specs with a `fixtures/` folder are checked without network or account: `python3 tests/check_fixtures.py` (needs PyYAML) resolves
 every emit and output against the synthetic payloads and the values pinned in `fixtures/expect.json`.
