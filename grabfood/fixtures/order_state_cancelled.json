@@ -1,0 +1,50 @@
+{
+  "merchantID": "1-CONTOHMERCHANT",
+  "orderID": "123-CONTOHORDER03",
+  "state": "CANCELLED",
+  "confirmed": {
+    "order_ref": "123-CONTOHORDER03",
+    "short_number": "019",
+    "state": "CANCELLED",
+    "accept_type": "AUTO",
+    "order_type": "DeliveredByGrab",
+    "payment_type": "CASHLESS",
+    "sold": false,
+    "completed": false,
+    "cancelled": true,
+    "ordered_at": "2026-11-26T05:06:00Z",
+    "scheduled_at": "",
+    "currency": "IDR",
+    "exponent": 2,
+    "subtotal_raw": 5600000,
+    "total_raw": 5600000,
+    "lines": [
+      {
+        "id": "NASI-AYAM",
+        "grabItemID": "IDGFSTI-CONTOH-1#0",
+        "quantity": 2,
+        "price": 2500000,
+        "tax": 0,
+        "specifications": "tanpa sambal",
+        "modifiers": [
+          {
+            "id": "ES-TEH",
+            "price": 0,
+            "tax": 0,
+            "quantity": 1
+          }
+        ]
+      },
+      {
+        "id": "TEH-BOTOL",
+        "grabItemID": "IDGFSTI-CONTOH-2#0",
+        "quantity": 1,
+        "price": 600000,
+        "tax": 0,
+        "specifications": "",
+        "modifiers": []
+      }
+    ],
+    "refunded": false
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "orderID": "123-CONTOHORDER01",
+  "shortOrderNumber": "017",
+  "merchantID": "1-CONTOHMERCHANT",
+  "partnerMerchantID": "OUTLET-CONTOH",
+  "paymentType": "CASHLESS",
+  "cutlery": true,
+  "orderTime": "2026-11-26T05:06:00Z",
+  "submitTime": null,
+  "completeTime": null,
+  "scheduledTime": "",
+  "orderState": "ACCEPTED",
+  "currency": {
+    "code": "IDR",
+    "symbol": "Rp",
+    "exponent": 2
+  },
+  "featureFlags": {
+    "orderAcceptedType": "AUTO",
+    "orderType": "DeliveredByGrab",
+    "isMexEditOrder": false
+  },
+  "items": [
+    {
+      "id": "NASI-AYAM",
+      "grabItemID": "IDGFSTI-CONTOH-1#0",
+      "quantity": 2,
+      "price": 2500000,
+      "tax": 0,
+      "specifications": "tanpa sambal",
+      "modifiers": [
+        {
+          "id": "ES-TEH",
+          "price": 0,
+          "tax": 0,
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "id": "TEH-BOTOL",
+      "grabItemID": "IDGFSTI-CONTOH-2#0",
+      "quantity": 1,
+      "price": 600000,
+      "tax": 0,
+      "specifications": "",
+      "modifiers": []
+    }
+  ],
+  "campaigns": null,
+  "promos": null,
+  "price": {
+    "subtotal": 5600000,
+    "tax": 0,
+    "merchantChargeFee": 0,
+    "merchantFundPromo": 0,
+    "total": 5600000
+  },
+  "receiver": {
+    "name": "contoh",
+    "phones": null
+  },
+  "orderReadyEstimation": {
+    "allowChange": true,
+    "estimatedOrderReadyTime": "2026-11-26T05:20:00Z",
+    "maxOrderReadyTime": "2026-11-26T05:30:00Z"
+  },
+  "confirmed": {
+    "order_ref": null,
+    "short_number": null,
+    "state": null,
+    "accept_type": null,
+    "order_type": null,
+    "payment_type": null,
+    "sold": false,
+    "completed": false,
+    "cancelled": false,
+    "ordered_at": null,
+    "scheduled_at": null,
+    "currency": null,
+    "exponent": null,
+    "subtotal_raw": null,
+    "total_raw": null,
+    "lines": null,
+    "refunded": false
+  }
+}

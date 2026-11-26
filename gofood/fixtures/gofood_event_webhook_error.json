@@ -1,0 +1,26 @@
+{
+  "header": {
+    "event_type": "gofood.order.webhook_error",
+    "event_id": "ev-0009",
+    "version": 1,
+    "timestamp": "2026-11-26T12:15:24.000+07:00"
+  },
+  "body": {
+    "error_type": "mapping_not_found",
+    "mapping_not_found": {
+      "items": [
+        {
+          "name": "Ayam goreng"
+        }
+      ],
+      "variants": []
+    },
+    "order": {
+      "number": "F-100000004"
+    },
+    "outlet": {
+      "id": "G123456789",
+      "external_outlet_id": "outlet-contoh"
+    }
+  }
+}

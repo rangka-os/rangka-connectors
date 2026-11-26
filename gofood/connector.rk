@@ -1,0 +1,225 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# GoFood through the GoBiz Partner Integration API (Gojek, Indonesia): the orders of one GoFood outlet into the cashier
+# (rangka-apps modules pos and kitchen), accept/reject, food prepared, and menu or item stock.
+# Docs: https://developer.gobiz.com/docs/api/intro (public; read on 27 Nov 2026): event list /docs/api/event-list,
+# webhooks /docs/api/webhooks/receiving-notifications, order state /docs/docs/food-integration/how-to/order-state/,
+# order acceptance /docs/api/food-integration/order-acceptance, mark food ready .../mark-food-ready, sync menu
+# .../sync-menu, outlet properties .../outlet-properties, notification subscriptions
+# /docs/api/notification-subscriptions/general, direct auth /docs/api/auth/direct-integration/.
+# Status: spec, no GoBiz account used. Test on the sandbox host api.partner-sandbox.gobiz.co.id (GoAuth staging
+# credentials, and the API Simulator creates sample orders); production is api.gobiz.co.id.
+#
+# Access: a GoBiz merchant owner or manager registers an integration at developer.gobiz.com (direct integration: client
+# id, client secret, partner id, outlet id) and links the outlet. A POS vendor works as a facilitator (client credentials
+# per partner, authorization code per merchant); this connector is the direct model of one outlet.
+# Auth: client credentials, POST {oauth_host}/oauth2/token with HTTP Basic (client id and secret), form body
+# grant_type=client_credentials and scope. The token lives about one hour (expires_in 3599). The kernel's oauth2 cannot
+# do client credentials (it refreshes with refresh_token), so a pasted token would expire within the hour:
+# experimental.token says what the kernel must do before this connector is usable (README "Needs from the kernel").
+# Scopes: gofood:order:read, gofood:order:write, gofood:catalog:write, partner:outlet:read (subscriptions).
+#
+# Webhooks: the owner (or this app, once the token works) subscribes each event with POST
+# /integrations/partner/v1/notification-subscriptions {event, url, active}; the owner may give the same URL to every
+# event, so ONE trigger, gofood_event, emits every shape (rule 12) and flows filter on `event` and the flags. Every
+# notification carries X-Go-Signature = HMAC-SHA256 (hex) of the raw body with the notification secret key; the kernel
+# checks it, so the money flags below may come from the body. Events can arrive more than once: event_ref is the header
+# event_id, order_ref the order number; flows key on order_ref + ':' + event.
+# The payload is {header: {event_name | event_type, event_id, version, timestamp}, body: {...}}. Its own top-level key
+# `body` is what the kernel binds as `body` in emit (the payload's keys override the variable), while
+# tests/check_fixtures.py binds `body` to the whole payload; every body path below is therefore written as
+# `'body' in body ? <payload.body path> : <kernel path>`, which is the same value in both.
+# Flags: `awaiting` (order waiting for a manual accept or reject: accept_order or reject_order; the order-state page says a manual order is rejected after 3 minutes and an Auto Accept order accepted
+# after 1 minute, not verified in the sandbox; with Auto Accept this event is skipped), `sold` (accepted or any later step: stage the order's lines
+# into a pos_sale draft, start the kitchen ticket; merchant_accepted is the documented trigger for preparation),
+# `paid` (gofood.order.placed, whose event text is "driver has received the food and the transaction is settled"; the order-state
+# how-to says to use it to confirm payment, while `completed` and `cancelled` prove nothing about payment), `completed`, `cancelled`,
+# `settled` (payment.transaction.settlement, which names the order id and carries gross_amount: a flow that books an amount
+# takes it from settled_amount, and treats `paid` as the order-level signal only),
+# `mapping_error` (webhook_error: an item or variant of the order has no external_id mapping, push the catalog again).
+# Money: IDR, whole rupiah (order_total and item price are integers in the docs' examples, e.g. 40000). Commission is
+# not in any event; the GoFood fee is booked at settlement from the GoBiz payout report, not at the order. The
+# settlement event carries only the gross amount of the payment (settled_amount).
+# No buyer data: customer id and name and the driver name are never emitted; the pickup/delivery PIN (`pin`) is, since
+# the cashier hands it to the driver or the customer.
+# Not in v0.1 (README): outlet linking, promotions, force_close (needs an authorization-code token of an owner or
+# manager), reading an order back (the docs publish no get-order endpoint; notifications can be re-read with GET
+# /integrations/partner/notifications?entity_id=<order id>).
+name: gofood
+label: {id: GoFood}
+summary:
+  id: Terima pesanan GoFood di kasir, terima atau tolak, tandai siap dan stok menu habis.
+  en: Take GoFood orders into the cashier, accept or reject, mark food ready and mark menu items sold out.
+category: sales
+icon: restaurant-line
+version: 0.1.0
+vendor: Gojek (GoBiz)
+docs: https://developer.gobiz.com/docs/api/intro
+hosts: [api.partner-sandbox.gobiz.co.id, api.gobiz.co.id, integration-goauth.gojekapi.com, accounts.go-jek.com]
+auth:
+  type: oauth2
+  token_url: https://accounts.go-jek.com/oauth2/token
+  fields:
+    - name: client_id
+      label: {id: Client ID}
+      help: {id: 'GoBiz Developer Portal > integrasi langsung. Dipakai meminta token (experimental)'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      required: true
+      help: {id: 'Token client credentials, berlaku sekitar 1 jam; pembaruan otomatis belum didukung kernel'}
+    - name: api_host
+      label: {id: Server GoBiz}
+      required: true
+      help: {id: 'api.partner-sandbox.gobiz.co.id untuk uji, api.gobiz.co.id untuk outlet nyata'}
+    - name: outlet_id
+      label: {id: Outlet ID GoFood}
+      required: true
+      help: {id: 'ID outlet GoBiz, misalnya G123456789 (satu outlet per koneksi)'}
+    - name: notification_secret_key
+      label: {id: Notification secret key}
+      secret: true
+      required: true
+      help: {id: 'Kunci rahasia notifikasi dari GoBiz Developer Portal; dipakai memeriksa header X-Go-Signature'}
+experimental:
+  # Not read by the kernel. Token call: HTTP Basic client id and secret, form body, one hour life; the OAuth host is
+  # integration-goauth.gojekapi.com for sandbox and accounts.go-jek.com for production.
+  token:
+    request:
+      method: POST
+      url: https://accounts.go-jek.com/oauth2/token
+      basic: {user: '{auth.client_id}', password: '{auth.client_secret}'}
+      form: {grant_type: client_credentials, scope: 'gofood:order:read gofood:order:write gofood:catalog:write partner:outlet:read'}
+    output: {access_token: access_token, expires_in: expires_in}
+    before: 5m
+  # Needs an owner or manager authorization-code token (go_auth_authorization_code gofood:outlet:write), not client credentials.
+  actions:
+    - name: set_force_close
+      docs: https://developer.gobiz.com/docs/api/food-integration/outlet-properties
+      request: {method: PATCH, url: 'https://{auth.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v1/properties', body: {force_close: '{input.force_close}'}}
+triggers:
+  - name: gofood_event
+    label: {id: Kabar pesanan atau pembayaran GoFood}
+    via: webhook
+    verify:
+      signature:
+        header: X-Go-Signature
+        alg: hmac-sha256
+        key: notification_secret_key
+        encoding: hex
+    emit:
+      channel: "'gofood'"
+      event: "'event_name' in header ? header.event_name : header.event_type"
+      event_ref: "header.event_id"
+      event_at: "header.timestamp"
+      outlet_id: "'body' in body ? (('outlet' in body.body && 'id' in body.body.outlet) ? body.body.outlet.id : null) : (('outlet' in body && 'id' in body.outlet) ? body.outlet.id : null)"
+      external_outlet_id: "'body' in body ? (('outlet' in body.body && 'external_outlet_id' in body.body.outlet) ? body.body.outlet.external_outlet_id : null) : (('outlet' in body && 'external_outlet_id' in body.outlet) ? body.outlet.external_outlet_id : null)"
+      service_type: "'body' in body ? (('service_type' in body.body) ? body.body.service_type : null) : (('service_type' in body) ? body.service_type : null)"
+      status: "'body' in body ? (('order' in body.body && 'status' in body.body.order) ? body.body.order.status : null) : (('order' in body && 'status' in body.order) ? body.order.status : null)"
+      pin: "'body' in body ? (('order' in body.body && 'pin' in body.body.order) ? body.body.order.pin : null) : (('order' in body && 'pin' in body.order) ? body.order.pin : null)"
+      total: "'body' in body ? (('order' in body.body && 'order_total' in body.body.order) ? body.body.order.order_total : null) : (('order' in body && 'order_total' in body.order) ? body.order.order_total : null)"
+      currency: "'body' in body ? (('order' in body.body && 'currency' in body.body.order) ? body.body.order.currency : null) : (('order' in body && 'currency' in body.order) ? body.order.currency : null)"
+      takeaway_charges: "'body' in body ? (('order' in body.body && 'takeaway_charges' in body.body.order) ? body.body.order.takeaway_charges : null) : (('order' in body && 'takeaway_charges' in body.order) ? body.order.takeaway_charges : null)"
+      ordered_at: "'body' in body ? (('order' in body.body && 'created_at' in body.body.order) ? body.body.order.created_at : null) : (('order' in body && 'created_at' in body.order) ? body.order.created_at : null)"
+      lines: "'body' in body ? (('order' in body.body && 'order_items' in body.body.order) ? body.body.order.order_items : null) : (('order' in body && 'order_items' in body.order) ? body.order.order_items : null)"
+      cutlery: "'body' in body ? (('order' in body.body && 'cutlery_requested' in body.body.order) ? body.body.order.cutlery_requested : null) : (('order' in body && 'cutlery_requested' in body.order) ? body.order.cutlery_requested : null)"
+      scheduled: "'body' in body ? (('order' in body.body && 'scheduled_flag' in body.body.order) ? body.body.order.scheduled_flag : null) : (('order' in body && 'scheduled_flag' in body.order) ? body.order.scheduled_flag : null)"
+      cancel_reason: "'body' in body ? (('order' in body.body && 'cancellation_detail' in body.body.order && 'reason' in body.body.order.cancellation_detail) ? body.body.order.cancellation_detail.reason : null) : (('order' in body && 'cancellation_detail' in body.order && 'reason' in body.order.cancellation_detail) ? body.order.cancellation_detail.reason : null)"
+      error_type: "'body' in body ? (('error_type' in body.body) ? body.body.error_type : null) : (('error_type' in body) ? body.error_type : null)"
+      settled_amount: "'body' in body ? (('transaction' in body.body && 'gross_amount' in body.body.transaction) ? body.body.transaction.gross_amount : null) : (('transaction' in body && 'gross_amount' in body.transaction) ? body.transaction.gross_amount : null)"
+      settled_at: "'body' in body ? (('transaction' in body.body && 'settlement_at' in body.body.transaction) ? body.body.transaction.settlement_at : null) : (('transaction' in body && 'settlement_at' in body.transaction) ? body.transaction.settlement_at : null)"
+      payment_type: "'body' in body ? (('transaction' in body.body && 'payment_type' in body.body.transaction) ? body.body.transaction.payment_type : null) : (('transaction' in body && 'payment_type' in body.transaction) ? body.transaction.payment_type : null)"
+      transaction_id: "'body' in body ? (('transaction' in body.body && 'id' in body.body.transaction) ? body.body.transaction.id : null) : (('transaction' in body && 'id' in body.transaction) ? body.transaction.id : null)"
+      order_ref: "('body' in body ? (('order' in body.body && 'order_number' in body.body.order) ? body.body.order.order_number : null) : (('order' in body && 'order_number' in body.order) ? body.order.order_number : null)) != null ? ('body' in body ? (('order' in body.body && 'order_number' in body.body.order) ? body.body.order.order_number : null) : (('order' in body && 'order_number' in body.order) ? body.order.order_number : null)) : (('body' in body ? (('order' in body.body && 'number' in body.body.order) ? body.body.order.number : null) : (('order' in body && 'number' in body.order) ? body.order.number : null)) != null ? ('body' in body ? (('order' in body.body && 'number' in body.body.order) ? body.body.order.number : null) : (('order' in body && 'number' in body.order) ? body.order.number : null)) : (('body' in body ? (('transaction' in body.body && 'order_id' in body.body.transaction) ? body.body.transaction.order_id : null) : (('transaction' in body && 'order_id' in body.transaction) ? body.transaction.order_id : null)) != null ? ('body' in body ? (('transaction' in body.body && 'order_id' in body.body.transaction) ? body.body.transaction.order_id : null) : (('transaction' in body && 'order_id' in body.transaction) ? body.transaction.order_id : null)) : (null)))"
+      order_type: "('body' in body ? (('service_type' in body.body) ? body.body.service_type : null) : (('service_type' in body) ? body.service_type : null)) == 'gofood_pickup' ? 'pickup' : 'delivery'"
+      awaiting: "('event_name' in header ? header.event_name : header.event_type) == 'gofood.order.awaiting_merchant_acceptance'"
+      sold: "('event_name' in header ? header.event_name : header.event_type) == 'gofood.order.merchant_accepted' || ('event_name' in header ? header.event_name : header.event_type) == 'gofood.order.prep_order_now' || ('event_name' in header ? header.event_name : header.event_type) == 'gofood.order.driver_otw_pickup' || ('event_name' in header ? header.event_name : header.event_type) == 'gofood.order.driver_arrived' || ('event_name' in header ? header.event_name : header.event_type) == 'gofood.order.placed' || ('event_name' in header ? header.event_name : header.event_type) == 'gofood.order.completed'"
+      paid: "('event_name' in header ? header.event_name : header.event_type) == 'gofood.order.placed'"
+      completed: "('event_name' in header ? header.event_name : header.event_type) == 'gofood.order.completed'"
+      cancelled: "('event_name' in header ? header.event_name : header.event_type) == 'gofood.order.cancelled'"
+      settled: "('event_name' in header ? header.event_name : header.event_type) == 'payment.transaction.settlement'"
+      mapping_error: "('event_name' in header ? header.event_name : header.event_type) == 'gofood.order.webhook_error'"
+actions:
+  # https://developer.gobiz.com/docs/api/food-integration/order-acceptance PUT .../v1/orders/{order_type}/{order_id}/accepted
+  # (order_type delivery or pickup, from the event's order_type), no body, scope gofood:order:write.
+  - name: accept_order
+    label: {id: Terima pesanan GoFood}
+    request:
+      method: PUT
+      url: https://{auth.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v1/orders/{input.order_type}/{input.order_ref}/accepted
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+    input:
+      - {name: order_ref, type: data, required: true, help: {id: 'Nomor pesanan GoFood (order_ref)'}}
+      - {name: order_type, type: data, required: true, help: {id: 'delivery atau pickup'}}
+    idempotency: input.order_ref
+  # same page, PUT .../cancelled: cancel_reason_code HIGH_DEMAND, RESTAURANT_CLOSED or OTHERS; description 3+ characters.
+  - name: reject_order
+    label: {id: Tolak pesanan GoFood}
+    request:
+      method: PUT
+      url: https://{auth.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v1/orders/{input.order_type}/{input.order_ref}/cancelled
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body: {cancel_reason_code: '{input.reason_code}', cancel_reason_description: '{input.reason}'}
+    input:
+      - {name: order_ref, type: data, required: true, help: {id: 'Nomor pesanan GoFood'}}
+      - {name: order_type, type: data, required: true, help: {id: 'delivery atau pickup'}}
+      - {name: reason_code, type: data, required: true, help: {id: 'HIGH_DEMAND, RESTAURANT_CLOSED atau OTHERS'}}
+      - {name: reason, type: data, required: true, help: {id: 'Alasan, paling sedikit 3 huruf'}}
+    idempotency: input.order_ref
+  # https://developer.gobiz.com/docs/api/food-integration/mark-food-ready PUT .../v1/orders/{order_type}/{order_id}/food-prepared
+  # body {country_code: ID}; tells the driver (delivery) or the customer (pickup) that the food is ready.
+  - name: mark_food_ready
+    label: {id: Tandai pesanan GoFood siap}
+    request:
+      method: PUT
+      url: https://{auth.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v1/orders/{input.order_type}/{input.order_ref}/food-prepared
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body: {country_code: ID}
+    input:
+      - {name: order_ref, type: data, required: true, help: {id: 'Nomor pesanan GoFood'}}
+      - {name: order_type, type: data, required: true, help: {id: 'delivery atau pickup'}}
+    idempotency: input.order_ref
+  # https://developer.gobiz.com/docs/api/food-integration/sync-menu PATCH .../v2/menu_item_stocks, scope gofood:catalog:write.
+  # external_id is the id the catalog was pushed with: the item's sku.
+  - name: set_item_stock
+    label: {id: Ubah stok menu GoFood}
+    request:
+      method: PATCH
+      url: https://{auth.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v2/menu_item_stocks
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        - {external_id: '{input.item_id}', in_stock: '{input.in_stock}'}
+    input:
+      - {name: item_id, type: data, required: true, help: {id: 'external_id menu (SKU)'}}
+      - {name: in_stock, type: check, required: true, help: {id: 'true tersedia, false habis'}}
+  # same page, PATCH .../v2/variant_stocks.
+  - name: set_variant_stock
+    label: {id: Ubah stok varian GoFood}
+    request:
+      method: PATCH
+      url: https://{auth.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v2/variant_stocks
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        - {external_id: '{input.variant_id}', in_stock: '{input.in_stock}'}
+    input:
+      - {name: variant_id, type: data, required: true, help: {id: 'external_id varian'}}
+      - {name: in_stock, type: check, required: true, help: {id: 'true tersedia, false habis'}}
+  # same page, PUT .../v1/catalog: the WHOLE menu every time (no partial update). menus and variant_categories follow
+  # the docs' objects; price is an integer (variant price is added to the item price), in_stock a boolean.
+  - name: update_catalog
+    label: {id: Kirim menu ke GoFood}
+    request:
+      method: PUT
+      url: https://{auth.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v1/catalog
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body: {request_id: '{input.request_id}', menus: '{input.menus}', variant_categories: '{input.variant_categories}'}
+    input:
+      - {name: request_id, type: data, required: true, help: {id: 'ID unik untuk kiriman ini'}}
+      - {name: menus, type: json, required: true, help: {id: 'Daftar menu: name dan menu_items (lihat README)'}}
+      - {name: variant_categories, type: json, required: true, help: {id: 'Daftar kategori varian beserta variants (lihat README)'}}
+    idempotency: input.request_id
+limits:
+  rate: per GoBiz partner
+  note: {id: 'Token berlaku sekitar 1 jam. Komisi GoFood tidak ada di data pesanan: catat dari laporan pencairan GoBiz'}

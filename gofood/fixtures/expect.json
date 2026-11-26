@@ -1,0 +1,113 @@
+{
+  "gofood_event_created.json": {
+    "channel": "gofood",
+    "event": "gofood.order.created",
+    "event_ref": "ev-0001",
+    "order_ref": "F-100000001",
+    "outlet_id": "G123456789",
+    "external_outlet_id": "outlet-contoh",
+    "order_type": "delivery",
+    "status": "CREATED",
+    "pin": "1234",
+    "total": 56000,
+    "currency": "IDR",
+    "awaiting": false,
+    "sold": false,
+    "paid": false,
+    "completed": false,
+    "cancelled": false,
+    "settled": false,
+    "mapping_error": false,
+    "cancel_reason": null,
+    "scheduled": null,
+    "settled_amount": null,
+    "error_type": null
+  },
+  "gofood_event_awaiting.json": {
+    "event": "gofood.order.awaiting_merchant_acceptance",
+    "order_ref": "F-100000001",
+    "awaiting": true,
+    "sold": false,
+    "paid": false,
+    "cancelled": false
+  },
+  "gofood_event_accepted.json": {
+    "event": "gofood.order.merchant_accepted",
+    "order_ref": "F-100000001",
+    "order_type": "delivery",
+    "awaiting": false,
+    "sold": true,
+    "paid": false,
+    "completed": false,
+    "cancelled": false
+  },
+  "gofood_event_accepted_pickup.json": {
+    "order_ref": "F-100000002",
+    "service_type": "gofood_pickup",
+    "order_type": "pickup",
+    "sold": true,
+    "paid": false
+  },
+  "gofood_event_placed.json": {
+    "event": "gofood.order.placed",
+    "order_ref": "F-100000001",
+    "status": "ORDER_PLACED",
+    "sold": true,
+    "paid": true,
+    "completed": false,
+    "cancelled": false,
+    "cancel_reason": ""
+  },
+  "gofood_event_completed.json": {
+    "event": "gofood.order.completed",
+    "status": "COMPLETED",
+    "sold": true,
+    "paid": false,
+    "completed": true,
+    "cancelled": false
+  },
+  "gofood_event_cancelled.json": {
+    "event": "gofood.order.cancelled",
+    "status": "CANCELLED",
+    "sold": false,
+    "paid": false,
+    "completed": false,
+    "cancelled": true,
+    "cancel_reason": "Restoran membatalkan karena menu habis"
+  },
+  "gofood_event_scheduled.json": {
+    "order_ref": "F-100000003",
+    "sold": true,
+    "scheduled": {
+      "is_catering": false,
+      "schedule_delivery_time_start": "2026-11-27T12:00:00.000+07:00",
+      "schedule_delivery_time_end": "2026-11-27T12:30:00.000+07:00"
+    }
+  },
+  "gofood_event_webhook_error.json": {
+    "event": "gofood.order.webhook_error",
+    "event_ref": "ev-0009",
+    "order_ref": "F-100000004",
+    "error_type": "mapping_not_found",
+    "mapping_error": true,
+    "sold": false,
+    "paid": false,
+    "cancelled": false,
+    "status": null,
+    "total": null,
+    "lines": null
+  },
+  "gofood_event_settlement.json": {
+    "event": "payment.transaction.settlement",
+    "order_ref": "F-100000001",
+    "settled": true,
+    "settled_amount": 56000,
+    "payment_type": "qris",
+    "transaction_id": "trx-contoh-0001",
+    "sold": false,
+    "paid": false,
+    "status": null,
+    "outlet_id": "G123456789",
+    "external_outlet_id": null
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "order_changed.json": {
+    "channel": "grabfood",
+    "order_ref": "123-CONTOHORDER01",
+    "short_number": "017",
+    "state": "ACCEPTED",
+    "accept_type": "AUTO",
+    "order_type": "DeliveredByGrab",
+    "cashless": true,
+    "sold": true,
+    "completed": false,
+    "cancelled": false,
+    "currency": "IDR",
+    "exponent": 2,
+    "subtotal_raw": 5600000,
+    "total_raw": 5600000,
+    "tax_raw": 0,
+    "merchant_fund_promo_raw": 0,
+    "refunded": false
+  },
+  "order_changed_manual_new.json": {
+    "order_ref": "123-CONTOHORDER02",
+    "accept_type": "MANUAL",
+    "state": "SUBMITTED",
+    "sold": false,
+    "cancelled": false,
+    "completed": false
+  },
+  "order_changed_cancelled.json": {
+    "order_ref": "123-CONTOHORDER03",
+    "sold": false,
+    "cancelled": true,
+    "completed": false
+  },
+  "order_changed_completed.json": {
+    "order_ref": "123-CONTOHORDER04",
+    "sold": true,
+    "completed": true,
+    "cancelled": false
+  },
+  "order_submitted.json": {
+    "channel": "grabfood",
+    "order_ref": "123-CONTOHORDER01",
+    "sold": true,
+    "cancelled": false,
+    "total_raw": 5600000,
+    "currency": "IDR"
+  },
+  "order_submitted_unconfirmed_unknown.json": {
+    "order_ref": null,
+    "sold": false,
+    "cancelled": false,
+    "total_raw": null
+  },
+  "order_state.json": {
+    "order_ref": "123-CONTOHORDER04",
+    "pushed_state": "DELIVERED",
+    "state": "COMPLETED",
+    "sold": true,
+    "completed": true,
+    "cancelled": false,
+    "message": "pesanan diantar"
+  },
+  "order_state_cancelled.json": {
+    "order_ref": "123-CONTOHORDER03",
+    "pushed_state": "CANCELLED",
+    "sold": false,
+    "cancelled": true,
+    "message": null
+  },
+  "order_changed_refunded.json": {
+    "order_ref": "123-CONTOHORDER06",
+    "state": "REFUNDED",
+    "accept_type": "AUTO",
+    "sold": false,
+    "completed": false,
+    "cancelled": false,
+    "refunded": true
+  },
+  "order_state_refunded.json": {
+    "order_ref": "123-CONTOHORDER06",
+    "pushed_state": "REFUNDED",
+    "state": "REFUNDED",
+    "sold": false,
+    "refunded": true,
+    "cancelled": false,
+    "message": "dana dikembalikan"
+  }
+}
