@@ -1,0 +1,27 @@
+{
+  "message_received.json": {
+    "message_ref": "18f0contoh0001",
+    "thread_ref": "18f0contoh0000"
+  },
+  "send_message.json": {
+    "message_ref": "18f0contoh0002",
+    "thread_ref": "18f0contoh0000"
+  },
+  "list_messages.json": {
+    "next_page_token": "contoh-page-2",
+    "estimate": 2
+  },
+  "get_message.json": {
+    "message_ref": "18f0contoh0001",
+    "snippet": "Halo, pesanan contoh saya",
+    "history_id": "9001"
+  },
+  "list_history.json": {
+    "next_page_token": "contoh-page-2",
+    "history_id": "9005"
+  },
+  "get_profile.json": {
+    "email": "toko@contoh.id",
+    "history_id": "9005"
+  }
+}

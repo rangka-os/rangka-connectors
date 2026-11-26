@@ -1,0 +1,174 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Gmail (Google): send mail, list and read messages by a Gmail search query, and receive new mail by polling the
+# mailbox history. Gmail API v1 over OAuth 2.0 (the owner's own Google account or a Workspace user).
+# Docs: https://developers.google.com/gmail/api/reference/rest
+# Status: spec, no flow calls it yet. Fields follow Google's public reference and are not checked against a live account.
+# Auth: auth.type oauth2. The kernel refreshes the access token at https://oauth2.googleapis.com/token with the pasted
+# refresh_token, client_id and client_secret. It does not run Google's consent screen: the owner obtains the first
+# refresh token elsewhere (README, "Needs from the kernel") and pastes it.
+# Inbound: Gmail push goes through Cloud Pub/Sub (users.watch) and arrives with a Google-signed JWT, which the 0.5
+# kernel cannot verify, so this connector declares no webhook trigger. The trigger message_received polls
+# users.messages.list every 5 minutes with a bounded query (settings.query, default in:inbox newer_than:1d) and emits each
+# message id; the kernel drops an event it already emitted (event key = hash of what is emitted, kept 30 days), so a
+# message listed again by the next poll is not replayed. A poll history cursor (users.history.list startHistoryId) cannot
+# be used yet: the poll's CEL cannot read auth, and settings carry only defaults (rule 13); see experimental.history_poll.
+# Idempotency: message_ref is the Gmail message id, stable across polls; a flow keys its work on it.
+# Mail older than the query window (default one day) is not picked up if the kernel was down longer: widen settings.query.
+# The existing email/ connector covers any mailbox over IMAP/SMTP with an app password; see README for when to use which.
+# Synthetic payloads of every answer are in fixtures/ (tests/check_fixtures.py checks the emits against them).
+name: gmail
+label: {id: Gmail}
+summary:
+  id: Kirim email, cari dan baca pesan, dan tangkap email baru lewat akun Gmail atau Google Workspace.
+  en: Send mail, search and read messages, and pick up new mail through a Gmail or Google Workspace account.
+category: messaging
+icon: mail-line
+version: 0.1.0
+vendor: Google
+docs: https://developers.google.com/gmail/api/reference/rest
+hosts:
+  - gmail.googleapis.com
+  - oauth2.googleapis.com
+auth:
+  type: oauth2
+  token_url: https://oauth2.googleapis.com/token
+  fields:
+    - name: client_id
+      label: {id: Client ID}
+      help: {id: 'Google Cloud Console > APIs & Services > Credentials > OAuth client ID'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Diisi dari persetujuan pemilik; diperbarui otomatis. Scope: gmail.send untuk kirim; gmail.readonly untuk cari, baca dan pantau'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+settings:
+  - name: query
+    label: {id: Kueri email masuk}
+    default: "'in:inbox newer_than:1d'"
+    help: {id: 'Sintaks kotak cari Gmail untuk email yang dipantau; jendela waktu harus lebih panjang dari selisih polling terlama'}
+triggers:
+  # users.messages.list https://developers.google.com/gmail/api/reference/rest/v1/users.messages/list
+  # Rows carry only id and threadId: a flow calls get_message for the headers and body.
+  - name: message_received
+    label: {id: Email masuk}
+    via: poll
+    every: 5m
+    action: list_messages
+    input:
+      query: settings.query
+      page_token: page
+    next: next_page_token
+    for_each: messages[]
+    emit:
+      message_ref: item.id
+      thread_ref: item.threadId
+actions:
+  # users.messages.send https://developers.google.com/gmail/api/reference/rest/v1/users.messages/send
+  # Scope gmail.send. The body is a Message whose raw is the whole RFC 2822 text encoded base64url (RFC 4648). The 0.5
+  # kernel cannot build or encode that text (no MIME builder, no base64 function in CEL), so the caller passes raw
+  # ready made: experimental.send_builder describes what the kernel must add so that to, subject and body suffice.
+  - name: send_message
+    label: {id: Kirim email}
+    request:
+      method: POST
+      url: https://gmail.googleapis.com/gmail/v1/users/me/messages/send
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        raw: '{input.raw}'
+        threadId: '{input.thread_id}'
+    input:
+      - {name: raw, type: text, required: true, help: {id: 'Seluruh pesan RFC 2822 (From, To, Subject, MIME) dalam base64url'}}
+      - {name: thread_id, type: data, help: {id: 'Isi untuk membalas dalam utas yang sama; Subject dan In-Reply-To/References di raw harus cocok'}}
+    # a Message resource: id, threadId, labelIds
+    output: {message_ref: id, thread_ref: threadId, label_ids: labelIds}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # users.messages.list https://developers.google.com/gmail/api/reference/rest/v1/users.messages/list
+  # Scope gmail.readonly (q is refused under gmail.metadata). Rows carry only id and threadId.
+  - name: list_messages
+    label: {id: Cari email}
+    request:
+      method: GET
+      url: https://gmail.googleapis.com/gmail/v1/users/me/messages
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {q: '{input.query}', maxResults: '{input.max_results}', pageToken: '{input.page_token}', includeSpamTrash: '{input.include_spam_trash}'}
+    input:
+      - {name: query, type: data, help: {id: 'Sintaks kotak cari Gmail, misalnya from:toko@contoh.id is:unread newer_than:2d'}}
+      - {name: max_results, type: int, default: '50', help: {id: 'Maksimal 500'}}
+      - {name: page_token, type: data}
+      - {name: include_spam_trash, type: bool}
+    output: {messages: messages, next_page_token: nextPageToken, estimate: resultSizeEstimate}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # users.messages.get https://developers.google.com/gmail/api/reference/rest/v1/users.messages/get
+  # Scope gmail.readonly. format=metadata returns the headers named in metadataHeaders; full also returns the body
+  # parts (payload.parts, base64url data).
+  - name: get_message
+    label: {id: Baca email}
+    request:
+      method: GET
+      url: https://gmail.googleapis.com/gmail/v1/users/me/messages/{input.message_id}
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {format: '{input.format}'}
+    input:
+      - {name: message_id, type: data, required: true}
+      - {name: format, type: data, default: "'full'", help: {id: 'minimal, metadata, full atau raw'}}
+    output: {message_ref: id, thread_ref: threadId, label_ids: labelIds, snippet: snippet, history_id: historyId, internal_date: internalDate, payload: payload}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # users.history.list https://developers.google.com/gmail/api/reference/rest/v1/users.history/list
+  # Scope gmail.readonly. startHistoryId is required; the answer's historyId is the mailbox's current one. Not used by a
+  # trigger yet (experimental.history_poll); a flow may call it with a cursor it keeps.
+  - name: list_history
+    label: {id: Riwayat kotak surat}
+    request:
+      method: GET
+      url: https://gmail.googleapis.com/gmail/v1/users/me/history
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {startHistoryId: '{input.start_history_id}', historyTypes: messageAdded, labelId: '{input.label_id}', pageToken: '{input.page_token}', maxResults: '500'}
+    input:
+      - {name: start_history_id, type: data, required: true}
+      - {name: label_id, type: data}
+      - {name: page_token, type: data}
+    output: {history: history, next_page_token: nextPageToken, history_id: historyId}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # users.getProfile https://developers.google.com/gmail/api/reference/rest/v1/users/getProfile
+  # Scope gmail.readonly. Gives the mailbox's current historyId (a start point for list_history).
+  - name: get_profile
+    label: {id: Profil kotak surat}
+    request:
+      method: GET
+      url: https://gmail.googleapis.com/gmail/v1/users/me/profile
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+    output: {email: emailAddress, history_id: historyId, messages_total: messagesTotal}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  rate: 'Gmail API quota units per user per second; messages.send 100 units, messages.get 5, history.list 2'
+  note: {id: 'Gmail API gratis; batas kirim harian akun Gmail biasa 500 penerima, Workspace 2.000'}
+experimental:
+  # Not read by the kernel. What the kernel (or a connector mock) must add.
+  send_builder:
+    # build raw from structured input: to, cc, bcc, subject, text/html body, attachments (Rangka attachments store),
+    # In-Reply-To and References; wrap in RFC 2822 + MIME and encode base64url, then post as raw
+    needs: [rfc2822_mime_builder, base64url_encode]
+    until_then: the caller (a flow step outside the 0.5 kernel, or the email/ connector over SMTP) builds raw
+  history_poll:
+    # trigger message_added: users.history.list (historyTypes=messageAdded), cursor = answer historyId, next =
+    # nextPageToken, for_each history[], emit message_ref item.messagesAdded[0].message.id. Its first poll needs a
+    # startHistoryId (from get_profile) that the owner enters as an auth field; poll input CEL cannot read auth yet.
+    # A history id expires (404, a week or a few hours): then re-seed.
+    needs: [poll_input_can_read_auth]
+  push:
+    # users.watch (https://developers.google.com/gmail/api/guides/push) publishes to a Cloud Pub/Sub topic; Pub/Sub
+    # push delivers an HTTPS POST with Authorization: Bearer <Google-signed OIDC JWT>. Verifying it needs the JWT
+    # signature (RS256, Google certs), aud and email claims. Until then message_added polls.
+    needs: [jwt_rs256_verify]
+    trigger: message_added_push
+    emit: {message_ref: 'base64-decoded message.data -> historyId; then history.list', history_id: emailHistoryId}
+  consent:
+    # authorization code flow (https://developers.google.com/identity/protocols/oauth2/web-server): consent URL with
+    # access_type=offline and prompt=consent so Google returns a refresh_token, code exchange at the token_url
+    needs: [oauth2_authorization_code_flow]
+    scopes: [https://www.googleapis.com/auth/gmail.send, https://www.googleapis.com/auth/gmail.readonly]

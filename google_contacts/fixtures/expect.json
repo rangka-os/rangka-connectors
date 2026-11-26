@@ -1,0 +1,8 @@
+{
+  "contact_changed.json": {"contact_ref": "people/c1000000001", "deleted": false},
+  "contact_changed_deleted.json": {"contact_ref": "people/c1000000002", "deleted": true},
+  "list_connections.json": {"next_sync_token": "contoh-sync-1", "total": 1},
+  "search_contacts.json": {},
+  "create_contact.json": {"contact_ref": "people/c1000000003", "etag": "contoh-etag-3"},
+  "update_contact.json": {"contact_ref": "people/c1000000003", "etag": "contoh-etag-4"}
+}

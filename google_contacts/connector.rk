@@ -1,0 +1,154 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Google Contacts (People API v1): list the owner's contacts with a sync token, search contacts, create and update a
+# contact. Docs: https://developers.google.com/people/api/rest
+# Status: spec, no flow calls it yet. Fields follow Google's public reference and are not checked against a live account.
+# Auth: auth.type oauth2; the kernel refreshes at https://oauth2.googleapis.com/token with the pasted refresh token. The
+# consent flow is not run by the kernel (README, "Needs from the kernel").
+# Inbound: the People API has no push; the trigger contact_changed polls connections.list with a syncToken (changed and
+# deleted contacts only; a deleted one carries metadata.deleted). The first poll has no token and reads every contact
+# (a full sync), so a flow should treat that first batch as an import. A sync token expires 7 days after the full sync
+# (error reason EXPIRED_SYNC_TOKEN): then the cursor must be cleared to start a full sync again.
+# Idempotency: contact_ref is the person's resourceName (people/c123); etag changes with every edit.
+# Synthetic payloads: fixtures/. No real names, numbers or addresses.
+name: google_contacts
+label: {id: Kontak Google}
+summary:
+  id: Ambil, cari, tambah dan ubah kontak di Google Contacts, dan tangkap kontak yang berubah.
+  en: List, search, create and update Google Contacts, and pick up changed contacts.
+category: sales
+icon: contacts-book-line
+version: 0.1.0
+vendor: Google
+docs: https://developers.google.com/people/api/rest
+hosts:
+  - people.googleapis.com
+  - oauth2.googleapis.com
+auth:
+  type: oauth2
+  token_url: https://oauth2.googleapis.com/token
+  fields:
+    - name: client_id
+      label: {id: Client ID}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Scope: contacts (baca dan tulis) atau contacts.readonly (hanya baca)'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+triggers:
+  # people.connections.list with syncToken https://developers.google.com/people/api/rest/v1/people.connections/list
+  - name: contact_changed
+    label: {id: Kontak baru atau berubah}
+    via: poll
+    every: 15m
+    action: list_connections
+    input:
+      sync_token: cursor
+      page_token: page
+    next: next_page_token
+    cursor: next_sync_token
+    for_each: connections[]
+    emit:
+      contact_ref: item.resourceName
+      etag: item.etag
+      deleted: "'deleted' in item.metadata && item.metadata.deleted == true"
+      # the whole Person (a deleted contact has only resourceName and metadata)
+      person: item
+actions:
+  # https://developers.google.com/people/api/rest/v1/people.connections/list
+  # Scope contacts.readonly or contacts. requestSyncToken returns nextSyncToken on the last page; syncToken returns only
+  # what changed since. sortOrder is ignored with sync.
+  - name: list_connections
+    label: {id: Daftar kontak}
+    request:
+      method: GET
+      url: https://people.googleapis.com/v1/people/me/connections
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query:
+        personFields: names,emailAddresses,phoneNumbers,organizations,metadata
+        pageSize: '1000'
+        requestSyncToken: 'true'
+        syncToken: '{input.sync_token}'
+        pageToken: '{input.page_token}'
+    input:
+      - {name: sync_token, type: data, help: {id: 'Kosong untuk sinkron penuh'}}
+      - {name: page_token, type: data}
+    output: {connections: connections, next_page_token: nextPageToken, next_sync_token: nextSyncToken, total: totalItems}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developers.google.com/people/api/rest/v1/people/searchContacts
+  # Scope contacts.readonly or contacts. Prefix match on names, emails, phones, organizations; pageSize capped at 30.
+  # Google asks for a warm-up call with an empty query before searching (to refresh its cache).
+  - name: search_contacts
+    label: {id: Cari kontak}
+    request:
+      method: GET
+      url: https://people.googleapis.com/v1/people:searchContacts
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {query: '{input.query}', readMask: 'names,emailAddresses,phoneNumbers,organizations', pageSize: '30'}
+    input:
+      - {name: query, type: data, required: true, help: {id: 'Awalan nama, email, telepon atau perusahaan'}}
+    output: {results: results}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developers.google.com/people/api/rest/v1/people/createContact
+  # Scope contacts. The body is a Person.
+  - name: create_contact
+    label: {id: Tambah kontak}
+    request:
+      method: POST
+      url: https://people.googleapis.com/v1/people:createContact
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {personFields: 'names,emailAddresses,phoneNumbers,organizations,metadata'}
+      body:
+        names: '{input.names}'
+        emailAddresses: '{input.email_addresses}'
+        phoneNumbers: '{input.phone_numbers}'
+        organizations: '{input.organizations}'
+    input:
+      - {name: names, type: json, required: true, help: {id: 'Contoh: [{"givenName":"Budi","familyName":"Contoh"}]'}}
+      - {name: email_addresses, type: json, help: {id: 'Contoh: [{"value":"budi@contoh.id","type":"work"}]'}}
+      - {name: phone_numbers, type: json, help: {id: 'Contoh: [{"value":"+62000000000","type":"mobile"}]'}}
+      - {name: organizations, type: json}
+    output: {contact_ref: resourceName, etag: etag, names: names}
+    retry: {max: 0}
+  # https://developers.google.com/people/api/rest/v1/people/updateContact
+  # Scope contacts (write). PATCH people/{id}:updateContact; updatePersonFields lists what is replaced in full; the body
+  # must carry metadata.sources[] with type CONTACT and the contact's current etag, or Google answers 400 (a stale etag
+  # is 400 failedPrecondition): read the contact again and retry.
+  - name: update_contact
+    label: {id: Ubah kontak}
+    request:
+      method: PATCH
+      url: https://people.googleapis.com/v1/{input.contact_ref}:updateContact
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      query: {updatePersonFields: '{input.update_fields}', personFields: 'names,emailAddresses,phoneNumbers,organizations,metadata'}
+      body:
+        etag: '{input.etag}'
+        metadata: {sources: [{type: CONTACT, etag: '{input.etag}'}]}
+        names: '{input.names}'
+        emailAddresses: '{input.email_addresses}'
+        phoneNumbers: '{input.phone_numbers}'
+        organizations: '{input.organizations}'
+    input:
+      - {name: contact_ref, type: data, required: true, help: {id: 'resourceName, misalnya people/c1234567890'}}
+      - {name: etag, type: data, required: true}
+      - {name: update_fields, type: data, required: true, help: {id: 'Bidang yang diganti, misalnya emailAddresses,phoneNumbers'}}
+      - {name: names, type: json}
+      - {name: email_addresses, type: json}
+      - {name: phone_numbers, type: json}
+      - {name: organizations, type: json}
+    output: {contact_ref: resourceName, etag: etag}
+    retry: {max: 0}
+limits:
+  rate: 'People API per-user quota; writes are limited to about 90 per minute per user'
+  note: {id: 'Sync token kedaluwarsa 7 hari setelah sinkron penuh'}
+experimental:
+  expired_sync:
+    # on 400 EXPIRED_SYNC_TOKEN the kernel should drop the cursor and run a full sync
+    needs: [poll_cursor_reset_on_error]
+  consent:
+    needs: [oauth2_authorization_code_flow]
+    scopes: [https://www.googleapis.com/auth/contacts]

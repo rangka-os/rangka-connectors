@@ -1,0 +1,1 @@
+{"id": "18f0contoh0001", "threadId": "18f0contoh0000", "labelIds": ["INBOX", "UNREAD"], "snippet": "Halo, pesanan contoh saya", "historyId": "9001", "internalDate": "1795600000000", "payload": {"mimeType": "text/plain", "headers": [{"name": "From", "value": "pembeli@contoh.id"}, {"name": "Subject", "value": "Pesanan contoh"}], "body": {"size": 12, "data": "SGFsbyBjb250b2g"}}}
