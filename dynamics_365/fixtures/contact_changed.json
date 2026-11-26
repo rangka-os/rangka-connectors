@@ -1,0 +1,30 @@
+{
+ "item": {
+  "@odata.etag": "W/\"80648695\"",
+  "contactid": "00000000-0000-0000-0000-000000000002",
+  "fullname": "Budi Contoh",
+  "firstname": "Budi",
+  "lastname": "Contoh",
+  "emailaddress1": "budi@contoh.id",
+  "mobilephone": "0000000001",
+  "telephone1": "555001",
+  "jobtitle": "Manajer",
+  "_parentcustomerid_value": "00000000-0000-0000-0000-000000000001",
+  "modifiedon": "2026-11-27T03:11:00Z"
+ },
+ "items": [
+  {
+   "@odata.etag": "W/\"80648695\"",
+   "contactid": "00000000-0000-0000-0000-000000000002",
+   "fullname": "Budi Contoh",
+   "firstname": "Budi",
+   "lastname": "Contoh",
+   "emailaddress1": "budi@contoh.id",
+   "mobilephone": "0000000001",
+   "telephone1": "555001",
+   "jobtitle": "Manajer",
+   "_parentcustomerid_value": "00000000-0000-0000-0000-000000000001",
+   "modifiedon": "2026-11-27T03:11:00Z"
+  }
+ ]
+}

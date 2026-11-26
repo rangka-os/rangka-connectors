@@ -1,0 +1,52 @@
+{
+ "account_changed.json": {
+  "account_ref": "00000000-0000-0000-0000-000000000001",
+  "name": "Toko Contoh",
+  "account_number": "A-CONTOH-001",
+  "revenue_raw": 5000000.0,
+  "modified_at": "2026-11-27T03:10:44Z"
+ },
+ "account_changed_empty_fields.json": {
+  "account_number": null,
+  "revenue_raw": null,
+  "email": null
+ },
+ "contact_changed.json": {
+  "contact_ref": "00000000-0000-0000-0000-000000000002",
+  "full_name": "Budi Contoh",
+  "account_id": "00000000-0000-0000-0000-000000000001"
+ },
+ "lead_changed.json": {
+  "lead_ref": "00000000-0000-0000-0000-000000000003",
+  "subject": "Prospek outlet contoh",
+  "state_code": 0
+ },
+ "upsert_account.json": {
+  "account_id": "00000000-0000-0000-0000-000000000001",
+  "name": "Toko Contoh"
+ },
+ "upsert_contact.json": {
+  "contact_id": "00000000-0000-0000-0000-000000000002",
+  "full_name": "Budi Contoh"
+ },
+ "create_lead.json": {
+  "lead_id": "00000000-0000-0000-0000-000000000003"
+ },
+ "list_accounts.json": {
+  "items": [
+   {
+    "@odata.etag": "W/\"915244\"",
+    "accountid": "00000000-0000-0000-0000-000000000001",
+    "name": "Toko Contoh",
+    "accountnumber": "A-CONTOH-001",
+    "emailaddress1": "toko@contoh.id",
+    "telephone1": "555000",
+    "websiteurl": "https://contoh.id",
+    "address1_city": "Jakarta",
+    "address1_country": "Indonesia",
+    "revenue": 5000000.0,
+    "modifiedon": "2026-11-27T03:10:44Z"
+   }
+  ]
+ }
+}

@@ -1,0 +1,17 @@
+{
+ "value": [
+  {
+   "@odata.etag": "W/\"36236432\"",
+   "leadid": "00000000-0000-0000-0000-000000000003",
+   "subject": "Prospek outlet contoh",
+   "firstname": "Sari",
+   "lastname": "Contoh",
+   "companyname": "Toko Contoh",
+   "emailaddress1": "sari@contoh.id",
+   "mobilephone": "0000000002",
+   "statecode": 0,
+   "modifiedon": "2026-11-27T03:12:00Z"
+  }
+ ],
+ "@odata.nextLink": null
+}

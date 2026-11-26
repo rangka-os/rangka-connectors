@@ -1,0 +1,533 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Microsoft Dynamics 365 Business Central (API v2.0, online): the head-office books an outlet or POS feeds. Rangka creates
+# customers, items, vendors, sales invoices (with lines), purchase invoices and journal lines (posting summaries), asks BC to
+# post a sales invoice or a journal, and polls for changed customers, items and sales invoices.
+# Docs (read 27 Nov 2026):
+#   overview/endpoints https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/api-reference/v2.0/endpoints-apis-for-dynamics
+#   resources          https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/api-reference/v2.0/ (api/dynamics_customer_create,
+#                      dynamics_item_create, dynamics_vendor_create, dynamics_salesinvoice_create, dynamics_salesinvoiceline_create,
+#                      dynamics_purchaseinvoice_create, dynamics_journalline_create, dynamics_company_get; resources/dynamics_salesinvoice, dynamics_journal)
+#   webhooks           https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/api-reference/v2.0/dynamics-subscriptions
+#   service auth       https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/administration/automation-apis-using-s2s-authentication
+#   limits             https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/administration/operational-limits-online
+#
+# Host: fixed, https://api.businesscentral.dynamics.com/v2.0/<tenant>/<environment>/api/v2.0 (direct tenant form: tenant is the
+# domain name or tenant id, environment is production, a sandbox name ...). Every resource lives under companies(<id>): the
+# company id (list_companies) is an auth field, as are tenant and environment (rule 13).
+#
+# Auth: Microsoft Entra ID OAuth 2.0, delegated, with an owner-pasted refresh token. The kernel refreshes at auth.token_url
+# (fixed in oauth.go, not templated with a tenant: the multi-tenant `organizations` endpoint) with grant_type=refresh_token and no
+# scope. The consent flow is not run by the kernel. BC's documented unattended route is client credentials (scope
+# https://api.businesscentral.dynamics.com/.default, application permission API.ReadWrite.All): the kernel does not support it
+# (experimental.auth).
+#
+# Money: BC amounts are JSON decimals in the company currency (or the document's currencyCode), no minor units. They are
+# emitted as *_raw and never converted; a flow compares them in the document's currency.
+#
+# POSTING IS A SEPARATE STEP. create_sales_invoice and create_purchase_invoice make a DRAFT (status Draft). Journal lines made
+# by create_journal_line stay in the journal. Nothing is posted until post_sales_invoice or post_journal is called, and the
+# 204 answer only says BC accepted the request. A flow must not tell the owner a document is posted from the create answer;
+# read the document again (get_sales_invoice: status Open or Paid means posted, Draft means not) before it says so. There is
+# no read of a posted journal line here, so post_journal is reported only as "BC accepted the post (204)".
+#
+# Idempotency: BC has no idempotency key. Sales invoices carry externalDocumentNumber (the outlet's own reference) and
+# customers/items/vendors a caller-chosen number; before a retry after a timeout the flow lists with $filter on that field
+# (list_* filter) and does not create twice. The idempotency: lines below key the kernel's own repeat guard.
+#
+# Webhook subscriptions are NOT a supported trigger: BC's subscription needs a validationToken handshake (BC calls the
+# notificationUrl with validationToken in the query and expects it echoed in the body with 200 within seconds), and the
+# notification body carries clientState, a shared secret INSIDE the JSON. The kernel answers challenges only on GET and cannot check a
+# body value (see experimental.webhooks). Polling lastModifiedDateTime is the supported route; change types created, updated and
+# deleted would also come only with webhooks (a poll never sees deletions).
+name: business_central
+label: {id: Business Central}
+summary:
+  id: Kirim penjualan, pelanggan, barang dan jurnal outlet ke Business Central kantor pusat, dan baca perubahannya.
+  en: Send outlet sales, customers, items and journals to head-office Business Central, and read changes back.
+category: finance
+icon: building-line
+version: 0.1.0
+vendor: Microsoft
+docs: https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/api-reference/v2.0/
+hosts: [api.businesscentral.dynamics.com, login.microsoftonline.com]
+auth:
+  type: oauth2
+  token_url: https://login.microsoftonline.com/organizations/oauth2/v2.0/token
+  fields:
+    - name: tenant
+      label: {id: Tenant (domain atau ID)}
+      required: true
+      help: {id: 'Nama domain tenant (contoh.onmicrosoft.com) atau tenant ID Entra'}
+    - name: environment
+      label: {id: Nama environment}
+      required: true
+      help: {id: 'Business Central admin center, misalnya production atau sandbox'}
+    - name: company_id
+      label: {id: ID perusahaan (company)}
+      required: true
+      help: {id: 'GUID dari list_companies (field id)'}
+    - name: client_id
+      label: {id: Application (client) ID Entra}
+      required: true
+    - name: client_secret
+      label: {id: Client secret Entra}
+      secret: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Diisi pemilik, lalu diperbarui kernel dari refresh token'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      required: true
+      help: {id: 'Dari persetujuan dengan scope https://api.businesscentral.dynamics.com/user_impersonation dan offline_access. Lihat README'}
+triggers:
+  # Poll of lastModifiedDateTime (BC filtering, ge so a tie is read again and the kernel's dedupe drops it). The first poll reads
+  # everything, @odata.nextLink is followed. https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/developer/devenv-connect-apps-filtering
+  - name: customer_changed
+    label: {id: Pelanggan baru atau berubah, en: Customer created or changed}
+    via: poll
+    every: 5m
+    action: list_customers
+    input:
+      filter: "cursor != null ? 'lastModifiedDateTime ge ' + cursor : null"
+    next: next_link
+    cursor: "size(items) > 0 ? max(items.map(i, i.lastModifiedDateTime)) : null"
+    for_each: items[]
+    emit:
+      customer_ref: item.id
+      customer_id: item.id
+      number: item.number
+      display_name: item.displayName
+      email: item.email
+      phone: item.phoneNumber
+      blocked: item.blocked
+      balance_due_raw: item.balanceDue
+      modified_at: item.lastModifiedDateTime
+  - name: item_changed
+    label: {id: Barang baru atau berubah, en: Item created or changed}
+    via: poll
+    every: 5m
+    action: list_items
+    input:
+      filter: "cursor != null ? 'lastModifiedDateTime ge ' + cursor : null"
+    next: next_link
+    cursor: "size(items) > 0 ? max(items.map(i, i.lastModifiedDateTime)) : null"
+    for_each: items[]
+    emit:
+      item_ref: item.id
+      item_id: item.id
+      number: item.number
+      display_name: item.displayName
+      type: item.type
+      blocked: item.blocked
+      unit_price_raw: item.unitPrice
+      unit_cost_raw: item.unitCost
+      inventory_raw: item.inventory
+      modified_at: item.lastModifiedDateTime
+  - name: sales_invoice_changed
+    label: {id: Faktur penjualan baru atau berubah, en: Sales invoice created or changed}
+    via: poll
+    every: 5m
+    action: list_sales_invoices
+    input:
+      filter: "cursor != null ? 'lastModifiedDateTime ge ' + cursor : null"
+    next: next_link
+    cursor: "size(items) > 0 ? max(items.map(i, i.lastModifiedDateTime)) : null"
+    for_each: items[]
+    emit:
+      invoice_ref: item.id
+      invoice_id: item.id
+      number: item.number
+      external_document_number: item.externalDocumentNumber
+      customer_number: item.customerNumber
+      posting_date: item.postingDate
+      status: item.status
+      currency_code: item.currencyCode
+      total_excluding_tax_raw: item.totalAmountExcludingTax
+      total_tax_raw: item.totalTaxAmount
+      total_including_tax_raw: item.totalAmountIncludingTax
+      remaining_raw: item.remainingAmount
+      modified_at: item.lastModifiedDateTime
+actions:
+  # https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/api-reference/v2.0/api/dynamics_company_get
+  - name: list_companies
+    label: {id: Daftar perusahaan}
+    request:
+      method: GET
+      url: https://api.businesscentral.dynamics.com/v2.0/{auth.tenant}/{auth.environment}/api/v2.0/companies
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Accept: application/json
+    output: {items: value, next_link: "'@odata.nextLink' in response ? response['@odata.nextLink'] : null"}
+    retry: {max: 3, backoff: exponential, on: [408, 429, 500, 502, 503, 504]}
+  # https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/api-reference/v2.0/api/dynamics_customer_get
+  - name: list_customers
+    label: {id: Daftar pelanggan}
+    request:
+      method: GET
+      url: https://api.businesscentral.dynamics.com/v2.0/{auth.tenant}/{auth.environment}/api/v2.0/companies({auth.company_id})/customers
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Accept: application/json
+      query:
+        $filter: '{input.filter}'
+        $top: '{input.top}'
+    input:
+      - {name: filter, type: text, help: {id: "Ekspresi $filter OData, misalnya number eq 'C-001'"}}
+      - {name: top, type: number, help: {id: 'Batas baris (maksimal 20000 per halaman)'}}
+    output: {items: value, next_link: "'@odata.nextLink' in response ? response['@odata.nextLink'] : null"}
+    retry: {max: 3, backoff: exponential, on: [408, 429, 500, 502, 503, 504]}
+  # https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/api-reference/v2.0/api/dynamics_customer_create
+  # 201 with the customer. number is chosen by BC from the number series when omitted.
+  - name: create_customer
+    label: {id: Buat pelanggan}
+    request:
+      method: POST
+      url: https://api.businesscentral.dynamics.com/v2.0/{auth.tenant}/{auth.environment}/api/v2.0/companies({auth.company_id})/customers
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Accept: application/json
+        Content-Type: application/json
+      body:
+        number: '{input.number}'
+        displayName: '{input.display_name}'
+        type: '{input.type}'
+        addressLine1: '{input.address_line1}'
+        city: '{input.city}'
+        country: '{input.country}'
+        postalCode: '{input.postal_code}'
+        phoneNumber: '{input.phone}'
+        email: '{input.email}'
+        currencyCode: '{input.currency_code}'
+    input:
+      - {name: number, type: text, help: {id: 'Nomor pelanggan (opsional, kunci idempoten)'}}
+      - {name: display_name, type: text, required: true}
+      - {name: type, type: text, help: {id: 'Company atau Person'}}
+      - {name: address_line1, type: text}
+      - {name: city, type: text}
+      - {name: country, type: text}
+      - {name: postal_code, type: text}
+      - {name: phone, type: text}
+      - {name: email, type: text}
+      - {name: currency_code, type: text}
+    output:
+      customer_id: id
+      number: number
+      display_name: displayName
+      modified_at: lastModifiedDateTime
+    retry: {max: 3, backoff: exponential, on: [408, 429, 500, 502, 503, 504]}
+    idempotency: input.number
+  # https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/api-reference/v2.0/api/dynamics_item_get
+  - name: list_items
+    label: {id: Daftar barang}
+    request:
+      method: GET
+      url: https://api.businesscentral.dynamics.com/v2.0/{auth.tenant}/{auth.environment}/api/v2.0/companies({auth.company_id})/items
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Accept: application/json
+      query:
+        $filter: '{input.filter}'
+        $top: '{input.top}'
+    input:
+      - {name: filter, type: text, help: {id: "Ekspresi $filter OData, misalnya number eq 'C-001'"}}
+      - {name: top, type: number, help: {id: 'Batas baris (maksimal 20000 per halaman)'}}
+    output: {items: value, next_link: "'@odata.nextLink' in response ? response['@odata.nextLink'] : null"}
+    retry: {max: 3, backoff: exponential, on: [408, 429, 500, 502, 503, 504]}
+  # https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/api-reference/v2.0/api/dynamics_item_create
+  # unit_price and unit_cost are decimals in the company currency.
+  - name: create_item
+    label: {id: Buat barang}
+    request:
+      method: POST
+      url: https://api.businesscentral.dynamics.com/v2.0/{auth.tenant}/{auth.environment}/api/v2.0/companies({auth.company_id})/items
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Accept: application/json
+        Content-Type: application/json
+      body:
+        number: '{input.number}'
+        displayName: '{input.display_name}'
+        type: '{input.type}'
+        gtin: '{input.gtin}'
+        unitPrice: '{input.unit_price}'
+        unitCost: '{input.unit_cost}'
+        baseUnitOfMeasureCode: '{input.unit_of_measure_code}'
+    input:
+      - {name: number, type: text, help: {id: 'Nomor barang (kunci idempoten)'}}
+      - {name: display_name, type: text, required: true}
+      - {name: type, type: text, help: {id: 'Inventory, Service atau Non-Inventory'}}
+      - {name: gtin, type: text}
+      - {name: unit_price, type: number, help: {id: 'Desimal, mata uang perusahaan'}}
+      - {name: unit_cost, type: number, help: {id: 'Desimal, mata uang perusahaan'}}
+      - {name: unit_of_measure_code, type: text, help: {id: 'Misalnya PCS'}}
+    output:
+      item_id: id
+      number: number
+      display_name: displayName
+      unit_price_raw: unitPrice
+      modified_at: lastModifiedDateTime
+    retry: {max: 3, backoff: exponential, on: [408, 429, 500, 502, 503, 504]}
+    idempotency: input.number
+  # https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/api-reference/v2.0/api/dynamics_vendor_get
+  - name: list_vendors
+    label: {id: Daftar pemasok}
+    request:
+      method: GET
+      url: https://api.businesscentral.dynamics.com/v2.0/{auth.tenant}/{auth.environment}/api/v2.0/companies({auth.company_id})/vendors
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Accept: application/json
+      query:
+        $filter: '{input.filter}'
+        $top: '{input.top}'
+    input:
+      - {name: filter, type: text, help: {id: "Ekspresi $filter OData, misalnya number eq 'C-001'"}}
+      - {name: top, type: number, help: {id: 'Batas baris (maksimal 20000 per halaman)'}}
+    output: {items: value, next_link: "'@odata.nextLink' in response ? response['@odata.nextLink'] : null"}
+    retry: {max: 3, backoff: exponential, on: [408, 429, 500, 502, 503, 504]}
+  # https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/api-reference/v2.0/api/dynamics_vendor_create
+  - name: create_vendor
+    label: {id: Buat pemasok}
+    request:
+      method: POST
+      url: https://api.businesscentral.dynamics.com/v2.0/{auth.tenant}/{auth.environment}/api/v2.0/companies({auth.company_id})/vendors
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Accept: application/json
+        Content-Type: application/json
+      body:
+        number: '{input.number}'
+        displayName: '{input.display_name}'
+        addressLine1: '{input.address_line1}'
+        city: '{input.city}'
+        country: '{input.country}'
+        postalCode: '{input.postal_code}'
+        phoneNumber: '{input.phone}'
+        email: '{input.email}'
+        currencyCode: '{input.currency_code}'
+    input:
+      - {name: number, type: text, help: {id: 'Nomor pemasok (kunci idempoten)'}}
+      - {name: display_name, type: text, required: true}
+      - {name: address_line1, type: text}
+      - {name: city, type: text}
+      - {name: country, type: text}
+      - {name: postal_code, type: text}
+      - {name: phone, type: text}
+      - {name: email, type: text}
+      - {name: currency_code, type: text}
+    output:
+      vendor_id: id
+      number: number
+      display_name: displayName
+      modified_at: lastModifiedDateTime
+    retry: {max: 3, backoff: exponential, on: [408, 429, 500, 502, 503, 504]}
+    idempotency: input.number
+  # https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/api-reference/v2.0/api/dynamics_salesinvoice_get
+  - name: list_sales_invoices
+    label: {id: Daftar faktur penjualan}
+    request:
+      method: GET
+      url: https://api.businesscentral.dynamics.com/v2.0/{auth.tenant}/{auth.environment}/api/v2.0/companies({auth.company_id})/salesInvoices
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Accept: application/json
+      query:
+        $filter: '{input.filter}'
+        $top: '{input.top}'
+    input:
+      - {name: filter, type: text, help: {id: "Ekspresi $filter OData, misalnya number eq 'C-001'"}}
+      - {name: top, type: number, help: {id: 'Batas baris (maksimal 20000 per halaman)'}}
+    output: {items: value, next_link: "'@odata.nextLink' in response ? response['@odata.nextLink'] : null"}
+    retry: {max: 3, backoff: exponential, on: [408, 429, 500, 502, 503, 504]}
+  # https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/api-reference/v2.0/api/dynamics_salesinvoiceline_create
+  # (deep insert: header and salesInvoiceLines in one atomic POST). 201 and a DRAFT invoice, NOT posted: status is Draft until
+  # post_sales_invoice. customer_number names an existing customer. external_document_number is the outlet's own reference
+  # (the idempotency key). lines is a list of {lineType: Item, lineObjectNumber, quantity, unitPrice, description}; unitPrice
+  # decimals are in the invoice currency.
+  - name: create_sales_invoice
+    label: {id: Buat faktur penjualan (draf)}
+    request:
+      method: POST
+      url: https://api.businesscentral.dynamics.com/v2.0/{auth.tenant}/{auth.environment}/api/v2.0/companies({auth.company_id})/salesInvoices
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Accept: application/json
+        Content-Type: application/json
+      body:
+        customerNumber: '{input.customer_number}'
+        externalDocumentNumber: '{input.external_document_number}'
+        invoiceDate: '{input.invoice_date}'
+        postingDate: '{input.posting_date}'
+        dueDate: '{input.due_date}'
+        currencyCode: '{input.currency_code}'
+        salesInvoiceLines: '{input.lines}'
+    input:
+      - {name: customer_number, type: text, required: true}
+      - {name: external_document_number, type: text, required: true, help: {id: 'Referensi outlet, kunci idempoten (cek dulu dengan list_sales_invoices)'}}
+      - {name: invoice_date, type: text, help: {id: 'yyyy-mm-dd'}}
+      - {name: posting_date, type: text, help: {id: 'yyyy-mm-dd'}}
+      - {name: due_date, type: text, help: {id: 'yyyy-mm-dd'}}
+      - {name: currency_code, type: text}
+      - {name: lines, type: json, required: true, help: {id: 'Daftar [{lineType: Item, lineObjectNumber: 1928-S, quantity: 3, unitPrice: 54.9}]'}}
+    output:
+      invoice_id: id
+      number: number
+      external_document_number: externalDocumentNumber
+      status: status
+      total_including_tax_raw: totalAmountIncludingTax
+      modified_at: lastModifiedDateTime
+    retry: {max: 2, backoff: exponential, on: [429]}
+    idempotency: input.external_document_number
+  # https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/api-reference/v2.0/resources/dynamics_salesinvoice
+  # Reads one invoice to see whether it is posted: status Draft (not posted), Open or Paid (posted), Canceled.
+  - name: get_sales_invoice
+    label: {id: Baca faktur penjualan}
+    request:
+      method: GET
+      url: https://api.businesscentral.dynamics.com/v2.0/{auth.tenant}/{auth.environment}/api/v2.0/companies({auth.company_id})/salesInvoices({input.invoice_id})
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Accept: application/json
+    input:
+      - {name: invoice_id, type: text, required: true, help: {id: 'GUID faktur (id)'}}
+    output:
+      invoice_id: id
+      number: number
+      status: status
+      total_including_tax_raw: totalAmountIncludingTax
+      remaining_raw: remainingAmount
+      modified_at: lastModifiedDateTime
+    retry: {max: 3, backoff: exponential, on: [408, 429, 500, 502, 503, 504]}
+  # Bound action post of salesInvoice (resources/dynamics_salesinvoice, "Bound actions"): POST .../salesInvoices(<id>)/Microsoft.NAV.post,
+  # answer 204 with no content. The 204 means BC accepted the post; it does not prove it: read the invoice with get_sales_invoice
+  # and only a status other than Draft means posted. A repeat after a timeout is safe to check, not to assume.
+  - name: post_sales_invoice
+    label: {id: Posting faktur penjualan}
+    request:
+      method: POST
+      url: https://api.businesscentral.dynamics.com/v2.0/{auth.tenant}/{auth.environment}/api/v2.0/companies({auth.company_id})/salesInvoices({input.invoice_id})/Microsoft.NAV.post
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Accept: application/json
+    input:
+      - {name: invoice_id, type: text, required: true}
+    retry: {max: 1, backoff: exponential, on: [429, 503]}
+  # https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/api-reference/v2.0/api/dynamics_purchaseinvoice_create
+  # DRAFT purchase invoice (status Draft); vendor_number names an existing vendor, vendor_invoice_number is the supplier's
+  # document number (the idempotency key). Lines are added after with BC's purchaseInvoiceLines (not covered here).
+  - name: create_purchase_invoice
+    label: {id: Buat faktur pembelian (draf)}
+    request:
+      method: POST
+      url: https://api.businesscentral.dynamics.com/v2.0/{auth.tenant}/{auth.environment}/api/v2.0/companies({auth.company_id})/purchaseInvoices
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Accept: application/json
+        Content-Type: application/json
+      body:
+        vendorNumber: '{input.vendor_number}'
+        vendorInvoiceNumber: '{input.vendor_invoice_number}'
+        invoiceDate: '{input.invoice_date}'
+        postingDate: '{input.posting_date}'
+        dueDate: '{input.due_date}'
+        currencyCode: '{input.currency_code}'
+    input:
+      - {name: vendor_number, type: text, required: true}
+      - {name: vendor_invoice_number, type: text, required: true, help: {id: 'Nomor faktur pemasok, kunci idempoten'}}
+      - {name: invoice_date, type: text, help: {id: 'yyyy-mm-dd'}}
+      - {name: posting_date, type: text, help: {id: 'yyyy-mm-dd'}}
+      - {name: due_date, type: text, help: {id: 'yyyy-mm-dd'}}
+      - {name: currency_code, type: text}
+    output:
+      invoice_id: id
+      number: number
+      vendor_invoice_number: vendorInvoiceNumber
+      status: status
+      total_including_tax_raw: totalAmountIncludingTax
+      modified_at: lastModifiedDateTime
+    retry: {max: 2, backoff: exponential, on: [429]}
+    idempotency: input.vendor_invoice_number
+  # https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/api-reference/v2.0/resources/dynamics_journal
+  - name: list_journals
+    label: {id: Daftar jurnal}
+    request:
+      method: GET
+      url: https://api.businesscentral.dynamics.com/v2.0/{auth.tenant}/{auth.environment}/api/v2.0/companies({auth.company_id})/journals
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Accept: application/json
+    output: {items: value, next_link: "'@odata.nextLink' in response ? response['@odata.nextLink'] : null"}
+    retry: {max: 3, backoff: exponential, on: [408, 429, 500, 502, 503, 504]}
+  # https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/api-reference/v2.0/api/dynamics_journalline_create
+  # POST .../journals(<journal id>)/journalLines, 201. The line is only in the journal batch: NOT posted until post_journal.
+  # amount is the total including VAT in the company currency (a decimal; sign by BC's convention, debit positive).
+  # account_type is "G/L Account", "Customer", "Vendor", "Bank Account" ...; balance_account_* is the offsetting account.
+  - name: create_journal_line
+    label: {id: Buat baris jurnal}
+    request:
+      method: POST
+      url: https://api.businesscentral.dynamics.com/v2.0/{auth.tenant}/{auth.environment}/api/v2.0/companies({auth.company_id})/journals({input.journal_id})/journalLines
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Accept: application/json
+        Content-Type: application/json
+      body:
+        accountType: '{input.account_type}'
+        accountNumber: '{input.account_number}'
+        postingDate: '{input.posting_date}'
+        documentNumber: '{input.document_number}'
+        externalDocumentNumber: '{input.external_document_number}'
+        amount: '{input.amount}'
+        description: '{input.description}'
+        comment: '{input.comment}'
+        balanceAccountType: '{input.balance_account_type}'
+        balancingAccountNumber: '{input.balancing_account_number}'
+    input:
+      - {name: journal_id, type: text, required: true, help: {id: 'GUID jurnal dari list_journals'}}
+      - {name: account_type, type: text, required: true, help: {id: 'G/L Account, Customer, Vendor, Bank Account ...'}}
+      - {name: account_number, type: text, required: true}
+      - {name: posting_date, type: text, required: true, help: {id: 'yyyy-mm-dd'}}
+      - {name: document_number, type: text, help: {id: 'Nomor dokumen baris'}}
+      - {name: external_document_number, type: text, required: true, help: {id: 'Referensi ringkasan outlet, kunci idempoten (misalnya outlet-tanggal)'}}
+      - {name: amount, type: number, required: true, help: {id: 'Desimal, mata uang perusahaan, termasuk PPN'}}
+      - {name: description, type: text}
+      - {name: comment, type: text}
+      - {name: balance_account_type, type: text}
+      - {name: balancing_account_number, type: text}
+    output:
+      line_id: id
+      journal_id: journalId
+      line_number: lineNumber
+      amount_raw: amount
+      external_document_number: externalDocumentNumber
+      modified_at: lastModifiedDateTime
+    retry: {max: 3, backoff: exponential, on: [408, 429, 500, 502, 503, 504]}
+    idempotency: input.external_document_number
+  # Bound action post of journal (resources/dynamics_journal): POST .../journals(<id>)/Microsoft.NAV.post posts the whole journal
+  # batch; 204, no content. 204 means BC accepted the request. The API has no read of the result here, so a flow reports
+  # only "accepted by BC", and checks the books (general ledger entries) before it says money moved.
+  - name: post_journal
+    label: {id: Posting jurnal}
+    request:
+      method: POST
+      url: https://api.businesscentral.dynamics.com/v2.0/{auth.tenant}/{auth.environment}/api/v2.0/companies({auth.company_id})/journals({input.journal_id})/Microsoft.NAV.post
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        Accept: application/json
+    input:
+      - {name: journal_id, type: text, required: true}
+    retry: {max: 1, backoff: exponential, on: [429, 503]}
+limits:
+  rate: 'Online: 6000 OData requests per user per 5 minutes (429 beyond), 5 concurrent, page size 20000, 200 webhook subscriptions (https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/administration/operational-limits-online)'
+experimental:
+  auth:
+    client_credentials: 'app-only access (grant_type=client_credentials, scope https://api.businesscentral.dynamics.com/.default, permission API.ReadWrite.All) is not run by the kernel'
+    consent_flow: authorization-code consent is not run by the kernel; the owner pastes a refresh token
+  webhooks:
+    subscribe: 'POST <prefix>/api/v2.0/subscriptions {notificationUrl, resource: "/api/v2.0/companies(<id>)/customers", clientState}; renew by PATCH before 3 days'
+    handshake: 'BC calls notificationUrl with ?validationToken=<t> and needs the token echoed in the body with 200 (on create and on every renewal); the kernel answers challenges only on GET (verify.challenge)'
+    verify: 'clientState is inside the JSON body ({"value":[{subscriptionId, clientState, resource, changeType, lastModifiedDateTime}]}); the kernel cannot compare a body value'
+    needs: a POST validation handshake and a body-value verify
+    emit_once_possible: {webhook_ref: item.subscriptionId, resource: item.resource, change_type: item.changeType}

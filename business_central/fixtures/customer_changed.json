@@ -1,0 +1,24 @@
+{
+ "item": {
+  "id": "00000000-0000-0000-0000-000000000001",
+  "number": "C-CONTOH-001",
+  "displayName": "Pelanggan Contoh",
+  "email": "pelanggan@contoh.id",
+  "phoneNumber": "0000000001",
+  "blocked": " ",
+  "balanceDue": 150000.5,
+  "lastModifiedDateTime": "2026-11-27T03:10:44.337Z"
+ },
+ "items": [
+  {
+   "id": "00000000-0000-0000-0000-000000000001",
+   "number": "C-CONTOH-001",
+   "displayName": "Pelanggan Contoh",
+   "email": "pelanggan@contoh.id",
+   "phoneNumber": "0000000001",
+   "blocked": " ",
+   "balanceDue": 150000.5,
+   "lastModifiedDateTime": "2026-11-27T03:10:44.337Z"
+  }
+ ]
+}

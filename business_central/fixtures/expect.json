@@ -1,0 +1,39 @@
+{
+ "customer_changed.json": {
+  "customer_ref": "00000000-0000-0000-0000-000000000001",
+  "number": "C-CONTOH-001",
+  "balance_due_raw": 150000.5
+ },
+ "item_changed.json": {
+  "item_ref": "00000000-0000-0000-0000-000000000002",
+  "unit_price_raw": 25000.0,
+  "inventory_raw": 12
+ },
+ "sales_invoice_changed.json": {
+  "invoice_ref": "00000000-0000-0000-0000-000000000003",
+  "status": "Draft",
+  "total_including_tax_raw": 111000.0,
+  "external_document_number": "OUTLET1-20261127"
+ },
+ "sales_invoice_changed_paid.json": {
+  "status": "Paid",
+  "remaining_raw": 0.0
+ },
+ "create_sales_invoice.json": {
+  "status": "Draft",
+  "number": "INV-CONTOH-001"
+ },
+ "get_sales_invoice.json": {
+  "status": "Draft"
+ },
+ "get_sales_invoice_posted.json": {
+  "status": "Paid"
+ },
+ "create_purchase_invoice.json": {
+  "status": "Draft"
+ },
+ "create_journal_line.json": {
+  "amount_raw": 111000.0,
+  "line_number": 10000
+ }
+}

@@ -1,0 +1,18 @@
+{
+ "value": [
+  {
+   "@odata.etag": "W/\"915244\"",
+   "accountid": "00000000-0000-0000-0000-000000000001",
+   "name": "Toko Contoh",
+   "accountnumber": "A-CONTOH-001",
+   "emailaddress1": "toko@contoh.id",
+   "telephone1": "555000",
+   "websiteurl": "https://contoh.id",
+   "address1_city": "Jakarta",
+   "address1_country": "Indonesia",
+   "revenue": 5000000.0,
+   "modifiedon": "2026-11-27T03:10:44Z"
+  }
+ ],
+ "@odata.nextLink": null
+}

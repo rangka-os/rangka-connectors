@@ -1,0 +1,11 @@
+{
+ "id": "00000000-0000-0000-0000-000000000002",
+ "number": "B-CONTOH-001",
+ "displayName": "Barang Contoh",
+ "type": "Inventory",
+ "blocked": false,
+ "unitPrice": 25000.0,
+ "unitCost": 18000.0,
+ "inventory": 12,
+ "lastModifiedDateTime": "2026-11-27T03:11:00.100Z"
+}

@@ -1,0 +1,16 @@
+{
+ "item": {
+  "id": "00000000-0000-0000-0000-000000000003",
+  "number": "INV-CONTOH-001",
+  "externalDocumentNumber": "OUTLET1-20261127",
+  "customerNumber": "C-CONTOH-001",
+  "postingDate": "2026-11-27",
+  "status": "Paid",
+  "currencyCode": "IDR",
+  "totalAmountExcludingTax": 100000.0,
+  "totalTaxAmount": 11000.0,
+  "totalAmountIncludingTax": 111000.0,
+  "remainingAmount": 0.0,
+  "lastModifiedDateTime": "2026-11-27T03:12:00.000Z"
+ }
+}

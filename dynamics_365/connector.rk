@@ -1,0 +1,343 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Dynamics 365 (Microsoft Dataverse Web API v9.2): the head-office CRM side of an outlet. Rangka upserts accounts and
+# contacts by an alternate key (so a flow can sync a customer again and again without duplicates), creates leads, lists
+# rows with $filter/$select and polls for changed rows.
+# Docs (read 27 Nov 2026):
+#   upsert / update   https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/update-delete-table-rows
+#   create            https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/create-table-row
+#   filter rows       https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/query/filter-rows
+#   paging            https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/query/page-results
+#   change tracking   https://learn.microsoft.com/en-us/power-apps/developer/data-platform/use-change-tracking-synchronize-data-external-systems
+#   tables            https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/account (also contact),
+#                     https://learn.microsoft.com/en-us/dynamics365/developer/reference/entities/lead
+#
+# Auth: Microsoft Entra ID OAuth 2.0. The kernel keeps an owner-pasted access token and refresh token and refreshes at
+# auth.token_url with grant_type=refresh_token (oauth.go: the URL is fixed, not templated with a tenant, so the multi-tenant
+# `organizations` endpoint is used; the refresh sends no scope, Entra then returns the scopes of the original grant). The
+# consent flow is not run by the kernel: the owner makes the refresh token once (README). Client credentials (app-only user)
+# are not supported by the kernel (experimental.auth).
+#
+# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-ACCOUNT HOST: every Dataverse environment lives on its own host
+# (<org>.crm.dynamics.com, regional variants crm4, crm5 ...). The kernel matches a request host exactly against hosts: and
+# refuses to send a secret to one it cannot match, so this connector declares NO hosts: (as infobip), the owner enters the
+# host as the auth field org_host, and calls are refused until hosts: accepts a wildcard (*.crm*.dynamics.com) or an
+# auth-derived host (experimental.hosts_needed).
+#
+# Upsert: PATCH <set>(<alternate key>='<value>') with If-None-Match: null creates or updates; the key must be an alternate
+# key defined on the table (Power Apps > table > Keys), its columns are not repeated in the body (docs). Prefer:
+# return=representation returns the row (201 created, 200 updated). A single-quote inside a key value must be doubled ('')
+# by the flow; only text keys are supported here (a numeric key needs no quotes, not expressible with this input).
+#
+# Money: revenue is a Dataverse Money column in the record's transaction currency, plain decimal, no minor units. It is
+# emitted as revenue_raw and never converted.
+#
+# Change polling: change_tracking (Prefer: odata.track-changes, @odata.deltaLink with $deltatoken) is the vendor's way but
+# the kernel cannot keep a $deltatoken (no way to cut it out of the link, and the link's host is per account), so the
+# supported trigger polls modifiedon (filter modifiedon ge <cursor>, the cursor is the newest modifiedon of the answer).
+# Deletions are invisible to it. Delta tracking is described under experimental.delta_tracking.
+#
+# Webhooks: Dataverse has service endpoint registrations (Azure Service Bus, Event Grid, webhook with a header or key
+# secret) done in the Plug-in Registration Tool. Not covered here; polling is the route.
+#
+# Idempotency: an upsert by alternate key is idempotent by itself. create_lead has no vendor key: a flow keeps the lead id
+# from the answer and does not repeat the create after a timeout without listing leads by a unique description marker.
+name: dynamics_365
+label: {id: Dynamics 365 (Dataverse)}
+summary:
+  id: Sinkronkan pelanggan dan prospek dari outlet ke Dynamics 365 / Dataverse, upsert akun dan kontak, buat lead, baca perubahan.
+  en: Sync customers and leads from the outlet to Dynamics 365 / Dataverse, upsert accounts and contacts, create leads, read changes.
+category: sales
+icon: building-line
+version: 0.1.0
+vendor: Microsoft
+docs: https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/overview
+auth:
+  type: oauth2
+  token_url: https://login.microsoftonline.com/organizations/oauth2/v2.0/token
+  fields:
+    - name: org_host
+      label: {id: Host environment Dataverse}
+      required: true
+      help: {id: 'Host environment dari Power Platform admin center, misalnya contoh.crm.dynamics.com (tanpa https://)'}
+    - name: client_id
+      label: {id: Application (client) ID Entra}
+      required: true
+      help: {id: 'Entra admin center > App registrations > aplikasi Anda'}
+    - name: client_secret
+      label: {id: Client secret Entra}
+      secret: true
+      help: {id: 'Kosongkan bila aplikasi publik. Dikirim kernel saat memperbarui token'}
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Diisi pemilik, lalu diperbarui kernel dari refresh token'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      required: true
+      help: {id: 'Dari persetujuan dengan scope https://<org_host>/user_impersonation dan offline_access. Lihat README'}
+triggers:
+  # Polls list_accounts for rows changed since the cursor. The first poll (no cursor) reads the whole table in pages of 500
+  # (@odata.nextLink is followed by the kernel), later polls only rows with modifiedon >= the cursor. The cursor is the
+  # newest modifiedon of the merged pages; ge repeats the newest row once and the kernel's dedupe drops it.
+  - name: account_changed
+    label: {id: Akun baru atau berubah, en: Account created or changed}
+    via: poll
+    every: 5m
+    action: list_accounts
+    input:
+      filter: "cursor != null ? 'modifiedon ge ' + cursor : null"
+    next: next_link
+    cursor: "size(items) > 0 ? max(items.map(i, i.modifiedon)) : null"
+    for_each: items[]
+    emit:
+      account_ref: item.accountid
+      account_id: item.accountid
+      name: item.name
+      account_number: item.accountnumber
+      email: item.emailaddress1
+      phone: item.telephone1
+      website: item.websiteurl
+      city: item.address1_city
+      country: item.address1_country
+      revenue_raw: item.revenue
+      modified_at: item.modifiedon
+  - name: contact_changed
+    label: {id: Kontak baru atau berubah, en: Contact created or changed}
+    via: poll
+    every: 5m
+    action: list_contacts
+    input:
+      filter: "cursor != null ? 'modifiedon ge ' + cursor : null"
+    next: next_link
+    cursor: "size(items) > 0 ? max(items.map(i, i.modifiedon)) : null"
+    for_each: items[]
+    emit:
+      contact_ref: item.contactid
+      contact_id: item.contactid
+      full_name: item.fullname
+      first_name: item.firstname
+      last_name: item.lastname
+      email: item.emailaddress1
+      mobile_phone: item.mobilephone
+      phone: item.telephone1
+      job_title: item.jobtitle
+      account_id: item._parentcustomerid_value
+      modified_at: item.modifiedon
+  - name: lead_changed
+    label: {id: Lead baru atau berubah, en: Lead created or changed}
+    via: poll
+    every: 5m
+    action: list_leads
+    input:
+      filter: "cursor != null ? 'modifiedon ge ' + cursor : null"
+    next: next_link
+    cursor: "size(items) > 0 ? max(items.map(i, i.modifiedon)) : null"
+    for_each: items[]
+    emit:
+      lead_ref: item.leadid
+      lead_id: item.leadid
+      subject: item.subject
+      first_name: item.firstname
+      last_name: item.lastname
+      company_name: item.companyname
+      email: item.emailaddress1
+      mobile_phone: item.mobilephone
+      state_code: item.statecode
+      modified_at: item.modifiedon
+actions:
+  # https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/update-delete-table-rows (Upsert a table row)
+  # key_name is an alternate key column of account (for example accountnumber, defined in Power Apps), key_value its text value.
+  - name: upsert_account
+    label: {id: Upsert akun (kunci alternatif), en: Upsert an account by alternate key}
+    request:
+      method: PATCH
+      url: https://{auth.org_host}/api/data/v9.2/accounts({input.key_name}='{input.key_value}')
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        OData-MaxVersion: '4.0'
+        OData-Version: '4.0'
+        Accept: application/json
+        If-None-Match: 'null'
+        Prefer: return=representation
+      query:
+        $select: accountid,name,modifiedon
+      body:
+        name: '{input.name}'
+        emailaddress1: '{input.email}'
+        telephone1: '{input.phone}'
+        websiteurl: '{input.website}'
+        address1_line1: '{input.address_line1}'
+        address1_city: '{input.city}'
+        address1_country: '{input.country}'
+        description: '{input.description}'
+    input:
+      - {name: key_name, type: text, required: true, help: {id: 'Kolom kunci alternatif tabel account, misalnya accountnumber'}}
+      - {name: key_value, type: text, required: true, help: {id: 'Nilai kunci (teks). Tanda petik tunggal digandakan'}}
+      - {name: name, type: text}
+      - {name: email, type: text}
+      - {name: phone, type: text}
+      - {name: website, type: text}
+      - {name: address_line1, type: text}
+      - {name: city, type: text}
+      - {name: country, type: text}
+      - {name: description, type: text}
+    output:
+      account_id: accountid
+      name: name
+      modified_at: modifiedon
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+    idempotency: input.key_value
+  # Same upsert on contacts. parent_account_id sets the customer (company) lookup with the @odata.bind convention
+  # (https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/create-table-row, "Associate table rows on
+  # create"); the navigation property name parentcustomerid_account follows the documented <lookup>_<table> pattern: confirm
+  # it in the environment's $metadata.
+  - name: upsert_contact
+    label: {id: Upsert kontak (kunci alternatif), en: Upsert a contact by alternate key}
+    request:
+      method: PATCH
+      url: https://{auth.org_host}/api/data/v9.2/contacts({input.key_name}='{input.key_value}')
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        OData-MaxVersion: '4.0'
+        OData-Version: '4.0'
+        Accept: application/json
+        If-None-Match: 'null'
+        Prefer: return=representation
+      query:
+        $select: contactid,fullname,modifiedon
+      body:
+        firstname: '{input.first_name}'
+        lastname: '{input.last_name}'
+        emailaddress1: '{input.email}'
+        mobilephone: '{input.mobile_phone}'
+        telephone1: '{input.phone}'
+        jobtitle: '{input.job_title}'
+        parentcustomerid_account@odata.bind: '/accounts({input.parent_account_id})'
+    input:
+      - {name: key_name, type: text, required: true, help: {id: 'Kolom kunci alternatif tabel contact, misalnya emailaddress1 bila dijadikan kunci'}}
+      - {name: key_value, type: text, required: true}
+      - {name: first_name, type: text}
+      - {name: last_name, type: text, help: {id: 'Wajib saat kontak dibuat (ApplicationRequired)'}}
+      - {name: email, type: text}
+      - {name: mobile_phone, type: text}
+      - {name: phone, type: text}
+      - {name: job_title, type: text}
+      - {name: parent_account_id, type: text, help: {id: 'GUID akun induk (opsional)'}}
+    output:
+      contact_id: contactid
+      full_name: fullname
+      modified_at: modifiedon
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+    idempotency: input.key_value
+  # https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/create-table-row (Create with data returned)
+  # POST /leads. subject is the topic, lastname or companyname identify the prospect; lead_source_code is the integer of the
+  # table's Lead Source choice (org-specific labels).
+  - name: create_lead
+    label: {id: Buat lead, en: Create a lead}
+    request:
+      method: POST
+      url: https://{auth.org_host}/api/data/v9.2/leads
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        OData-MaxVersion: '4.0'
+        OData-Version: '4.0'
+        Accept: application/json
+        Prefer: return=representation
+      query:
+        $select: leadid,subject,modifiedon
+      body:
+        subject: '{input.subject}'
+        firstname: '{input.first_name}'
+        lastname: '{input.last_name}'
+        companyname: '{input.company_name}'
+        emailaddress1: '{input.email}'
+        mobilephone: '{input.mobile_phone}'
+        telephone1: '{input.phone}'
+        description: '{input.description}'
+        leadsourcecode: '{input.lead_source_code}'
+    input:
+      - {name: subject, type: text, required: true}
+      - {name: first_name, type: text}
+      - {name: last_name, type: text}
+      - {name: company_name, type: text}
+      - {name: email, type: text}
+      - {name: mobile_phone, type: text}
+      - {name: phone, type: text}
+      - {name: description, type: text}
+      - {name: lead_source_code, type: number, help: {id: 'Angka pilihan Lead Source di environment Anda'}}
+    output:
+      lead_id: leadid
+      subject: subject
+      modified_at: modifiedon
+    retry: {max: 2, backoff: exponential, on: [429, 503]}
+  # https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/query/filter-rows and page-results. Pages of
+  # at most 500 rows (Prefer odata.maxpagesize); never combine with $top. filter is an OData $filter expression, select a
+  # comma list of columns; the answer's @odata.nextLink is followed by the poll trigger.
+  - name: list_accounts
+    label: {id: Daftar akun, en: List accounts}
+    request:
+      method: GET
+      url: https://{auth.org_host}/api/data/v9.2/accounts
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        OData-MaxVersion: '4.0'
+        OData-Version: '4.0'
+        Accept: application/json
+        Prefer: odata.maxpagesize=500
+      query:
+        $select: name,accountnumber,emailaddress1,telephone1,websiteurl,address1_city,address1_country,revenue,modifiedon
+        $filter: '{input.filter}'
+    input:
+      - {name: filter, type: text, help: {id: "Ekspresi $filter OData, misalnya accountnumber eq 'A-001'"}}
+    output: {items: value, next_link: "'@odata.nextLink' in response ? response['@odata.nextLink'] : null"}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  - name: list_contacts
+    label: {id: Daftar kontak, en: List contacts}
+    request:
+      method: GET
+      url: https://{auth.org_host}/api/data/v9.2/contacts
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        OData-MaxVersion: '4.0'
+        OData-Version: '4.0'
+        Accept: application/json
+        Prefer: odata.maxpagesize=500
+      query:
+        $select: fullname,firstname,lastname,emailaddress1,mobilephone,telephone1,jobtitle,_parentcustomerid_value,modifiedon
+        $filter: '{input.filter}'
+    input:
+      - {name: filter, type: text, help: {id: "Ekspresi $filter OData, misalnya emailaddress1 eq 'a@contoh.id'"}}
+    output: {items: value, next_link: "'@odata.nextLink' in response ? response['@odata.nextLink'] : null"}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  - name: list_leads
+    label: {id: Daftar lead, en: List leads}
+    request:
+      method: GET
+      url: https://{auth.org_host}/api/data/v9.2/leads
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        OData-MaxVersion: '4.0'
+        OData-Version: '4.0'
+        Accept: application/json
+        Prefer: odata.maxpagesize=500
+      query:
+        $select: subject,firstname,lastname,companyname,emailaddress1,mobilephone,statecode,modifiedon
+        $filter: '{input.filter}'
+    input:
+      - {name: filter, type: text, help: {id: 'Ekspresi $filter OData'}}
+    output: {items: value, next_link: "'@odata.nextLink' in response ? response['@odata.nextLink'] : null"}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+limits:
+  rate: 'Service protection limits per user, HTTP 429 with Retry-After (https://learn.microsoft.com/en-us/power-apps/developer/data-platform/api-limits)'
+experimental:
+  hosts_needed: a wildcard (*.crm*.dynamics.com) or an auth-derived host in hosts:, because every environment has its own host
+  auth:
+    client_credentials: app-only access through an application user (grant_type=client_credentials, scope https://<org_host>/.default) is not run by the kernel
+    consent_flow: authorization-code consent with PKCE is not run by the kernel; the owner pastes a refresh token
+  delta_tracking:
+    request: 'GET <set>?$select=... with Prefer: odata.track-changes returns @odata.deltaLink (…&$deltatoken=…); GET that link returns changes and $deletedEntity rows'
+    needs: a CEL function to cut $deltatoken out of the link (or a cursor that may be a full same-host URL passed as the request URL), because $filter/$orderby/$top are refused together with track-changes and the cursor is a plain text
+    unsupported_with: $filter, $orderby, $expand, $top
+    expiry: changes are kept 7 days by default (ExpireChangeTrackingInDays)
+    deletions: 'value[] holds {"@odata.context": ".../$metadata#accounts/$deletedEntity", id, reason: deleted}'
