@@ -1,0 +1,12 @@
+{
+  "status": {
+    "code": "203",
+    "message": "Request is Rejected (Duplicate Partner Tx ID)"
+  },
+  "amount": 1500000,
+  "recipient_bank": "014",
+  "recipient_account": "1234567890",
+  "trx_id": "",
+  "partner_trx_id": "PAY-2026-00012",
+  "timestamp": "26-11-2026 08:00:25"
+}

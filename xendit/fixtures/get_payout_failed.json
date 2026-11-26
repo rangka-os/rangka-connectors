@@ -1,0 +1,12 @@
+{
+  "payout_id": "po-contoh-0002",
+  "status": "FAILED",
+  "reference_id": "PAY-2026-00013",
+  "type": "B2C",
+  "destination_currency": "IDR",
+  "destination_amount": 200000,
+  "failure_code": "INVALID_DESTINATION",
+  "created": "2026-11-26T08:00:00Z",
+  "updated": "2026-11-26T08:01:30Z",
+  "business_id": "contoh-biz"
+}

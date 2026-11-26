@@ -1,0 +1,86 @@
+{
+  "va_paid.json": {
+    "gateway_ref": "contoh-pay-0001",
+    "external_id": "INV-2026-00007",
+    "paid_amount": 750000,
+    "method": "va",
+    "paid": null,
+    "bank_code": "BCA"
+  },
+  "qr_paid.json": {
+    "gateway_ref": "qrpy_contoh-0001",
+    "external_id": "INV-2026-00008",
+    "paid": true,
+    "method": "qris",
+    "status": "SUCCEEDED"
+  },
+  "qr_paid_refund.json": {
+    "paid": false,
+    "method": "qris"
+  },
+  "invoice_paid.json": {
+    "gateway_ref": "contoh-inv-0001",
+    "paid": true,
+    "method": "va",
+    "fee": 4000
+  },
+  "invoice_paid_expired.json": {
+    "paid": false,
+    "status": "EXPIRED",
+    "method": "va",
+    "paid_amount": null,
+    "paid_at": null
+  },
+  "payout_status.json": {
+    "payout_ref": "po-contoh-0001",
+    "external_id": "PAY-2026-00012",
+    "status": "SUCCEEDED",
+    "paid_out": true,
+    "failed": false,
+    "reversed": false,
+    "paid_amount": 1500000,
+    "failure_code": null
+  },
+  "payout_status_failed.json": {
+    "paid_out": false,
+    "failed": true,
+    "reversed": false,
+    "failure_code": "INVALID_DESTINATION"
+  },
+  "payout_status_reversed.json": {
+    "paid_out": false,
+    "failed": false,
+    "reversed": true
+  },
+  "payout_status_rejected.json": {
+    "paid_out": false,
+    "failed": true,
+    "reversed": false
+  },
+  "payout_status_pending_compliance.json": {
+    "paid_out": false,
+    "failed": false,
+    "reversed": false
+  },
+  "create_payout.json": {
+    "payout_ref": "po-contoh-0001",
+    "external_id": "PAY-2026-00012",
+    "status": "ACCEPTED",
+    "amount": 1500000
+  },
+  "get_payout.json": {
+    "payout_ref": "po-contoh-0001",
+    "paid_out": true,
+    "failed": false,
+    "reversed": false,
+    "failure_code": null
+  },
+  "get_payout_failed.json": {
+    "paid_out": false,
+    "failed": true,
+    "failure_code": "INVALID_DESTINATION"
+  },
+  "get_balance.json": {
+    "balance": 12345678
+  }
+}

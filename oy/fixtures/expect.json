@@ -1,0 +1,56 @@
+{
+  "disbursement_notified.json": {
+    "payout_ref": "00000000-0000-4000-8000-000000000001",
+    "external_id": "PAY-2026-00012",
+    "status_code": "000",
+    "paid_out": false,
+    "failed": false,
+    "paid_amount": 1500000,
+    "failure_reason": null,
+    "recipient_bank": "014"
+  },
+  "disbursement_notified_failed.json": {
+    "status_code": "300",
+    "paid_out": false,
+    "failed": false,
+    "failure_reason": "Contoh: rekening tidak ditemukan"
+  },
+  "disbursement_notified_pending.json": {
+    "status_code": "301",
+    "paid_out": false,
+    "failed": false
+  },
+  "disburse.json": {
+    "payout_ref": "00000000-0000-4000-8000-000000000001",
+    "external_id": "PAY-2026-00012",
+    "status_code": "101",
+    "accepted": true,
+    "amount": 1500000
+  },
+  "disburse_rejected.json": {
+    "status_code": "203",
+    "accepted": false,
+    "payout_ref": ""
+  },
+  "get_disbursement_status.json": {
+    "paid_out": true,
+    "failed": false,
+    "payout_ref": "00000000-0000-4000-8000-000000000001"
+  },
+  "get_disbursement_status_failed.json": {
+    "paid_out": false,
+    "failed": true
+  },
+  "get_disbursement_status_not_found.json": {
+    "status_code": "204",
+    "paid_out": false,
+    "failed": false,
+    "payout_ref": null,
+    "external_id": null
+  },
+  "get_balance.json": {
+    "balance": 100000000.0,
+    "available_balance": 98500000.0,
+    "pending_balance": 2000000.0
+  }
+}

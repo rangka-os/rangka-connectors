@@ -1,0 +1,163 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# OY! Indonesia (Fund Disbursement API): real-time transfers from the OY! balance to 100+ banks and e-wallets, with a
+# status call and a callback. Docs: https://api-docs.oyindonesia.com/#fund-disbursement (create disbursement, disbursement
+# callback, get disbursement status, get balance; the product guide is https://docs.oyindonesia.com/).
+# Base URL production https://partner.oyindonesia.com, staging https://api-stg.oyindonesia.com. Every call sends the
+# headers X-OY-Username and X-Api-Key and must come from an IP address registered with OY! (the owner registers the
+# server's address in the OY! Dashboard).
+# Money out is the reverse of a gateway: partner_trx_id, our payout document number, is the idempotency reference of
+# disburse. OY! refuses a second request with the same partner_trx_id (code 203, or 257 while the first is in process), so
+# a retry after a timeout (code 504 or 999: "the transaction may or may not have been submitted") is resent with the same
+# partner_trx_id and can never pay twice; get_disbursement_status then says what happened. payout_ref is OY!'s trx_id.
+# Codes: disburse answers 101 (in process), 201 to 210, 257, 264, 429, 990 (rejected, nothing created), 300 (failed), 301
+# (pending), 504 and 999 (unknown); the status call and the callback end in 000 (success), 300 (failed) or stay 101, 102,
+# 301. The trigger emits paid_out (000) and failed (300).
+# The callback is JSON. In the archived snapshot of api-docs.oyindonesia.com (web.archive.org, 2024 capture, read 26 Nov 2026) OY!
+# documents no signature or token for it: it can come from a static IP the owner whitelists
+# (ask OY! support), or the owner sets an OAuth 2.0 Authorization Callback so that OY! gets a token before calling. A
+# callback cannot be confirmed by the kernel (the status call is a POST), so a flow that books money calls
+# get_disbursement_status for the same partner_trx_id before it marks the payout paid. See README.
+name: oy
+label: {id: OY! Indonesia}
+summary:
+  id: Kirim uang ke rekening bank dan e-wallet secara real-time lewat OY! Disbursement.
+  en: Send money to bank accounts and e-wallets in real time through OY! Disbursement.
+category: payments
+icon: bank-line
+version: 0.1.0
+vendor: OY! Indonesia
+docs: https://api-docs.oyindonesia.com/
+money: true
+hosts: [partner.oyindonesia.com, api-stg.oyindonesia.com]
+auth:
+  type: token
+  fields:
+    - name: username
+      label: {id: Username API}
+      required: true
+      help: {id: 'OY! Dashboard > Settings > Developer Options > API Key. Dikirim di header X-OY-Username'}
+    - name: api_key
+      label: {id: API key}
+      secret: true
+      required: true
+      help: {id: 'OY! Dashboard > Settings > Developer Options > API Key. Dikirim di header X-Api-Key'}
+    - name: api_host
+      label: {id: Server OY!}
+      required: true
+      help: {id: 'api-stg.oyindonesia.com untuk uji, partner.oyindonesia.com untuk transaksi nyata'}
+triggers:
+  # Set the URL in OY! Dashboard > Settings > Developer Options > Callback Configuration, field API Disbursement. OY! calls
+  # it once the disbursement is final and again when the owner or get_disbursement_status (send_callback) resends it.
+  # tx_status_description is absent from a success.
+  - name: disbursement_notified
+    label: {id: Status disbursement OY!}
+    via: webhook
+    emit:
+      payout_ref: trx_id
+      external_id: partner_trx_id
+      status_code: status.code
+      status: status.message
+      # rule 11: the callback is unsigned and cannot be confirmed (the status call is a POST), so the outcome flags are
+      # constant false; flows read the money from get_disbursement_status. Real expressions: experimental.flags.
+      paid_out: "false == true"
+      failed: "false == true"
+      paid_amount: amount
+      recipient_name: recipient_name
+      recipient_bank: recipient_bank
+      recipient_account: recipient_account
+      failure_reason: "'tx_status_description' in response ? tx_status_description : null"
+      paid_at: last_updated_date
+actions:
+  # POST /api/remit. recipient_bank is OY!'s bank or e-wallet code (https://api-docs.oyindonesia.com/#disbursement-bank-codes,
+  # e.g. 014 for BCA); amount is a whole number of rupiah, 10.000 at least for a bank and 100 for an e-wallet.
+  - name: disburse
+    label: {id: Kirim uang}
+    request:
+      method: POST
+      url: https://{auth.api_host}/api/remit
+      headers:
+        Content-Type: application/json
+        Accept: application/json
+        x-oy-username: '{auth.username}'
+        x-api-key: '{auth.api_key}'
+      body:
+        recipient_bank: '{input.recipient_bank}'
+        recipient_account: '{input.recipient_account}'
+        amount: '{input.amount}'
+        note: '{input.note}'
+        partner_trx_id: '{input.payout_ref}'
+        email: '{input.email}'
+        child_balance: '{input.child_balance}'
+    input:
+      - {name: payout_ref, type: data, required: true, help: {id: 'Nomor dokumen payout, unik. Dikirim sebagai partner_trx_id'}}
+      - {name: recipient_bank, type: data, required: true, help: {id: 'Kode bank OY!, mis. 014 untuk BCA'}}
+      - {name: recipient_account, type: data, required: true, help: {id: 'Nomor rekening, angka saja'}}
+      - {name: amount, type: currency, required: true, help: {id: 'Rupiah utuh. Minimal 10.000 untuk bank, 100 untuk e-wallet'}}
+      - {name: note, type: data, help: {id: Berita transfer}}
+      - {name: email, type: data, help: {id: 'Email pemberitahuan, maks 5 dipisah spasi'}}
+      - {name: child_balance, type: data, help: {id: 'Hanya bila Multi Account Management aktif: saldo sub-akun'}}
+    output:
+      payout_ref: trx_id
+      external_id: partner_trx_id
+      status_code: status.code
+      status: status.message
+      # 101 = the request is processed; the final answer comes by callback or get_disbursement_status
+      accepted: status.code == '101'
+      amount: amount
+      created_at: timestamp
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503, 504]}
+    idempotency: input.payout_ref
+  # POST /api/remit-status. Wait about 60 seconds after disburse, or after a timeout, before the first call.
+  - name: get_disbursement_status
+    label: {id: Cek status disbursement}
+    request:
+      method: POST
+      url: https://{auth.api_host}/api/remit-status
+      headers:
+        Content-Type: application/json
+        Accept: application/json
+        x-oy-username: '{auth.username}'
+        x-api-key: '{auth.api_key}'
+      body:
+        partner_trx_id: '{input.payout_ref}'
+        send_callback: '{input.send_callback}'
+    input:
+      - {name: payout_ref, type: data, required: true, help: {id: Nomor dokumen payout (partner_trx_id)}}
+      - {name: send_callback, type: check, default: 'false', help: {id: Kirim ulang callback ke URL di dashboard}}
+    output:
+      payout_ref: "'trx_id' in response ? trx_id : null"
+      external_id: "'partner_trx_id' in response ? partner_trx_id : null"
+      status_code: status.code
+      status: status.message
+      paid_out: status.code == '000'
+      failed: status.code == '300'
+      paid_amount: "'amount' in response ? amount : null"
+      failure_reason: "'tx_status_description' in response ? tx_status_description : null"
+      updated_at: "'last_updated_date' in response ? last_updated_date : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.payout_ref
+  # GET /api/balance
+  - name: get_balance
+    label: {id: Cek saldo OY!}
+    request:
+      method: GET
+      url: https://{auth.api_host}/api/balance
+      headers:
+        Content-Type: application/json
+        Accept: application/json
+        x-oy-username: '{auth.username}'
+        x-api-key: '{auth.api_key}'
+    output:
+      balance: balance
+      available_balance: availableBalance
+      pending_balance: pendingBalance
+      updated_at: timestamp
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+experimental:
+  flags:
+    paid_out: "status.code == '000'"
+    failed: "status.code == '300'"
+    needs: a verification of the callback (a static IP check or a token the kernel compares) or a confirm that may POST get_disbursement_status
+limits:
+  rate: 200 requests per minute per username by default on the Disbursement API; higher on request to OY!
+  note: {id: 'Biaya per transfer mengikuti kontrak OY!. Request hanya dari IP yang didaftarkan di OY!.'}

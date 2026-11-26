@@ -1,0 +1,12 @@
+{
+  "event": "qr.refund",
+  "business_id": "contoh-biz",
+  "created": "2026-11-21T03:00:00Z",
+  "data": {
+    "id": "qrpy_contoh-0002",
+    "reference_id": "INV-2026-00008",
+    "amount": 400000,
+    "status": "SUCCEEDED",
+    "created": "2026-11-21T03:00:00Z"
+  }
+}

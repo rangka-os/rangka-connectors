@@ -1,0 +1,16 @@
+{
+  "amount": "200000.00",
+  "beneficiary_name": "Contoh Penerima",
+  "beneficiary_account": "1234567890",
+  "bank": "PT. BANK JAGO TBK.",
+  "reference_no": "10438f2b393005",
+  "notes": "PAY-2026-00013",
+  "status": "failed",
+  "created_by": "Contoh Creator",
+  "created_at": "2026-11-26T08:00:00Z",
+  "updated_at": "2026-11-26T08:01:23Z",
+  "error_details": {
+    "message": "beneficiary account is blocked",
+    "code": "012"
+  }
+}

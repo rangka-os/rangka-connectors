@@ -1,0 +1,20 @@
+{
+  "reference_no": "1d4f8423393005",
+  "amount": "1500000.00",
+  "status": "failed",
+  "updated_at": "2026-11-26T08:01:23Z",
+  "error_code": "002",
+  "error_message": "Invalid destination account number",
+  "confirmed": {
+    "payout_ref": "1d4f8423393005",
+    "status": "failed",
+    "amount": "1500000",
+    "notes": "PAY-2026-00012",
+    "paid_out": false,
+    "failed": true,
+    "error_code": "002",
+    "error_message": "Invalid destination account number",
+    "updated_at": "2026-11-26T08:01:23Z",
+    "amount_raw": "1500000.00"
+  }
+}

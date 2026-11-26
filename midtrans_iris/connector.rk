@@ -1,0 +1,186 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Midtrans Payouts, formerly Iris (Indonesia): a company pays suppliers, staff and refunds to bank accounts and GoPay
+# in bulk. A creator makes the payouts, an approver approves them, Midtrans sends them to the banks and notifies each status.
+# Docs: https://docs.midtrans.com/reference/payout-api-overview (HTTP request https://docs.midtrans.com/reference/https-request;
+# the Iris reference https://iris-docs.midtrans.com/ carries the same endpoints, notifications and error codes).
+# Base URL sandbox https://app.sandbox.midtrans.com/iris, production https://app.midtrans.com/iris. Every request uses the
+# Iris API key (Iris Portal sidebar) as the Basic auth user name with an empty password. The creator key is the first secret
+# field below; Midtrans issues a separate approver key, which this connector cannot send yet (README "Needs from the kernel"),
+# so payouts are approved in the Iris Portal, or by the owner's approver outside the kernel.
+# Money out is the reverse of a gateway: X-Idempotency-Key (100 characters at most) carries the payout document number of
+# create_payout; the same key with an identical body is processed once and answers the first result for 24 hours, a changed
+# body is refused with 409. The document number is also sent as the payout's notes, so it comes back on get_payout.
+# reference_no, Midtrans's id of one payout, is payout_ref, the stable reference a flow holds in a unique record.
+# Statuses: queued, approved, rejected, processed, completed, failed. The trigger emits paid_out (completed, money in the
+# beneficiary account) and failed (failed, rejected). `processed` means sent to the bank: not yet paid_out.
+# Amounts: Midtrans sends and answers them as texts with two decimals; the conversion to whole rupiah assumes the form
+# "1500000.00" (the check tool has no int()); a fraction other than .00 stays as raw text in *_raw.
+# Notifications are signed, per the archived 2021-2023 Iris docs (not re-read on the current docs.midtrans.com), in the header
+# Iris-Signature = SHA-512(raw body + API key), a recipe UNCONFIRMED against current docs: a plain hash of the whole body, which
+# the kernel's verify cannot check yet (experimental.verify). Until it can, the trigger confirms every notification with
+# get_payout ("challenge response", which Midtrans names as the second way to check one), so paid_out and failed come from
+# Midtrans's answer for the same reference_no, never from the notification.
+# Midtrans advises waiting 10 minutes after create before reading the status.
+name: midtrans_iris
+label: {id: Midtrans Payouts (Iris)}
+summary:
+  id: Bayar supplier, gaji dan refund ke banyak rekening sekaligus lewat Midtrans Payouts.
+  en: Pay suppliers, staff and refunds to many accounts at once through Midtrans Payouts.
+category: payments
+icon: bank-line
+version: 0.1.0
+vendor: Midtrans
+docs: https://docs.midtrans.com/reference/payout-api-overview
+money: true
+hosts: [app.sandbox.midtrans.com, app.midtrans.com]
+auth:
+  type: basic
+  fields:
+    - name: creator_key
+      label: {id: API key creator}
+      secret: true
+      required: true
+      help: {id: 'Iris Portal > sidebar > API Key (peran Creator). Kunci sandbox untuk uji'}
+    - name: approver_key
+      label: {id: API key approver}
+      secret: true
+      help: {id: 'Iris Portal > sidebar > API Key (peran Approver). Belum dipakai konektor ini: approve lewat Iris Portal'}
+    - name: api_host
+      label: {id: Server Iris}
+      required: true
+      help: {id: 'app.sandbox.midtrans.com untuk uji, app.midtrans.com untuk transaksi nyata'}
+triggers:
+  # Iris Portal > Settings > Endpoint URL: the URL of this trigger. Midtrans posts one JSON body per status change of one
+  # payout and expects HTTP 200. error_code and error_message are present for failed.
+  - name: payout_notified
+    label: {id: Status payout Midtrans}
+    via: webhook
+    confirm:
+      action: get_payout
+      input: {reference_no: reference_no}
+    emit:
+      payout_ref: reference_no
+      # our payout document number: the notes Midtrans holds for this payout
+      external_id: confirmed.notes
+      status: confirmed.status
+      notified_status: status
+      paid_out: "confirmed.status == 'completed' && confirmed.payout_ref == reference_no"
+      failed: "(confirmed.status == 'failed' || confirmed.status == 'rejected') && confirmed.payout_ref == reference_no"
+      paid_amount: confirmed.amount.replace('.00', '')
+      paid_amount_raw: confirmed.amount_raw
+      error_code: confirmed.error_code
+      error_message: confirmed.error_message
+      paid_at: confirmed.updated_at
+actions:
+  # POST /api/v1/payouts, https://docs.midtrans.com/reference/payout-api-overview (Create Payouts). One payout; the answer
+  # is a list of one. amount is a text with at most two decimals and a zero fraction ("100000.00"); notes holds at most 100
+  # characters.
+  - name: create_payout
+    label: {id: Buat payout}
+    request:
+      method: POST
+      url: https://{auth.api_host}/iris/api/v1/payouts
+      headers: {Content-Type: application/json, Accept: application/json, X-Idempotency-Key: '{input.payout_ref}'}
+      body:
+        payouts:
+          - beneficiary_name: '{input.beneficiary_name}'
+            beneficiary_account: '{input.beneficiary_account}'
+            beneficiary_bank: '{input.beneficiary_bank}'
+            beneficiary_email: '{input.beneficiary_email}'
+            amount: '{input.amount}'
+            notes: '{input.payout_ref}'
+    input:
+      - {name: payout_ref, type: data, required: true, help: {id: 'Nomor dokumen payout (maks 100 karakter). Dipakai sebagai X-Idempotency-Key dan notes'}}
+      - {name: beneficiary_name, type: data, required: true}
+      - {name: beneficiary_account, type: data, required: true, help: {id: 'Nomor rekening, 6 sampai 20 karakter'}}
+      - {name: beneficiary_bank, type: data, required: true, help: {id: 'Kode bank Iris, mis. bca, bni, mandiri, gopay'}}
+      - {name: beneficiary_email, type: data}
+      - {name: amount, type: data, required: true, help: {id: 'Rupiah sebagai teks, mis. 100000 atau 100000.00'}}
+    output:
+      payout_ref: payouts[0].reference_no
+      status: payouts[0].status
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.payout_ref
+  # The same call for a payout run: payouts is the list Midtrans takes (each item beneficiary_name, beneficiary_account,
+  # beneficiary_bank, beneficiary_email, amount, notes, and bank_account_id for a facilitator partner). The idempotency key
+  # names the whole run, so a retried run is processed once.
+  - name: create_payouts
+    label: {id: Buat banyak payout sekaligus}
+    request:
+      method: POST
+      url: https://{auth.api_host}/iris/api/v1/payouts
+      headers: {Content-Type: application/json, Accept: application/json, X-Idempotency-Key: '{input.batch_ref}'}
+      body:
+        payouts: '{input.payouts}'
+    input:
+      - {name: batch_ref, type: data, required: true, help: {id: 'Nomor dokumen batch (maks 100 karakter). Dipakai sebagai X-Idempotency-Key'}}
+      - {name: payouts, type: json, required: true, help: {id: 'Daftar payout: beneficiary_name, beneficiary_account, beneficiary_bank, amount, notes'}}
+    output:
+      payouts: payouts
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.batch_ref
+  # GET /api/v1/payouts/{reference_no}, https://docs.midtrans.com/reference/get-payout-details
+  - name: get_payout
+    label: {id: Cek status payout}
+    request:
+      method: GET
+      url: https://{auth.api_host}/iris/api/v1/payouts/{input.reference_no}
+      headers: {Accept: application/json}
+    input:
+      - {name: reference_no, type: data, required: true, help: {id: 'payout_ref: reference_no dari Midtrans'}}
+    output:
+      payout_ref: reference_no
+      status: status
+      amount_raw: amount
+      amount: amount.replace('.00', '')
+      notes: "'notes' in response ? notes : null"
+      paid_out: status == 'completed'
+      failed: status == 'failed'
+      error_code: "'error_details' in response ? error_details.code : null"
+      error_message: "'error_details' in response ? error_details.message : null"
+      updated_at: updated_at
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.reference_no
+  # GET /api/v1/balance: the balance of an aggregator partner (a facilitator partner reads
+  # /api/v1/bank_accounts/{bank_account_id}/balance, not covered here)
+  - name: get_balance
+    label: {id: Cek saldo Iris}
+    request:
+      method: GET
+      url: https://{auth.api_host}/iris/api/v1/balance
+      headers: {Accept: application/json}
+    output:
+      balance_raw: balance
+      balance: balance.replace('.00', '')
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # GET /api/v1/account_validation?bank=&account=: the account holder name, to check before a payout
+  - name: validate_account
+    label: {id: Cek nama pemilik rekening}
+    request:
+      method: GET
+      url: https://{auth.api_host}/iris/api/v1/account_validation
+      headers: {Accept: application/json}
+      query:
+        bank: '{input.bank}'
+        account: '{input.account}'
+    input:
+      - {name: bank, type: data, required: true, help: {id: 'Kode bank Iris, mis. bca'}}
+      - {name: account, type: data, required: true}
+    output:
+      account_name: account_name
+      account_number: account_no
+      bank: bank_name
+    retry: {max: 2, backoff: exponential, on: [429, 503]}
+experimental:
+  # not read by the kernel (README "Needs from the kernel")
+  verify:
+    header: Iris-Signature
+    alg: sha512
+    message: raw request body followed by the API key (a plain hash, not an HMAC)
+    key: auth.creator_key
+    docs: https://iris-docs.midtrans.com/ (Validating Payout Notification)
+  approve:
+    action: 'POST /api/v1/payouts/approve with reference_nos (a list) and an optional otp'
+    needs: Basic auth with auth.approver_key for this one action
+limits:
+  note: {id: 'Biaya per payout dipotong Midtrans dari saldo. Approver menyetujui payout di Iris Portal atau lewat API approve.'}

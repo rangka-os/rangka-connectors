@@ -1,0 +1,6 @@
+{
+  "status": {
+    "code": "204",
+    "message": "Transaction do not exist (Partner Tx ID is Not Found)"
+  }
+}

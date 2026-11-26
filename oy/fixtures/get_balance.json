@@ -1,0 +1,12 @@
+{
+  "status": {
+    "code": "000",
+    "message": "Success"
+  },
+  "balance": 100000000.0,
+  "overdraftBalance": 500000.0,
+  "overbookingBalance": 200000.0,
+  "pendingBalance": 2000000.0,
+  "availableBalance": 98500000.0,
+  "timestamp": "26-11-2026 08:00:00"
+}

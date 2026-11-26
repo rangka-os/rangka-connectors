@@ -1,0 +1,12 @@
+{
+  "status": {
+    "code": "101",
+    "message": "Request is Processed"
+  },
+  "amount": 1500000,
+  "recipient_bank": "014",
+  "recipient_account": "1234567890",
+  "trx_id": "00000000-0000-4000-8000-000000000001",
+  "partner_trx_id": "PAY-2026-00012",
+  "timestamp": "26-11-2026 08:00:20"
+}

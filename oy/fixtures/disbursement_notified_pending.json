@@ -1,0 +1,16 @@
+{
+  "status": {
+    "code": "301",
+    "message": "Pending"
+  },
+  "tx_status_description": "Contoh: menunggu jaringan bank",
+  "amount": 1500000,
+  "recipient_name": "Contoh Penerima",
+  "recipient_bank": "014",
+  "recipient_account": "1234567890",
+  "trx_id": "00000000-0000-4000-8000-000000000001",
+  "partner_trx_id": "PAY-2026-00012",
+  "timestamp": "26-11-2026 08:01:20",
+  "created_date": "26-11-2026 08:00:20",
+  "last_updated_date": "26-11-2026 08:01:00"
+}

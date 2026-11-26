@@ -1,0 +1,34 @@
+{
+  "event": "v3_payout.reversed",
+  "business_id": "contoh-biz",
+  "created": "2026-11-26T08:01:30Z",
+  "data": {
+    "payout_id": "po-contoh-0001",
+    "status": "REVERSED",
+    "reference_id": "PAY-2026-00012",
+    "type": "B2B",
+    "source_currency": "IDR",
+    "source_amount": 1500000,
+    "destination_currency": "IDR",
+    "destination_amount": 1500000,
+    "recipient": {
+      "type": "BUSINESS",
+      "business_name": "PT Contoh Pemasok",
+      "relationship": "SUPPLIER",
+      "account_details": {
+        "currency": "IDR",
+        "account_country": "ID",
+        "account_holder_name": "PT Contoh Pemasok",
+        "account_number": "1234567890",
+        "routing_type_1": "WALLET",
+        "routing_value_1": "CONTOH_BANK"
+      }
+    },
+    "source_of_fund": "BUSINESS_REVENUE",
+    "purpose_code": "OTHER",
+    "description": "Bayar PO contoh",
+    "created": "2026-11-26T08:00:00Z",
+    "updated": "2026-11-26T08:01:30Z",
+    "business_id": "contoh-biz"
+  }
+}

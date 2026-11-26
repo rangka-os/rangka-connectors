@@ -1,0 +1,11 @@
+{
+  "payout_id": "po-contoh-0001",
+  "status": "SUCCEEDED",
+  "reference_id": "PAY-2026-00012",
+  "type": "B2B",
+  "destination_currency": "IDR",
+  "destination_amount": 1500000,
+  "created": "2026-11-26T08:00:00Z",
+  "updated": "2026-11-26T08:01:30Z",
+  "business_id": "contoh-biz"
+}

@@ -1,0 +1,64 @@
+{
+  "payout_notified.json": {
+    "payout_ref": "1d4f8423393005",
+    "external_id": "PAY-2026-00012",
+    "status": "completed",
+    "notified_status": "completed",
+    "paid_out": true,
+    "failed": false,
+    "paid_amount": "1500000",
+    "error_code": null,
+    "paid_amount_raw": "1500000.00"
+  },
+  "payout_notified_processed.json": {
+    "status": "processed",
+    "paid_out": false,
+    "failed": false
+  },
+  "payout_notified_failed.json": {
+    "status": "failed",
+    "paid_out": false,
+    "failed": true,
+    "error_code": "002",
+    "error_message": "Invalid destination account number"
+  },
+  "payout_notified_rejected.json": {
+    "status": "rejected",
+    "paid_out": false,
+    "failed": true
+  },
+  "payout_notified_relabelled.json": {
+    "notified_status": "completed",
+    "status": "queued",
+    "paid_out": false,
+    "failed": false
+  },
+  "create_payout.json": {
+    "payout_ref": "1d4f8423393005",
+    "status": "queued"
+  },
+  "get_payout.json": {
+    "payout_ref": "1d4f8423393005",
+    "paid_out": true,
+    "failed": false,
+    "notes": "PAY-2026-00012",
+    "error_code": null,
+    "amount": "1500000",
+    "amount_raw": "1500000.00"
+  },
+  "get_payout_failed.json": {
+    "paid_out": false,
+    "failed": true,
+    "error_code": "012",
+    "error_message": "beneficiary account is blocked"
+  },
+  "get_balance.json": {
+    "balance": "25000000",
+    "balance_raw": "25000000.00"
+  },
+  "validate_account.json": {
+    "account_name": "Contoh Penerima",
+    "account_number": "1234567890",
+    "bank": "bca"
+  }
+}

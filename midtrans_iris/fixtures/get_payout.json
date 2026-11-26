@@ -1,0 +1,13 @@
+{
+  "amount": "1500000.00",
+  "beneficiary_name": "Contoh Penerima",
+  "beneficiary_account": "1234567890",
+  "bank": "PT. BANK CENTRAL ASIA TBK.",
+  "reference_no": "1d4f8423393005",
+  "notes": "PAY-2026-00012",
+  "beneficiary_email": "penerima@contoh.id",
+  "status": "completed",
+  "created_by": "Contoh Creator",
+  "created_at": "2026-11-26T08:00:00Z",
+  "updated_at": "2026-11-26T08:01:23Z"
+}

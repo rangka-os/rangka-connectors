@@ -11,6 +11,20 @@
 # `if: event.paid` (the trigger format has no filter of its own). See the README example.
 # Test mode: a secret key starting with xnd_development_ talks to the same URLs; the dashboard simulates VA and QRIS
 # payments and sends the callbacks.
+# Money out (Payouts API v3, docs https://docs.xendit.co/apidocs/payouts-introduction): create_payout sends IDR to a bank
+# account or e-wallet, with the payout document number (payout_ref) as both the idempotency-key header and reference_id,
+# so a retried call can never pay twice (a second call with the same key answers 409 DUPLICATE_ERROR). The payout_status
+# trigger fires for every v3_payout.* webhook and emits paid_out (true only for v3_payout.succeeded), failed (failed,
+# rejected, compliance-rejected) and reversed (money came back after a success); payout_ref is Xendit's payout_id.
+# A flow that books a payment run starts with `if: event.paid_out` and holds payout_ref in a unique record. The payout
+# webhook carries the same x-callback-token as the other callbacks (dashboard Settings > Developers > Webhooks > PAYOUT).
+# Amount unit, confirmed: the amount fields of Payouts v3 are in minor units, and the schema descriptions of create-payout-v3 and
+# payout-v3-webhook (docs.xendit.co/apidocs) give the examples "PHP 10.00 -> 1000, IDR 10 -> 10": IDR has no minor unit, so
+# destination_amount is whole rupiah. Still, test the first live payout with a small amount.
+# Unconfirmed: that the payout webhooks carry x-callback-token (the general webhooks page says every event does; the v3 payout
+# page is silent). The verify below fails closed: if Xendit sends no token, the callback is refused, never accepted.
+# Xendit has no batch payout API: batches are uploaded in the dashboard (docs.xendit.co/docs/batch-payouts), so the
+# connector creates one payout per call. Needs from the kernel: nothing.
 name: xendit
 label: {id: Xendit}
 summary:
@@ -85,6 +99,27 @@ triggers:
       channel: payment_channel
       fee: fees_paid_amount
       sub_account: user_id
+  # https://docs.xendit.co/apidocs/payout-v3-webhook (events v3_payout.succeeded, .failed, .reversed, .rejected,
+  # .pending_compliance). Amounts: whole rupiah, because IDR has no minor unit in Xendit's v3 docs (see the header).
+  # The x-callback-token on payout webhooks is UNCONFIRMED for v3 (header); the verify fails closed.
+  - name: payout_status
+    label: {id: Status payout Xendit}
+    via: webhook
+    verify:
+      header: x-callback-token
+      equals: auth.callback_token
+    emit:
+      payout_ref: data.payout_id
+      external_id: data.reference_id
+      event: event
+      status: data.status
+      paid_out: event == 'v3_payout.succeeded' && data.status == 'SUCCEEDED'
+      failed: event == 'v3_payout.failed' || event == 'v3_payout.rejected' || data.status == 'FAILED' || data.status == 'COMPLIANCE_REJECTED'
+      reversed: event == 'v3_payout.reversed' || data.status == 'REVERSED'
+      paid_amount: data.destination_amount
+      failure_code: "'failure_code' in data ? data.failure_code : null"
+      paid_at: data.updated
+      sub_account: business_id
 actions:
   - name: create_fixed_va
     label: {id: Buat virtual account}
@@ -180,5 +215,98 @@ actions:
       paid_at: paid_at
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
     idempotency: input.gateway_ref
+  # https://docs.xendit.co/apidocs/create-payout-v3: POST /v3/payouts, header api-version 2025-09-01. The amount is in
+  # whole rupiah (the v3 docs: IDR 10 -> 10, no minor unit; test the first live payout small). routing_type_1 / routing_value_1 name the destination (a bank or e-wallet
+  # code): the Indonesian bank and e-wallet values are UNCONFIRMED here; take them from the channel table in
+  # https://docs.xendit.co/docs/payout-coverage-indonesia
+  - name: create_payout
+    label: {id: Kirim payout}
+    request:
+      method: POST
+      url: https://api.xendit.co/v3/payouts
+      headers: {api-version: '2025-09-01', idempotency-key: '{input.payout_ref}', for-user-id: '{auth.for_user_id}'}
+      body:
+        reference_id: '{input.payout_ref}'
+        recipient:
+          type: '{input.recipient_type}'
+          given_name: '{input.recipient_name}'
+          business_name: '{input.business_name}'
+          relationship: '{input.relationship}'
+          account_details:
+            currency: IDR
+            account_country: ID
+            account_holder_name: '{input.account_holder_name}'
+            account_number: '{input.account_number}'
+            routing_type_1: '{input.routing_type}'
+            routing_value_1: '{input.routing_value}'
+          address:
+            country: ID
+            city: '{input.city}'
+            street_line_1: '{input.address}'
+        payout_details:
+          source_currency: IDR
+          destination_currency: IDR
+          destination_amount: '{input.amount}'
+        source_of_fund: '{input.source_of_fund}'
+        purpose_code: '{input.purpose_code}'
+        description: '{input.description}'
+    input:
+      - {name: payout_ref, type: data, required: true, help: {id: 'Nomor dokumen payout (huruf, angka, strip). Dipakai sebagai idempotency-key dan reference_id'}}
+      - {name: amount, type: currency, required: true, help: {id: 'Rupiah utuh (IDR tanpa sen di dokumen v3 Xendit). Uji payout live pertama dengan nominal kecil'}}
+      - {name: account_holder_name, type: data, required: true}
+      - {name: account_number, type: data, required: true}
+      - {name: routing_type, type: data, required: true, help: {id: 'Jenis tujuan. Pemetaan bank dan e-wallet Indonesia BELUM TERKONFIRMASI di sini: lihat tabel channel Payout Coverage Indonesia Xendit'}}
+      - {name: routing_value, type: data, required: true, help: {id: 'Kode bank atau e-wallet tujuan. BELUM TERKONFIRMASI di sini: lihat tabel channel Payout Coverage Indonesia Xendit'}}
+      - {name: recipient_type, type: data, default: "'INDIVIDUAL'", help: {id: INDIVIDUAL atau BUSINESS}}
+      - {name: recipient_name, type: data, help: {id: Nama penerima (INDIVIDUAL)}}
+      - {name: business_name, type: data, help: {id: Nama usaha penerima (BUSINESS)}}
+      - {name: relationship, type: data, default: "'SUPPLIER'", help: {id: 'Hubungan dengan penerima, mis. SUPPLIER, EMPLOYEE, CUSTOMER, OTHER'}}
+      - {name: city, type: data}
+      - {name: address, type: data}
+      - {name: source_of_fund, type: data, default: "'BUSINESS_REVENUE'"}
+      - {name: purpose_code, type: data, default: "'OTHER'"}
+      - {name: description, type: data, help: {id: 'Tampil di mutasi penerima bila bank mendukung, singkat saja'}}
+    output:
+      payout_ref: payout_id
+      external_id: reference_id
+      status: status
+      amount: destination_amount
+      estimated_arrival: "'estimated_arrival_time' in response ? estimated_arrival_time : null"
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.payout_ref
+  # https://docs.xendit.co/apidocs/get-payout-v3-by-id
+  - name: get_payout
+    label: {id: Cek status payout}
+    request:
+      method: GET
+      url: https://api.xendit.co/v3/payouts/{input.payout_id}
+      headers: {api-version: '2025-09-01', for-user-id: '{auth.for_user_id}'}
+    input:
+      - {name: payout_id, type: data, required: true, help: {id: 'payout_ref dari create_payout (po-...)'}}
+    output:
+      payout_ref: payout_id
+      external_id: reference_id
+      status: status
+      paid_out: status == 'SUCCEEDED'
+      failed: status == 'FAILED' || status == 'COMPLIANCE_REJECTED'
+      reversed: status == 'REVERSED'
+      failure_code: "'failure_code' in response ? failure_code : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.payout_id
+  # https://docs.xendit.co/apidocs/get-balance (balance of the cash account; account_type CASH or HOLDING)
+  - name: get_balance
+    label: {id: Cek saldo Xendit}
+    request:
+      method: GET
+      url: https://api.xendit.co/balance
+      headers: {for-user-id: '{auth.for_user_id}'}
+      query:
+        account_type: '{input.account_type}'
+        currency: IDR
+    input:
+      - {name: account_type, type: data, default: "'CASH'", help: {id: CASH atau HOLDING}}
+    output:
+      balance: balance
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
 limits:
   note: {id: 'Biaya per transaksi VA dan QRIS dipotong Xendit sebelum settlement ke rekening usaha.'}
