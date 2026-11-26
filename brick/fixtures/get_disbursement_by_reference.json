@@ -1,0 +1,30 @@
+{
+  "status": 200,
+  "data": {
+    "message": "We have successfuly retrieve your disbursement",
+    "id": "contoh-disb-id-1",
+    "type": "disbursement",
+    "attributes": {
+      "referenceId": "PAY-2026-00012",
+      "description": "contoh payout",
+      "amount": "150000",
+      "status": "failed",
+      "settlementStatus": null,
+      "createdAt": "2026-11-20T10:15:00.000+07:00",
+      "disbursementMethod": {
+        "type": "bank_transfer",
+        "bankAccountNo": "0001234567",
+        "bankShortCode": "BCA",
+        "bankAccountHolderName": "Contoh Penerima",
+        "bankName": "Bank Central Asia"
+      },
+      "errorCode": "5000100",
+      "errorReason": "General Error"
+    }
+  },
+  "metaData": {
+    "source": "API",
+    "entity": "Payment"
+  },
+  "error": null
+}

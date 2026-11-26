@@ -1,0 +1,29 @@
+{
+  "status": 200,
+  "data": {
+    "message": "We have received your request and are processing it, please check your callback URL for transaction status",
+    "id": "contoh-disb-id-1",
+    "type": "disbursement",
+    "attributes": {
+      "referenceId": "PAY-2026-00012",
+      "description": "contoh payout",
+      "amount": "150000",
+      "status": "processing",
+      "settlementStatus": null,
+      "createdAt": "2026-11-20T10:15:00.000+07:00",
+      "disbursementMethod": {
+        "type": "bank_transfer",
+        "bankAccountNo": "0001234567",
+        "bankShortCode": "BCA",
+        "bankAccountHolderName": "Contoh Penerima",
+        "bankName": "Bank Central Asia"
+      },
+      "feeAmount": "2000"
+    }
+  },
+  "metaData": {
+    "source": "API",
+    "entity": "Payment"
+  },
+  "error": null
+}

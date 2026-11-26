@@ -1,0 +1,204 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Brankas Disburse (Indonesia and Philippines): pay IDR from the merchant's corporate bank account to beneficiary bank
+# accounts, read the registered bank accounts (with their last known balance), the supported beneficiary banks, past
+# disbursements, and manage the callback URL. Brankas Statement (account linking, transactions) is NOT specified: the
+# public API reference has no Statement section (README).
+# Official docs: https://api-reference.brankas.com (Disburse section) and https://docs.brankas.com/docs/about-disburse.
+# Hosts: sandbox https://disburse.sandbox.bnk.to, live https://disburse.bnk.to. The Disburse SNAP service (X-SIGNATURE,
+# X-PARTNER-ID, bank-signed requests) is a separate product on disburse-snap hosts and is not specified here.
+# Auth: an API key made in the Brankas dashboard (API Keys, per product permission), sent in the x-api-key header.
+# A disbursement is created by the API but may wait for an approver in the dashboard (docs: "Assigned approver will be notified
+# via email"), so a created payout can stay pending for people to approve.
+# Callback: ONE callback URL for disbursement status (PUT /v1/callback or Settings in the dashboard), so ONE trigger. The
+# Disburse callback body is not published in the API reference. The only documented callback body is
+# {transaction_id, status, reference_id} (Statement go-live page https://docs.brankas.com/docs/statement-getting-started),
+# with no signature and no token: Brankas asks the merchant to accept the call only from IP 35.240.194.107, which the kernel
+# cannot check. Rule 11: the trigger emits no money flags (constant false) and exposes the raw fields; flows take the outcome
+# from get_disbursements. The real flags are under experimental. Which of the documented body fields a Disburse callback carries is unconfirmed:
+# fields missing in the live body emit null.
+# Idempotency: merchant_txn_id (our payout document number) is the merchant's reconciliation id on each disbursement; the docs
+# call reference_id "an idempotent value", so payout_ref is sent as merchant_txn_id and read back from it. A callback may repeat:
+# flows key on the transaction id and status.
+# Amounts: destination_amount.num is a text in the lowest denomination; IDR has no minor unit (the example sends 1000000 for a
+# million rupiah), so it is whole rupiah. Minimum disbursement IDR 10,000.
+name: brankas
+label: {id: Brankas}
+summary:
+  id: Kirim payout dari rekening bank korporat lewat Brankas Disburse, cek rekening, bank tujuan dan status.
+  en: Pay out from a corporate bank account through Brankas Disburse, with bank accounts, beneficiary banks and status.
+category: finance
+icon: bank-line
+version: 0.1.0
+vendor: Brankas
+docs: https://api-reference.brankas.com/
+money: true
+hosts: [disburse.sandbox.bnk.to, disburse.bnk.to]
+auth:
+  type: token
+  fields:
+    - name: api_host
+      label: {id: Server Disburse}
+      required: true
+      help: {id: 'disburse.sandbox.bnk.to untuk uji, disburse.bnk.to untuk live'}
+    - name: api_key
+      label: {id: API key}
+      secret: true
+      required: true
+      help: {id: 'Dashboard Brankas > API Keys > Create API Key, izin Disburse Read/Write. Berbeda untuk sandbox dan live'}
+    - name: source_account_id
+      label: {id: ID rekening sumber}
+      help: {id: 'Rekening korporat yang ditambahkan di dashboard (Settings > Bank accounts); account_id dari get_bank_accounts'}
+triggers:
+  # https://docs.brankas.com/docs/statement-getting-started (Go Live, callback sample): POST {transaction_id, status (a number),
+  # reference_id}. The Disburse body is unconfirmed (see the header), so nothing here is trusted for money.
+  - name: disbursement_callback
+    label: {id: Callback status payout Brankas}
+    via: webhook
+    emit:
+      payout_ref: transaction_id
+      external_id: reference_id
+      # as pushed: a number whose meaning for Disburse is not published
+      status_raw: status
+      # rule 11: the body cannot be verified (IP allowlist only), so flags are constant false; read get_disbursements
+      paid_out: "false == true"
+      failed: "false == true"
+actions:
+  # https://api-reference.brankas.com (Disburse > Create Disbursement): POST /v2/disbursements. One call may hold several
+  # payouts from one source account; this action sends one. Answer: result[] of {disbursement{...}, result{success}}.
+  # The reference lists `type` on the disbursement (DisbursementType: PAYMENT, PAYOUT, SALARY, ...) but its request example
+  # places "type" inside destination_account; it is sent at the disbursement level as the field table says. The answer
+  # can be success with status CREATED or PENDING; the final state comes by callback or get_disbursements.
+  - name: create_disbursement
+    label: {id: Kirim payout}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v2/disbursements
+      headers: {x-api-key: '{auth.api_key}', Content-Type: application/json}
+      body:
+        source_account_id: '{auth.source_account_id}'
+        remark: '{input.remark}'
+        disbursements:
+          - merchant_txn_id: '{input.payout_ref}'
+            type: '{input.type}'
+            description: '{input.description}'
+            destination_account:
+              bank: '{input.bank}'
+              number: '{input.account_number}'
+              holder_name: '{input.holder_name}'
+            destination_amount:
+              num: '{input.amount}'
+              cur: IDR
+    input:
+      - {name: payout_ref, type: data, required: true, help: {id: 'Nomor dokumen payout, dikirim sebagai merchant_txn_id'}}
+      - {name: bank, type: data, required: true, help: {id: 'Kode bank tujuan dari get_beneficiary_banks'}}
+      - {name: account_number, type: data, required: true}
+      - {name: holder_name, type: data, required: true}
+      - {name: amount, type: data, required: true, help: {id: 'Rupiah utuh sebagai teks, mis. 1000000 (minimal 10000)'}}
+      - {name: type, type: data, default: "'PAYMENT'", help: {id: 'PAYMENT, PAYOUT, SALARY, REFUND, VENDOR_BILL, UTILITY, CASHBACK atau REPLENISHMENT'}}
+      - {name: description, type: data, help: {id: Berita yang dilihat penerima}}
+      - {name: remark, type: data}
+    output:
+      disbursement_id: result[0].disbursement.disbursements_id
+      payout_ref: result[0].disbursement.merchant_txn_id
+      status: result[0].disbursement.status
+      success: result[0].result.success
+    retry: {max: 0}
+    idempotency: input.payout_ref
+  # Disburse > Retrieve Disbursement: GET /v1/disbursements, "with or without a given filter" (by date or disbursement ids).
+  # The reference does not name the filter parameters, so none is sent: the list is read and a flow matches merchant_txn_id.
+  - name: get_disbursements
+    label: {id: Daftar payout}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v1/disbursements
+      headers: {x-api-key: '{auth.api_key}'}
+    output:
+      disbursements: disbursements
+      total_record: total_record
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Disburse > Get Bank Accounts: GET /v1/bank-accounts, source and destination accounts; balance {cur, num, is_live, last_sync}.
+  - name: get_bank_accounts
+    label: {id: Daftar rekening}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v1/bank-accounts
+      headers: {x-api-key: '{auth.api_key}'}
+    output:
+      bank_accounts: bank_accounts
+      total_record: total_record
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Disburse > Retrieve beneficiary banks: GET /v1/beneficiary-banks (bank_code, title, active, country_code, supported_channels).
+  - name: get_beneficiary_banks
+    label: {id: Bank tujuan yang didukung}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v1/beneficiary-banks
+      headers: {x-api-key: '{auth.api_key}'}
+    output:
+      beneficiaries: beneficiaries
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # Disburse > Account Inquiry: POST /v1/disbursements/account-inquiry. The reference gives no answer shape, so no output.
+  - name: account_inquiry
+    label: {id: Cek rekening tujuan}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v1/disbursements/account-inquiry
+      headers: {x-api-key: '{auth.api_key}', Content-Type: application/json}
+      body:
+        source_account_id: '{auth.source_account_id}'
+        destination_bank_account:
+          bank: '{input.bank}'
+          number: '{input.account_number}'
+    input:
+      - {name: bank, type: data, required: true}
+      - {name: account_number, type: data, required: true}
+    retry: {max: 2, backoff: exponential, on: [429, 502, 503]}
+  # Disburse > Retrieve Callback URL / Upsert Callback URL: GET and PUT /v1/callback.
+  - name: get_callback_urls
+    label: {id: Callback URL terdaftar}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v1/callback
+      headers: {x-api-key: '{auth.api_key}'}
+    output:
+      callback_urls: callback_urls
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  - name: upsert_callback_url
+    label: {id: Daftarkan callback URL}
+    request:
+      method: PUT
+      url: https://{auth.api_host}/v1/callback
+      headers: {x-api-key: '{auth.api_key}', Content-Type: application/json}
+      body:
+        id: '{input.id}'
+        description: '{input.description}'
+        url: '{input.url}'
+        status: '{input.status}'
+    input:
+      - {name: id, type: data, help: {id: Kosongkan untuk membuat baru}}
+      - {name: description, type: data}
+      - {name: url, type: data, required: true, help: {id: 'https://.../hooks/<org>/brankas/disbursement_callback'}}
+      - {name: status, type: data, default: "'ACTIVE'", help: {id: 'ACTIVE, INACTIVE atau ACTIVE_UNPROXIED'}}
+    output:
+      id: id
+    retry: {max: 2, backoff: exponential, on: [429, 502, 503]}
+  # Disburse > Retrieve Notification Setting: GET /v1/notification-setting (events EVENTDIS001 to EVENTDIS010).
+  - name: get_notification_setting
+    label: {id: Pengaturan notifikasi}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v1/notification-setting
+      headers: {x-api-key: '{auth.api_key}'}
+    output:
+      events: events
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+experimental:
+  # Not read by the kernel. What the callback flags would be once the body can be trusted (README "Needs from the kernel").
+  flags:
+    note: 'Needs a Brankas-published Disburse callback body with a signature or token, or an IP check the kernel can make (35.240.194.107). Then paid_out would be a status SUCCESS and failed a status FAILED.'
+  ip_allowlist:
+    source_ip: 35.240.194.107
+  disburse_snap:
+    note: 'Disburse SNAP (X-SIGNATURE, X-PARTNER-ID, X-EXTERNAL-ID, CHANNEL-ID headers) needs per-request asymmetric signatures.'
+limits:
+  note: {id: 'Minimal payout IDR 10.000. Payout bisa menunggu persetujuan approver di dashboard'}

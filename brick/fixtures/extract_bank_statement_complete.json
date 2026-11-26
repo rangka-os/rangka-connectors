@@ -1,0 +1,19 @@
+{
+  "status": 200,
+  "error": null,
+  "message": "",
+  "metadata": {
+    "source": "API",
+    "entity": "Experience"
+  },
+  "data": {
+    "transactions": [
+      {
+        "transaction_id": "contoh-ocr-1",
+        "third_party_transaction_id": "req-1",
+        "status": "COMPLETE",
+        "filename": "contoh.pdf"
+      }
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "status": 200,
+  "data": {
+    "balance": {
+      "usableBalance": 10099380255,
+      "pendingBalance": 1000000,
+      "totalBalance": 10100380255
+    },
+    "sameDaySettlement": {
+      "isActive": true,
+      "earlySettlementBalanceQuota": 500000
+    }
+  },
+  "metaData": {
+    "source": "API",
+    "entity": "Payment"
+  },
+  "error": null
+}

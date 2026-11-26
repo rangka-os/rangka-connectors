@@ -1,0 +1,27 @@
+{
+  "code": 200,
+  "message": "ok",
+  "responseTime": "20261120101500",
+  "transactionId": "f72oF1hZenSoWw0uCZbm6JqAVVaaeC0V",
+  "referenceNumber": "4074b52d1cfd43458378cb4a9a487b4b",
+  "customerId": "AYOCON-CONTOH01",
+  "details": {
+    "A-Correlation-ID": "DJez018uyiWnb1LbcOkwslUFkwUghVNV",
+    "amount": "150000.00",
+    "currency": "IDR",
+    "status": 0,
+    "beneficiaryId": "BE_contoh0001",
+    "remark": "DISBURSEMENT",
+    "transactionReferenceNumber": "4074b52d1cfd43458378cb4a9a487b4b"
+  },
+  "confirmed": {
+    "payout_ref": "f72oF1hZenSoWw0uCZbm6JqAVVaaeC0V",
+    "status": 0,
+    "amount": "150000.00",
+    "currency": "IDR",
+    "beneficiary_id": "BE_contoh0001",
+    "reference_number": "4074b52d1cfd43458378cb4a9a487b4b",
+    "paid_out": false,
+    "failed": false
+  }
+}

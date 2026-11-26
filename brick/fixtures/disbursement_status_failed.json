@@ -1,0 +1,37 @@
+{
+  "data": {
+    "id": "contoh-disb-id-1",
+    "type": "disbursement",
+    "attributes": {
+      "referenceId": "PAY-2026-00012",
+      "description": "contoh payout",
+      "amount": "150000",
+      "status": "failed",
+      "settlementStatus": null,
+      "createdAt": "2026-11-20T10:15:00.000+07:00",
+      "disbursementMethod": {
+        "type": "bank_transfer",
+        "bankAccountNo": "0001234567",
+        "bankShortCode": "BCA",
+        "bankAccountHolderName": "Contoh Penerima",
+        "bankName": "Bank Central Asia"
+      },
+      "errorCode": "5000100",
+      "errorReason": "General Error"
+    }
+  },
+  "confirmed": {
+    "payout_ref": "contoh-disb-id-1",
+    "external_id": "PAY-2026-00012",
+    "status": "failed",
+    "amount": "150000",
+    "fee": null,
+    "created_at": "2026-11-20T10:15:00.000+07:00",
+    "bank_code": "BCA",
+    "account_number": "0001234567",
+    "error_code": "5000100",
+    "error_reason": "General Error",
+    "paid_out": false,
+    "failed": true
+  }
+}

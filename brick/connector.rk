@@ -1,0 +1,262 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Brick (onebrick.io, Indonesia): payouts from the Brick balance (Regular disbursement), the ledger of those payouts,
+# balance and top-up history, and PDF bank-statement OCR. Rangka's use: ledger lines and the balance for reconciliation
+# in rangka-apps bank_statement (README maps them to bank_transaction), and payouts with a callback.
+# Official docs: https://docs.onebrick.io ; the OpenAPI file https://docs.onebrick.io/api/2/onebrick-openapi.json
+# ("Download schema" on docs.onebrick.io/api) is the source of every path and field below.
+# Hosts: sandbox https://sandbox.onebrick.io, production https://api.onebrick.io (paths carry /v2).
+# Auth (https://docs.onebrick.io/getting-started/authentication-and-environment): GET /v2/payments/auth/token with Basic
+# auth (client id : client secret) answers data.accessToken, valid 5 minutes and for ONE request only. Every call sends it
+# in the publicAccessToken header (the OpenAPI scheme has x-default "Bearer"). The 0.5 kernel keeps one stored token, so
+# it cannot fetch a fresh token before each call: access_token is the placeholder, experimental.token_exchange says what
+# the kernel must do (README "Needs from the kernel"). Production also needs the owner's outbound IPs whitelisted in the
+# Brick dashboard (https://docs.onebrick.io/getting-started/configuration/client-ip-whitelist).
+# Callback (https://docs.onebrick.io/brickfast-disbursement/api/regular-callback): ONE callback URL per environment in
+# Dashboard > Configuration > Callback URL, so ONE trigger, disbursement_status. Brick can sign callbacks (X-SIGNATURE and
+# X-TIMESTAMP over `<body>|<timestamp>` with a secret key, optionally RSA on top; docs
+# https://docs.onebrick.io/getting-started/configuration/overview) but the docs call it "encrypt" and show a 64-hex
+# SHA-256 value without naming HMAC, so the kernel cannot check it today (experimental.callback_verify). Rule 11: the
+# trigger therefore confirms with get_disbursement (Brick's own answer for data.id) and every flag comes from that answer.
+# Idempotency: referenceId is unique per payout at Brick, so payout_ref (our document number) is the reference and the
+# payout is paid once; the callback emits payout_ref (Brick's disbursement id) and external_id (our referenceId). A callback may
+# arrive twice: flows key on payout_ref and status.
+# Amounts: Brick amounts are whole rupiah (integers or strings of them); strings are emitted as sent.
+# Not specified: BI-FAST disbursement (needs a sender KYC block, answer shape differs), virtual account, QRIS, e-wallet and
+# checkout (collection products), SNAP APIs (RSA signatures), B2C sub-accounts (signed with a private key).
+name: brick
+label: {id: Brick}
+summary:
+  id: Kirim payout dari saldo Brick, baca buku besar dan saldo, dan ekstrak mutasi bank dari PDF.
+  en: Send payouts from the Brick balance, read the ledger and balance, and extract bank statement PDFs.
+category: finance
+icon: bank-line
+version: 0.1.0
+vendor: Brick
+docs: https://docs.onebrick.io
+money: true
+hosts: [sandbox.onebrick.io, api.onebrick.io]
+auth:
+  type: token
+  fields:
+    - name: api_host
+      label: {id: Server Brick}
+      required: true
+      help: {id: 'sandbox.onebrick.io untuk uji, api.onebrick.io untuk transaksi nyata'}
+    - name: client_id
+      label: {id: Client ID}
+      required: true
+      help: {id: 'Dashboard Brick > Configuration > API Credentials. Berbeda untuk sandbox dan live'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+      required: true
+      help: {id: 'Pasangan Client ID di API Credentials'}
+    - name: access_token
+      label: {id: Public access token}
+      secret: true
+      required: true
+      help: {id: 'Dari GET /v2/payments/auth/token. Berlaku 5 menit dan sekali pakai: lihat README'}
+triggers:
+  # https://docs.onebrick.io/brickfast-disbursement/api/regular-callback : POST {data: {id, type, attributes: {referenceId,
+  # description, amount, status, settlementStatus, createdAt, errorCode, errorReason, disbursementMethod}}}.
+  # Status values on the callback and the status API: processing, completed, failed (docs: PROCESSING, COMPLETED, FAILED).
+  - name: disbursement_status
+    label: {id: Status payout Brick}
+    via: webhook
+    confirm:
+      action: get_disbursement
+      input: {payout_ref: data.id}
+    emit:
+      payout_ref: data.id
+      external_id: data.attributes.referenceId
+      # as pushed, unverified: for people to read only
+      webhook_status: data.attributes.status
+      status: confirmed.status
+      paid_out: "confirmed.status == 'completed' && confirmed.payout_ref == data.id"
+      failed: "confirmed.status == 'failed' && confirmed.payout_ref == data.id"
+      paid_amount: confirmed.amount
+      fee: confirmed.fee
+      error_code: confirmed.error_code
+      error_reason: confirmed.error_reason
+      bank_code: confirmed.bank_code
+      account_number: confirmed.account_number
+      paid_at: confirmed.created_at
+actions:
+  # https://docs.onebrick.io/brickfast-disbursement/api/regular-disbursement ; OpenAPI POST /v2/payments/gs/disbursements.
+  # The answer only says the request was received (status processing): the outcome comes from the callback or the status
+  # calls. A timeout or 5xx means the outcome is unknown: check by reference id before sending again.
+  - name: create_disbursement
+    label: {id: Kirim payout}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v2/payments/gs/disbursements
+      headers: {publicAccessToken: 'Bearer {auth.access_token}', Content-Type: application/json}
+      body:
+        referenceId: '{input.reference_id}'
+        description: '{input.description}'
+        amount: '{input.amount}'
+        recipientEmail: '{input.recipient_email}'
+        disbursementMethod:
+          type: bank_transfer
+          bankAccountNo: '{input.bank_account_no}'
+          bankShortCode: '{input.bank_short_code}'
+          bankAccountHolderName: '{input.bank_account_holder_name}'
+    input:
+      - {name: reference_id, type: data, required: true, help: {id: 'Nomor dokumen payout kita, unik di Brick'}}
+      - {name: amount, type: int, required: true, help: {id: Rupiah utuh (10.000 sampai 500.000.000 di sandbox)}}
+      - {name: description, type: data, help: {id: 'Maks 255 karakter'}}
+      - {name: recipient_email, type: data, help: {id: Brick mengirim bukti transfer PDF ke email ini}}
+      - {name: bank_account_no, type: data, required: true}
+      - {name: bank_short_code, type: data, required: true, help: {id: 'Kode singkat bank Brick, mis. BCA, MANDIRI, BRI'}}
+      - {name: bank_account_holder_name, type: data, required: true}
+    output:
+      payout_ref: data.id
+      external_id: data.attributes.referenceId
+      status: data.attributes.status
+      amount: data.attributes.amount
+      fee: data.attributes.feeAmount
+    retry: {max: 0}
+    idempotency: input.reference_id
+  # https://docs.onebrick.io/brickfast-disbursement/api/check-disbursement-status ; OpenAPI GET
+  # /v2/payments/gs/disbursements/{disbursementId}. attributes.errorCode and errorReason hold the failure.
+  - name: get_disbursement
+    label: {id: Cek status payout}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v2/payments/gs/disbursements/{input.payout_ref}
+      headers: {publicAccessToken: 'Bearer {auth.access_token}'}
+    input:
+      - {name: payout_ref, type: data, required: true, help: {id: Id disbursement Brick}}
+    output:
+      payout_ref: data.id
+      external_id: data.attributes.referenceId
+      status: data.attributes.status
+      amount: data.attributes.amount
+      fee: "'feeAmount' in data.attributes ? data.attributes.feeAmount : null"
+      created_at: data.attributes.createdAt
+      bank_code: data.attributes.disbursementMethod.bankShortCode
+      account_number: data.attributes.disbursementMethod.bankAccountNo
+      error_code: "'errorCode' in data.attributes ? data.attributes.errorCode : null"
+      error_reason: "'errorReason' in data.attributes ? data.attributes.errorReason : null"
+      paid_out: data.attributes.status == 'completed'
+      failed: data.attributes.status == 'failed'
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.payout_ref
+  # OpenAPI GET /v2/payments/gs/disbursements/transaction?referenceId= (same answer as above).
+  - name: get_disbursement_by_reference
+    label: {id: Cek payout dari nomor dokumen}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v2/payments/gs/disbursements/transaction
+      headers: {publicAccessToken: 'Bearer {auth.access_token}'}
+      query:
+        referenceId: '{input.reference_id}'
+    input:
+      - {name: reference_id, type: data, required: true}
+    output:
+      payout_ref: data.id
+      external_id: data.attributes.referenceId
+      status: data.attributes.status
+      amount: data.attributes.amount
+      error_code: "'errorCode' in data.attributes ? data.attributes.errorCode : null"
+      error_reason: "'errorReason' in data.attributes ? data.attributes.errorReason : null"
+      paid_out: data.attributes.status == 'completed'
+      failed: data.attributes.status == 'failed'
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.reference_id
+  # https://docs.onebrick.io/brickfast-disbursement/api/ledger-disbursement-history ; OpenAPI GET /v2/payments/gs/ledger.
+  # Payouts of the Brick balance only (not the owner's bank account). Dates YYYY-MM-DD on the created date; size up to
+  # 2000 (100 by default); the answer has no page count, so read the next page until a page comes back short.
+  - name: get_ledger
+    label: {id: Buku besar payout}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v2/payments/gs/ledger
+      headers: {publicAccessToken: 'Bearer {auth.access_token}'}
+      query:
+        startDate: '{input.start_date}'
+        endDate: '{input.end_date}'
+        status: '{input.status}'
+        search: '{input.search}'
+        page: '{input.page}'
+        size: '{input.size}'
+    input:
+      - {name: start_date, type: data, help: {id: 'YYYY-MM-DD'}}
+      - {name: end_date, type: data, help: {id: 'YYYY-MM-DD'}}
+      - {name: status, type: data, help: {id: 'completed, processing, pending atau failed'}}
+      - {name: search, type: data, help: {id: Id transaksi atau referenceId}}
+      - {name: page, type: int}
+      - {name: size, type: int, help: {id: 'Maks 2000, bawaan 100'}}
+    output:
+      transactions: data.transactions
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # OpenAPI GET /v2/payments/gs/balance.
+  - name: get_balance
+    label: {id: Saldo Brick}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v2/payments/gs/balance
+      headers: {publicAccessToken: 'Bearer {auth.access_token}'}
+    output:
+      usable_balance: data.balance.usableBalance
+      pending_balance: data.balance.pendingBalance
+      total_balance: data.balance.totalBalance
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # OpenAPI GET /v2/payments/gs/get-top-up-history (query type, "topup" in the example): money in to the Brick balance.
+  - name: get_topup_history
+    label: {id: Riwayat top up}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v2/payments/gs/get-top-up-history
+      headers: {publicAccessToken: 'Bearer {auth.access_token}'}
+      query:
+        type: '{input.type}'
+    input:
+      - {name: type, type: data, default: "'topup'"}
+    output:
+      topups: data.content
+      total: data.totalElements
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://docs.onebrick.io/brickdata/ocr-bank-statement/extract-bank-statement-ocr ; OpenAPI GET
+  # /v2/ocr/bank-statement/extract (the schema declares a GET with a body: files, email, client_request_id; the PDF is
+  # sent as a file, max 5 MB). The answer lists the extraction: status PROCESSING or COMPLETE. The docs give no call to
+  # fetch the extracted rows: they come as CSV from the dashboard or by email (README).
+  - name: extract_bank_statement
+    label: {id: Ekstrak mutasi dari PDF}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v2/ocr/bank-statement/extract
+      headers: {publicAccessToken: 'Bearer {auth.access_token}'}
+      body:
+        files: '{input.file}'
+        email: '{input.email}'
+        client_request_id: '{input.client_request_id}'
+    input:
+      - {name: file, type: data, required: true, help: {id: 'PDF e-statement digital, maks 5 MB'}}
+      - {name: email, type: data, help: {id: Hasil CSV dikirim ke email ini}}
+      - {name: client_request_id, type: data, help: {id: 'Untuk idempotensi dan pelacakan'}}
+    output:
+      transaction_id: data.transactions[0].transaction_id
+      third_party_transaction_id: data.transactions[0].third_party_transaction_id
+      status: data.transactions[0].status
+      filename: data.transactions[0].filename
+    retry: {max: 0}
+    idempotency: input.client_request_id
+experimental:
+  # Not read by the kernel. A fresh token before EVERY request (README "Needs from the kernel").
+  token_exchange:
+    per_request: true
+    method: GET
+    url: https://{auth.api_host}/v2/payments/auth/token
+    basic: {user: '{auth.client_id}', password: '{auth.client_secret}'}
+    token_field: data.accessToken
+    store: access_token
+    note: 'The token is valid for 5 minutes and for one request: the kernel would fetch one just before each action and each confirm.'
+  callback_verify:
+    note: 'X-SIGNATURE and X-TIMESTAMP, when the owner enables callback validation and sets a secret key in the dashboard: message = <body as escaped JSON>|<X-TIMESTAMP>, SHA-256 keyed with that secret (hex, 64 chars); a second optional RSA-2048 layer. The docs say "encrypt" and do not name HMAC: confirm with Brick before adding verify.signature.'
+    headers: [x-signature, x-timestamp]
+  get_with_body:
+    note: 'extract_bank_statement is a GET with a JSON body and a file in the OpenAPI file; the kernel may need multipart for the PDF.'
+limits:
+  rate: not published
+  note: {id: 'Payout sandbox: nama pemilik harus PROD ONLY, nominal 10.000 sampai 500.000.000. Ledger maks 2000 baris per halaman'}

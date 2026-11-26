@@ -1,0 +1,216 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Ayoconnect (Indonesia), Instant Transfer v1: pay out IDR to a bank account of an active beneficiary, read the
+# merchant's disbursement balance, check a payout, and a callback on every status change. Not statements: Ayoconnect
+# publishes no account-statement API (README). v2 (SNAP: RSA-signed token, per-request signatures) is NOT specified.
+# Official docs: https://docs.payments.of.ayoconnect.id (guides "Instant Transfers (v1)"; API reference pages
+# /reference/merchantbalance, /reference/disbursement, /reference/disbursementstatus, /reference/addbeneficiary).
+# Hosts: sandbox https://sandbox.api.of.ayoconnect.id, production https://api.of.ayoconnect.id.
+# Auth: JWT bearer. The token comes from POST /v1/oauth/client_credential/accesstoken?grant_type=client_credentials with
+# form fields client_id and client_secret. The 0.5 kernel only refreshes a stored token with grant_type=refresh_token, it
+# does not fetch one with client credentials, so the owner pastes the current access_token and experimental.oauth says what
+# the kernel must do (same pattern as grabexpress). Every call also sends A-Correlation-ID (32 alphanumeric, unique per request,
+# a repeat is rejected as a duplicate, which is also Ayoconnect's idempotency: "provide A-CORRELATION-ID") and A-Merchant-Code
+# (6 characters). The disbursement calls also need the end user's A-IP-Address, A-Latitude and A-Longitude: owner values.
+# Ayoconnect also asks the merchant's outbound IPs to be whitelisted (docs: Integration Preparation & Security).
+# Callback: the merchant gives its callback URL to Ayoconnect at onboarding (one per product flow; ask for a separate URL for
+# disbursement callbacks, because add-beneficiary callbacks have another body). The documented callback headers are only
+# Accept and Content-Type: no signature and no token, so the kernel cannot check the body. Rule 11: the trigger confirms with
+# check_disbursement (Ayoconnect's own answer for that transaction) and every flag comes from it; the pushed status is for people.
+# Docs: https://docs.payments.of.ayoconnect.id/docs/callbacks-1 and the callback section of /reference/merchantbalance.
+# Callbacks repeat (up to 4 tries, or by hand): a flow keys on payout_ref and status.
+# Status values: 0 Processing, 1 Success, 2 Refunded, 3 Canceled, 4 Failed. A 503 or 504 on the call, or a callback with status 0, is NOT a
+# failure: check the status or wait for the callback. A 503 callback with status 4 is a failure.
+# Amounts are texts with two decimals ("10001.00", always IDR): emitted as amount_raw, unchanged.
+name: ayoconnect
+label: {id: Ayoconnect}
+summary:
+  id: Kirim transfer instan ke rekening bank, cek saldo dan status lewat Ayoconnect Instant Transfer.
+  en: Send instant bank transfers and read the balance and status through Ayoconnect Instant Transfer.
+category: finance
+icon: bank-line
+version: 0.1.0
+vendor: Ayoconnect
+docs: https://docs.payments.of.ayoconnect.id
+money: true
+hosts: [sandbox.api.of.ayoconnect.id, api.of.ayoconnect.id]
+auth:
+  type: token
+  fields:
+    - name: api_host
+      label: {id: Server Ayoconnect}
+      required: true
+      help: {id: 'sandbox.api.of.ayoconnect.id untuk uji, api.of.ayoconnect.id untuk transaksi nyata'}
+    - name: merchant_code
+      label: {id: Kode merchant}
+      required: true
+      help: {id: '6 karakter, dari Ayoconnect saat onboarding (A-Merchant-Code)'}
+    - name: client_id
+      label: {id: Client ID}
+      required: true
+      help: {id: 'Dari Ayoconnect; dipakai meminta token'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+      required: true
+      help: {id: 'Pasangan Client ID, dari Ayoconnect'}
+    - name: access_token
+      label: {id: Access token JWT}
+      secret: true
+      required: true
+      help: {id: 'Dari POST /v1/oauth/client_credential/accesstoken. Ganti sebelum habis: lihat README'}
+    - name: ip_address
+      label: {id: IP publik}
+      help: {id: 'IP publik server (A-IP-Address), terdaftar di Ayoconnect'}
+    - name: latitude
+      label: {id: Latitude}
+      help: {id: 'Contoh -6.200000 (A-Latitude)'}
+    - name: longitude
+      label: {id: Longitude}
+      help: {id: 'Contoh 106.816666 (A-Longitude)'}
+triggers:
+  # Callback body: {code, message, responseTime, transactionId, referenceNumber, customerId, details: {A-Correlation-ID,
+  # amount, currency, status, beneficiaryId, referenceNumber, remark, transactionReferenceNumber, errors[]}}.
+  # details has a key with a dash (A-Correlation-ID): the confirm input reads transactionId, which echoes our payout_ref.
+  - name: disbursement_status
+    label: {id: Status transfer Ayoconnect}
+    via: webhook
+    confirm:
+      action: check_disbursement
+      input:
+        payout_ref: transactionId
+        customer_id: customerId
+        beneficiary_id: details.beneficiaryId
+        # correlation_id: a fresh unique value per call is needed here: kernel gap (header)
+    emit:
+      payout_ref: transactionId
+      gateway_reference: referenceNumber
+      # as pushed, unverified: for people to read only
+      webhook_status: details.status
+      status: confirmed.status
+      paid_out: "confirmed.status == 1 && confirmed.payout_ref == transactionId"
+      failed: "confirmed.status == 3 || confirmed.status == 4"
+      refunded: "confirmed.status == 2"
+      amount_raw: confirmed.amount
+      currency: confirmed.currency
+      beneficiary_id: confirmed.beneficiary_id
+      transaction_reference: confirmed.reference_number
+actions:
+  # https://docs.payments.of.ayoconnect.id/reference/merchantbalance : GET /api/v1/merchants/balance?transactionId=.
+  # accountInfo[0].availableBalance.value is a text ("500000.00"): the deposit the merchant topped up for disbursements.
+  - name: get_balance
+    label: {id: Saldo transfer}
+    request:
+      method: GET
+      url: https://{auth.api_host}/api/v1/merchants/balance
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        A-Correlation-ID: '{input.correlation_id}'
+        A-Merchant-Code: '{auth.merchant_code}'
+        Accept: application/json
+        Content-Type: application/json
+      query:
+        transactionId: '{input.transaction_id}'
+    input:
+      - {name: correlation_id, type: data, required: true, help: {id: '32 karakter huruf/angka, unik tiap permintaan'}}
+      - {name: transaction_id, type: data, required: true, help: {id: '32 karakter huruf/angka, unik tiap permintaan'}}
+    output:
+      available_balance_raw: accountInfo[0].availableBalance.value
+      currency: accountInfo[0].availableBalance.currency
+      reference_number: referenceNumber
+    retry: {max: 2, backoff: exponential, on: [429, 503, 504]}
+  # https://docs.payments.of.ayoconnect.id/reference/disbursement : POST /api/v1/bank-disbursements/disbursement, 202 when
+  # accepted. The beneficiary must be active (add beneficiary first, https://docs.payments.of.ayoconnect.id/reference/addbeneficiary).
+  # payout_ref is both the transactionId and the A-Correlation-ID: 32 characters, a repeat is rejected, so a payout is sent once.
+  - name: create_disbursement
+    label: {id: Kirim transfer}
+    request:
+      method: POST
+      url: https://{auth.api_host}/api/v1/bank-disbursements/disbursement
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        A-Correlation-ID: '{input.payout_ref}'
+        A-Merchant-Code: '{auth.merchant_code}'
+        A-IP-Address: '{auth.ip_address}'
+        A-Latitude: '{auth.latitude}'
+        A-Longitude: '{auth.longitude}'
+        Accept: application/json
+        Content-Type: application/json
+      body:
+        transactionId: '{input.payout_ref}'
+        customerId: '{input.customer_id}'
+        beneficiaryId: '{input.beneficiary_id}'
+        amount: '{input.amount}'
+        currency: IDR
+        remark: '{input.remark}'
+    input:
+      - {name: payout_ref, type: data, required: true, help: {id: '32 karakter huruf/angka, unik: nomor payout'}}
+      - {name: customer_id, type: data, required: true, help: {id: 'Kode customer 14 karakter, mis. AYOCON-140VJZ6D'}}
+      - {name: beneficiary_id, type: data, required: true, help: {id: 'ID beneficiary aktif, mis. BE_14bb3fe9eb'}}
+      - {name: amount, type: data, required: true, help: {id: 'Teks dua desimal, mis. 150000.00 (".00" wajib)'}}
+      - {name: remark, type: data, help: {id: 'Hanya huruf dan angka'}}
+    output:
+      payout_ref: transactionId
+      status: transaction.status
+      amount_raw: transaction.amount
+      reference_number: transaction.referenceNumber
+      beneficiary_id: transaction.beneficiaryId
+    retry: {max: 0}
+    idempotency: input.payout_ref
+  # https://docs.payments.of.ayoconnect.id/reference/disbursementstatus : GET /api/v1/bank-disbursements/status/{correlationId}
+  # with transactionId, beneficiaryId and customerId in the query (transactionReferenceNumber optional). The path value is the A-Correlation-ID
+  # of the disbursement; the header A-Correlation-ID is required, 32 alphanumeric, unique per call and different from the path
+# value (a repeat is refused as a duplicate). KERNEL GAP: the callback confirm below cannot supply it (an input default is
+# dropped when empty, random_code() is refused outside flows, and {request.id} exists only in auth.sign header templates,
+# which need a real HMAC key and lines, and is a dashed 36-character UUID, not 32 alphanumeric). Until the kernel has a
+# per-call unique id placeholder for action headers (experimental.correlation_id), the confirm of disbursement_status
+# cannot succeed and the callback emits no flags; a flow calls check_disbursement itself with a fresh correlation_id.
+  - name: check_disbursement
+    label: {id: Cek status transfer}
+    request:
+      method: GET
+      url: https://{auth.api_host}/api/v1/bank-disbursements/status/{input.payout_ref}
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        A-Correlation-ID: '{input.correlation_id}'
+        A-Merchant-Code: '{auth.merchant_code}'
+        A-IP-Address: '{auth.ip_address}'
+        A-Latitude: '{auth.latitude}'
+        A-Longitude: '{auth.longitude}'
+        Accept: application/json
+        Content-Type: application/json
+      query:
+        transactionId: '{input.payout_ref}'
+        customerId: '{input.customer_id}'
+        beneficiaryId: '{input.beneficiary_id}'
+    input:
+      - {name: payout_ref, type: data, required: true, help: {id: Nomor payout saat membuat transfer}}
+      - {name: customer_id, type: data, required: true}
+      - {name: beneficiary_id, type: data, required: true}
+      - {name: correlation_id, type: data, required: true, help: {id: '32 karakter huruf/angka, unik tiap panggilan dan berbeda dari nomor payout (A-Correlation-ID). Tidak boleh kosong'}}
+    output:
+      payout_ref: transactionId
+      status: transaction.status
+      amount: transaction.amount
+      currency: transaction.currency
+      beneficiary_id: transaction.beneficiaryId
+      reference_number: transaction.referenceNumber
+      paid_out: transaction.status == 1
+      failed: transaction.status == 3 || transaction.status == 4
+    retry: {max: 3, backoff: exponential, on: [429, 503, 504]}
+experimental:
+  # Not read by the kernel. A per-call unique id for the A-Correlation-ID header of every Ayoconnect call.
+  correlation_id:
+    header: A-Correlation-ID
+    value: '32 alphanumeric characters, fresh per call'
+    note: 'Needed by the callback confirm (check_disbursement); without it that confirm fails.'
+  # Not read by the kernel. Token with OAuth 2.0 client credentials (README "Needs from the kernel").
+  oauth:
+    grant: client_credentials
+    token_url: https://{auth.api_host}/v1/oauth/client_credential/accesstoken
+    query: {grant_type: client_credentials}
+    body_form: {client_id: '{auth.client_id}', client_secret: '{auth.client_secret}'}
+    store: access_token
+  callback_verify:
+    note: 'The documented callback headers are only Accept and Content-Type. Ayoconnect VA callbacks support a Basic token unique per merchant; ask whether instant-transfer callbacks can too, then add verify: {header: authorization, equals: auth.callback_token}.'
+limits:
+  note: {id: 'Callback diulang sampai 4 kali. A-Correlation-ID tidak boleh dipakai ulang'}

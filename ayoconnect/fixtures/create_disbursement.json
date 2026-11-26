@@ -1,0 +1,16 @@
+{
+  "code": 200,
+  "message": "ok",
+  "responseTime": "20261120101500",
+  "transactionId": "f72oF1hZenSoWw0uCZbm6JqAVVaaeC0V",
+  "referenceNumber": "027624209e6945678652abe61c91f49c",
+  "customerId": "AYOCON-CONTOH01",
+  "merchantCode": "CONTOH",
+  "transaction": {
+    "amount": "150000.00",
+    "currency": "IDR",
+    "beneficiaryId": "BE_contoh0001",
+    "status": 0,
+    "referenceNumber": "4074b52d1cfd43458378cb4a9a487b4b"
+  }
+}

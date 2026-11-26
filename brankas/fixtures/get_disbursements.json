@@ -1,0 +1,32 @@
+{
+  "disbursements": [
+    {
+      "reference_id": "contoh-ref-1",
+      "type": "PAYMENT",
+      "source_account": {
+        "bank": "DUMMY_BANK_CORPORATE",
+        "number": "11111111",
+        "holder_name": "PT Contoh",
+        "type": "CORPORATE"
+      },
+      "destination_account": {
+        "bank": "DUMMY_DESTINATION_BANK",
+        "number": "1234000012340000",
+        "holder_name": "Penerima Contoh",
+        "type": "PERSONAL"
+      },
+      "destination_amount": {
+        "cur": "IDR",
+        "num": "1000000"
+      },
+      "external": {
+        "reference_id": "UB0000001"
+      },
+      "status": "SUCCESS",
+      "disbursement_request_id": "84c912fb-73ca-4b13-aa13-29274c6a8f86",
+      "merchant_txn_id": "PAY-2026-00012",
+      "disbursement_id": "75b37286-435d-4983-bb33-c2a8160968af"
+    }
+  ],
+  "total_record": 1
+}

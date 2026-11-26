@@ -1,0 +1,10 @@
+{
+  "callback_urls": [
+    {
+      "id": "32bbd16b-8a26-42d9-8f69-e33fcc882fd8",
+      "description": "contoh",
+      "url": "https://example.com/hook",
+      "status": "ACTIVE"
+    }
+  ]
+}

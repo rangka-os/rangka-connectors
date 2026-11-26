@@ -1,0 +1,42 @@
+{
+  "disbursement_status.json": {
+    "payout_ref": "f72oF1hZenSoWw0uCZbm6JqAVVaaeC0V",
+    "webhook_status": 1,
+    "status": 1,
+    "paid_out": true,
+    "failed": false,
+    "refunded": false,
+    "amount_raw": "150000.00"
+  },
+  "disbursement_status_processing.json": {
+    "status": 0,
+    "paid_out": false,
+    "failed": false,
+    "refunded": false
+  },
+  "disbursement_status_failed.json": {
+    "status": 4,
+    "paid_out": false,
+    "failed": true
+  },
+  "disbursement_status_refunded.json": {
+    "status": 2,
+    "paid_out": false,
+    "failed": false,
+    "refunded": true
+  },
+  "create_disbursement.json": {
+    "payout_ref": "f72oF1hZenSoWw0uCZbm6JqAVVaaeC0V",
+    "status": 0,
+    "amount_raw": "150000.00"
+  },
+  "check_disbursement.json": {
+    "status": 1,
+    "paid_out": true,
+    "failed": false
+  },
+  "get_balance.json": {
+    "available_balance_raw": "5000000.00",
+    "currency": "IDR"
+  }
+}

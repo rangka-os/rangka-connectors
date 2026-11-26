@@ -1,0 +1,13 @@
+{
+  "beneficiaries": [
+    {
+      "bank_code": "ID_BCA",
+      "title": "Bank Central Asia",
+      "active": true,
+      "country_code": "ID",
+      "supported_channels": [
+        "BIFAST"
+      ]
+    }
+  ]
+}

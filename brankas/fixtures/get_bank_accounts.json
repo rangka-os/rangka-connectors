@@ -1,0 +1,21 @@
+{
+  "bank_accounts": [
+    {
+      "account_id": "6666dd6d-5d0e-4a65-918c-042f81f9e461",
+      "source_bank": "DUMMY_BANK_CORPORATE",
+      "account_no": "11111111",
+      "is_source": true,
+      "country": "ID",
+      "balance": {
+        "cur": "IDR",
+        "num": "25000000",
+        "is_live": false,
+        "last_sync": {
+          "seconds": 1763600000,
+          "nanos": 0
+        }
+      }
+    }
+  ],
+  "total_record": 1
+}

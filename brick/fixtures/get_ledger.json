@@ -1,0 +1,35 @@
+{
+  "status": 200,
+  "data": {
+    "message": "We are successfully able to get the data",
+    "transactions": [
+      {
+        "refId": "PAY-2026-00012",
+        "date": "2026-11-20T10:15:00.000+07:00",
+        "accountHolderName": "Contoh Penerima",
+        "accountNumber": "0001234567",
+        "bankName": "Bank Central Asia",
+        "description": "contoh payout",
+        "amount": 150000,
+        "fees": 2000,
+        "status": "completed"
+      },
+      {
+        "refId": "PAY-2026-00013",
+        "date": "2026-11-21T09:00:00.000+07:00",
+        "accountHolderName": "Contoh Penerima Dua",
+        "accountNumber": "0007654321",
+        "bankName": "Bank Mandiri",
+        "description": "contoh payout dua",
+        "amount": 75000,
+        "fees": 2000,
+        "status": "failed"
+      }
+    ]
+  },
+  "metaData": {
+    "source": "API",
+    "entity": "Payment"
+  },
+  "error": null
+}

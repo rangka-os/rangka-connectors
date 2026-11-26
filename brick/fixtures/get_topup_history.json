@@ -1,0 +1,27 @@
+{
+  "status": 200,
+  "data": {
+    "content": [
+      {
+        "topUpId": "1826064",
+        "refNumber": "contoh-ref-1",
+        "bank": "BRI",
+        "date": "2026-11-13T14:11:57.000+07:00",
+        "amount": 10000,
+        "transactionType": "Top-up",
+        "accountNo": "1392400000000001",
+        "accountDisplayName": "Brick PT Contoh"
+      }
+    ],
+    "pageCount": 1,
+    "pageIndex": 0,
+    "pageSize": 10,
+    "perPage": 10,
+    "totalElements": 1
+  },
+  "metaData": {
+    "source": "API",
+    "entity": "Payment"
+  },
+  "error": null
+}

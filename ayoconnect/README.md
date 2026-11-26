@@ -1,0 +1,58 @@
+# Ayoconnect (Instant Transfer v1)
+
+Pay out IDR to a bank account, read the merchant's disbursement balance, check a payout, and a callback on every status
+change. Spec: `connector.rk` (v0.1.0, `money: true`). Ayoconnect publishes no account-statement or transaction-history
+API, so nothing here feeds `bank_statement` directly; the balance and the payout callbacks help reconcile payouts.
+v2 (SNAP) is not specified (see "Needs from the kernel").
+
+## Setup (owner)
+
+1. Onboard with Ayoconnect (no self-serve sign-up): they issue Client ID and Client Secret, the 6-character merchant code,
+   and whitelist your server's public IPs (https://docs.payments.of.ayoconnect.id/docs/security-ip-whitelisting).
+2. Fill the fields: `api_host` (`sandbox.api.of.ayoconnect.id` or `api.of.ayoconnect.id`), `merchant_code`, `client_id`,
+   `client_secret`, `access_token`, `ip_address`, `latitude`, `longitude` (the disbursement calls require the end user's
+   public IP and coordinates).
+3. Token: `POST /v1/oauth/client_credential/accesstoken?grant_type=client_credentials` with form `client_id` and
+   `client_secret` answers the JWT. Paste it into `access_token` and renew it before it expires (see below).
+4. Callback: give Ayoconnect `/hooks/<org>/ayoconnect/disbursement_status` as the disbursement callback URL. Ask for a
+   separate URL for disbursement callbacks: add-beneficiary callbacks have a different body and would not match.
+   Add-beneficiary is not specified here; add beneficiaries in Ayoconnect's flow first (an active `beneficiaryId` is needed).
+
+## Actions and trigger
+
+| Name | Call | Notes |
+|---|---|---|
+| `get_balance` | GET /api/v1/merchants/balance | `available_balance_raw` is a text with two decimals |
+| `create_disbursement` | POST /api/v1/bank-disbursements/disbursement | `payout_ref` (32 characters) is the A-Correlation-ID and the transactionId: a repeat is rejected, so it is sent once. Answer 202, status 0 |
+| `check_disbursement` | GET /api/v1/bank-disbursements/status/{payout_ref} | also the callback's confirm |
+| trigger `disbursement_status` | callback | one URL, one trigger |
+
+Status: 0 Processing, 1 Success, 2 Refunded, 3 Canceled, 4 Failed. The trigger emits `paid_out` (1), `failed` (3 or 4)
+and `refunded` (2) from `check_disbursement`, never from the pushed body (rule 11: the documented callback headers are only
+Accept and Content-Type, so the body cannot be verified). A 503 or 504 on the call, or a callback with status 0, is not a
+failure: check the status. A 503 callback with status 4 is a failure. Callbacks repeat up to 4 times: key on `payout_ref`
+and `status`. Amounts are emitted as `amount_raw` (text, IDR with `.00`).
+The status call needs its own `A-Correlation-ID` (32 alphanumeric, unique per call, different from the path value; a repeat is refused as a duplicate), so `correlation_id` is a required input of `check_disbursement`. **Until the kernel can supply it, the callback's confirm cannot succeed**: the trigger would fail and emit no flags, and a flow must call `check_disbursement` itself with a fresh `correlation_id` (see "Needs from the kernel").
+
+## Needs from the kernel
+
+- A per-call unique id placeholder for action headers (`experimental.correlation_id`): `{request.id}` exists only in `auth.sign` header templates, which require a real HMAC key and lines, and it is a dashed UUID (36 characters), not 32 alphanumeric. `random_code()` is refused outside flows and an empty input default is dropped. So the callback confirm cannot succeed today.
+- Client-credentials token: the kernel only refreshes with `grant_type=refresh_token`. `experimental.oauth` describes the
+  exchange (same pattern as grabexpress).
+- v2 / SNAP (account validation, disbursement, status, callbacks): RSA-SHA256 signed B2B token and per-request
+  HMAC-SHA512 signatures with timestamp; stays a kernel need.
+- Callback verification: if Ayoconnect can add a Basic token to instant-transfer callbacks (it does for virtual account
+  callbacks), a `verify: header/equals` would let the flags read the body directly.
+
+## Personal data (UU PDP)
+
+Customer ids, beneficiary ids and account numbers are personal data; keep them out of logs.
+
+## Sources
+
+- https://docs.payments.of.ayoconnect.id/reference/merchantbalance
+- https://docs.payments.of.ayoconnect.id/reference/disbursement
+- https://docs.payments.of.ayoconnect.id/reference/disbursementstatus
+- https://docs.payments.of.ayoconnect.id/docs/callbacks-1
+- https://docs.payments.of.ayoconnect.id/docs/idempotency-copy-1
+- https://docs.payments.of.ayoconnect.id/docs/security-ip-whitelisting

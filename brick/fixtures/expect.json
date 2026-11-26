@@ -1,0 +1,59 @@
+{
+  "disbursement_status.json": {
+    "payout_ref": "contoh-disb-id-1",
+    "external_id": "PAY-2026-00012",
+    "webhook_status": "completed",
+    "status": "completed",
+    "paid_out": true,
+    "failed": false,
+    "paid_amount": "150000",
+    "bank_code": "BCA"
+  },
+  "disbursement_status_failed.json": {
+    "status": "failed",
+    "paid_out": false,
+    "failed": true,
+    "error_code": "5000100",
+    "error_reason": "General Error"
+  },
+  "disbursement_status_processing.json": {
+    "status": "processing",
+    "paid_out": false,
+    "failed": false
+  },
+  "create_disbursement.json": {
+    "payout_ref": "contoh-disb-id-1",
+    "external_id": "PAY-2026-00012",
+    "status": "processing",
+    "amount": "150000",
+    "fee": "2000"
+  },
+  "get_disbursement.json": {
+    "status": "completed",
+    "paid_out": true,
+    "failed": false,
+    "error_code": ""
+  },
+  "get_disbursement_by_reference.json": {
+    "status": "failed",
+    "paid_out": false,
+    "failed": true,
+    "error_reason": "General Error"
+  },
+  "get_balance.json": {
+    "usable_balance": 10099380255,
+    "pending_balance": 1000000,
+    "total_balance": 10100380255
+  },
+  "get_topup_history.json": {
+    "total": 1
+  },
+  "extract_bank_statement.json": {
+    "transaction_id": "contoh-ocr-1",
+    "status": "PROCESSING",
+    "filename": "contoh.pdf"
+  },
+  "extract_bank_statement_complete.json": {
+    "status": "COMPLETE"
+  }
+}

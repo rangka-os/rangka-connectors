@@ -1,0 +1,24 @@
+{
+  "create_disbursement.json": {
+    "disbursement_id": "75b37286-435d-4983-bb33-c2a8160968af",
+    "payout_ref": "PAY-2026-00012",
+    "status": "CREATED",
+    "success": true
+  },
+  "get_disbursements.json": {
+    "total_record": 1
+  },
+  "get_bank_accounts.json": {
+    "total_record": 1
+  },
+  "upsert_callback_url.json": {
+    "id": "32bbd16b-8a26-42d9-8f69-e33fcc882fd8"
+  },
+  "disbursement_callback.json": {
+    "payout_ref": "f6355a01-e32b-426e-b2af-85366d305743",
+    "external_id": "PAY-2026-00012",
+    "status_raw": 2,
+    "paid_out": false,
+    "failed": false
+  }
+}

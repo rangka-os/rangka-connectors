@@ -1,0 +1,16 @@
+{
+  "code": 200,
+  "message": "ok",
+  "responseTime": "20261120101500",
+  "transactionId": "00000000000000001234567890123456",
+  "referenceNumber": "027624209e6945678652abe61c91f49c",
+  "merchantCode": "CONTOH",
+  "accountInfo": [
+    {
+      "availableBalance": {
+        "value": "5000000.00",
+        "currency": "IDR"
+      }
+    }
+  ]
+}
