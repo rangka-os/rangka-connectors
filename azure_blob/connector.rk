@@ -1,0 +1,123 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Azure Blob Storage (Microsoft): keep and read JSON documents (an export, a snapshot, a payload a flow wants to archive)
+# in a container of the owner's storage account. Only JSON blobs are in actions: the kernel sends and reads JSON only.
+# Docs (read 27 Nov 2026):
+#   Put Blob       https://learn.microsoft.com/en-us/rest/api/storageservices/put-blob
+#   Get Blob       https://learn.microsoft.com/en-us/rest/api/storageservices/get-blob
+#   List Blobs     https://learn.microsoft.com/en-us/rest/api/storageservices/list-blobs
+#   authorization  https://learn.microsoft.com/en-us/rest/api/storageservices/authorize-requests-to-azure-storage
+#   Entra ID       https://learn.microsoft.com/en-us/rest/api/storageservices/authorize-with-azure-active-directory
+#   SAS            https://learn.microsoft.com/en-us/rest/api/storageservices/delegate-access-with-shared-access-signature
+#
+# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-ACCOUNT HOST: every storage account has its own host,
+# <account>.blob.core.windows.net, and Microsoft documents no shared one. The kernel matches a request host exactly against
+# hosts: (render.go allowedHosts) and refuses to send a token to a host it cannot match, so this connector declares NO hosts:
+# and the owner enters the account name as the auth field account (rule 13). The token is refused until hosts: accepts a
+# wildcard (*.blob.core.windows.net) or an auth-derived host (experimental.hosts_needed). Same gap as infobip.
+#
+# Auth: Microsoft Entra ID OAuth (Microsoft's recommended way): the owner pastes an access and refresh token for the scope
+# https://storage.azure.com/.default (offline_access); the kernel refreshes it at the multi-tenant `organizations`
+# endpoint (auth.token_url is fixed, it cannot carry a tenant id). The user or app needs the role Storage Blob Data
+# Contributor (write) or Reader (read). Every request also needs the header x-ms-version.
+# Not expressible, so under experimental: Shared Key (HMAC-SHA256 over a canonical string of method, headers and resource,
+# base64 key: auth.sign has no base64-key HMAC over such a string), a SAS token (a query of 6 to 9 parameters, one of them
+# the signature: the query map is url-encoded per key, no whole-token passthrough), client credentials.
+#
+# Why only JSON: Put Blob takes the raw bytes of the file as body. The kernel JSON-marshals every non-GET body and forces
+# Content-Type: application/json (rule 14), so put_json_blob stores a JSON document as a blob whose type is
+# application/json, and a PDF or image cannot be uploaded. Get Blob answers with the raw bytes: a JSON blob comes back
+# parsed, anything else is text (binary is damaged). List Blobs answers XML only (no JSON option): the kernel keeps a
+# non-JSON answer as one text, so list_blobs cannot map fields (experimental). Put Blob answers 201 with an empty body
+# (ETag and version in headers, which the kernel cannot read).
+name: azure_blob
+label: {id: Azure Blob Storage}
+summary:
+  id: Simpan dan baca dokumen JSON di container Azure Blob Storage milik perusahaan.
+  en: Store and read JSON documents in the company's Azure Blob Storage container.
+category: other
+icon: database-2-line
+version: 0.1.0
+vendor: Microsoft
+docs: https://learn.microsoft.com/en-us/rest/api/storageservices/blob-service-rest-api
+auth:
+  type: oauth2
+  token_url: https://login.microsoftonline.com/organizations/oauth2/v2.0/token
+  fields:
+    - name: client_id
+      label: {id: Application (client) ID}
+      required: true
+      help: {id: 'Microsoft Entra admin center > App registrations'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+      help: {id: 'Kosongkan untuk aplikasi publik. Entra App registrations > Certificates & secrets'}
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Scope https://storage.azure.com/.default, didapat pemilik di luar Rangka'}
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+      help: {id: 'Minta scope offline_access juga'}
+    - name: account
+      label: {id: Nama storage account}
+      required: true
+      help: {id: 'Hanya nama, tanpa .blob.core.windows.net. Azure portal > Storage accounts'}
+actions:
+  # https://learn.microsoft.com/en-us/rest/api/storageservices/put-blob
+  # PUT https://<account>.blob.core.windows.net/<container>/<blob>; x-ms-blob-type BlockBlob is required; 201 Created, empty body.
+  # Overwrites an existing blob of the same name unless If-None-Match: * is sent (then 409/412).
+  - name: put_json_blob
+    label: {id: Simpan dokumen JSON, en: Store a JSON document}
+    request:
+      method: PUT
+      url: https://{auth.account}.blob.core.windows.net/{input.container}/{input.blob_name}
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        x-ms-version: '2025-01-05'
+        x-ms-blob-type: BlockBlob
+        If-None-Match: '{input.if_none_match}'
+      body: '{input.document}'
+    input:
+      - {name: container, type: data, required: true, help: {id: 'Nama container, huruf kecil'}}
+      - {name: blob_name, type: data, required: true, help: {id: 'Nama blob, boleh berisi / sebagai folder, misalnya ekspor/2026-11.json'}}
+      - {name: document, type: json, required: true, help: {id: 'Dokumen JSON (objek) yang disimpan'}}
+      - {name: if_none_match, type: data, help: {id: 'Isi * agar blob yang sudah ada tidak ditimpa'}}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 503]}
+    # PUT of the same document to the same name is idempotent
+  # https://learn.microsoft.com/en-us/rest/api/storageservices/get-blob
+  # A JSON blob answers as its own JSON (the action returns that object); other content comes back as {response: text}.
+  - name: get_json_blob
+    label: {id: Baca dokumen JSON, en: Read a JSON document}
+    request:
+      method: GET
+      url: https://{auth.account}.blob.core.windows.net/{input.container}/{input.blob_name}
+      headers:
+        Authorization: 'Bearer {auth.access_token}'
+        x-ms-version: '2025-01-05'
+    input:
+      - {name: container, type: data, required: true}
+      - {name: blob_name, type: data, required: true}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 503]}
+limits:
+  note: {id: 'Biaya per transaksi dan per GB ditanggung akun Azure pemilik.'}
+experimental:
+  # Not read by the kernel. Each entry says what it needs first.
+  hosts_needed: a wildcard (*.blob.core.windows.net) or an auth-derived host in hosts:, because every storage account has its own host
+  actions:
+    - name: list_blobs
+      docs: https://learn.microsoft.com/en-us/rest/api/storageservices/list-blobs
+      request: 'GET https://<account>.blob.core.windows.net/<container>?restype=container&comp=list&prefix=<prefix>&maxresults=<n>&marker=<NextMarker>'
+      answer: 'XML only (EnumerationResults > Blobs > Blob > Name, Properties {Last-Modified, Etag, Content-Length, Content-Type}, NextMarker)'
+      needs: 'an XML answer parsed into fields'
+    - name: put_blob
+      docs: https://learn.microsoft.com/en-us/rest/api/storageservices/put-blob
+      request: 'PUT https://<account>.blob.core.windows.net/<container>/<blob> with x-ms-blob-type BlockBlob and the file bytes'
+      needs: 'a raw binary request body with the caller''s Content-Type (files such as a PDF or an image)'
+    - name: get_blob
+      docs: https://learn.microsoft.com/en-us/rest/api/storageservices/get-blob
+      needs: 'a binary answer kept as bytes (a PDF or an image is damaged when read as text)'
+  auth:
+    shared_key: 'Authorization SharedKey <account>:<base64 HMAC-SHA256 of the canonical string>, key is the base64 account key; needs a signer with a base64 key over a canonical request string'
+    sas: 'query parameters sv, sp, se, sr (or ss and srt), spr, st, sig appended to every URL; needs a secret query passthrough (allow_secret_in: [query]) taking a whole token'
+    client_credentials: 'app-only Entra token (grant_type=client_credentials)'

@@ -1,0 +1,86 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Azure AI Document Intelligence (Microsoft): read a scanned or digital invoice (prebuilt-invoice) or receipt
+# (prebuilt-receipt) and return the fields found, so a person can check them and fill in a vendor bill or an expense claim.
+# Docs (API 2024-11-30, read 27 Nov 2026):
+#   analyze   https://learn.microsoft.com/en-us/rest/api/aiservices/document-models/analyze-document?view=rest-aiservices-v4.0%20(2024-11-30)
+#   result    https://learn.microsoft.com/en-us/rest/api/aiservices/document-models/get-analyze-result?view=rest-aiservices-v4.0%20(2024-11-30)
+#   invoice   https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/prebuilt/invoice?view=doc-intel-4.0.0
+#   fields    https://github.com/Azure-Samples/document-intelligence-code-samples/tree/main/schema/2024-11-30-ga (invoice.md, receipt.md)
+# Auth: header Ocp-Apim-Subscription-Key (the resource key). Entra OAuth (scope https://cognitiveservices.azure.com/.default)
+# also works but needs no more than the key. The endpoint is per resource: https://<resource>.cognitiveservices.azure.com
+# (auth field resource; a resource with a custom subdomain uses that name).
+#
+# EVERYTHING IS EXPERIMENTAL, for two reasons:
+# 1. The analyze call is asynchronous: POST .../documentModels/{model}:analyze answers 202 with an EMPTY body and the id of
+#    the job only in the Operation-Location response header (https://<resource>.cognitiveservices.azure.com/documentintelligence/
+#    documentModels/<model>/analyzeResults/<resultId>?api-version=2024-11-30). The kernel cannot read response headers
+#    (same gap as google_drive's resumable upload) and the request has no field to choose the resultId (a server-made uuid),
+#    so the result id cannot be reached or built: an analyze action that runs would be paid for and its answer lost.
+#    Document Intelligence has no synchronous analyze call and no webhook, so there is no other route to the fields.
+#    get_analyze_result itself is an ordinary GET, but nothing can supply its resultId.
+# 2. The endpoint host is per resource (<resource>.cognitiveservices.azure.com), the same gap as infobip: hosts: cannot
+#    name it until it accepts a wildcard or an auth-derived host.
+# Money rule: a parsed amount is a machine reading of a picture. It only pre-fills a draft that a person checks and
+# submits; no flow books, pays or approves from these outputs alone. Every field carries a confidence (0 to 1) for that check.
+# Processing is billed per page, so a retried analyze is billed again: retries stay small.
+name: azure_document_intelligence
+label: {id: Azure Document Intelligence}
+summary:
+  id: Baca faktur dan struk dengan Azure Document Intelligence untuk mengisi draf tagihan atau klaim, lalu diperiksa orang.
+  en: Read invoices and receipts with Azure Document Intelligence to pre-fill a draft bill or claim a person checks.
+category: other
+icon: file-search-line
+version: 0.1.0
+vendor: Microsoft
+docs: https://learn.microsoft.com/en-us/rest/api/aiservices/document-models/analyze-document?view=rest-aiservices-v4.0%20(2024-11-30)
+auth:
+  type: token
+  fields:
+    - name: api_key
+      label: {id: Kunci resource}
+      secret: true
+      required: true
+      help: {id: 'Azure portal > resource Document Intelligence > Keys and Endpoint. Dikirim di header Ocp-Apim-Subscription-Key'}
+    - name: resource
+      label: {id: Nama resource}
+      required: true
+      help: {id: 'Bagian depan endpoint https://<nama>.cognitiveservices.azure.com'}
+experimental:
+  # Not read by the kernel. The requests are written out so they can be moved into actions: when the kernel can read
+  # a response header (Operation-Location) or the resultId can be supplied.
+  hosts_needed: a wildcard (*.cognitiveservices.azure.com) or an auth-derived host in hosts:, because every resource has its own host
+  needs: [a response header (Operation-Location) carrying the job id, or a way to read the Location of an accepted request]
+  actions:
+    - name: analyze_invoice
+      docs: https://learn.microsoft.com/en-us/rest/api/aiservices/document-models/analyze-document?view=rest-aiservices-v4.0%20(2024-11-30)
+      request:
+        method: POST
+        url: https://{auth.resource}.cognitiveservices.azure.com/documentintelligence/documentModels/prebuilt-invoice:analyze?api-version=2024-11-30
+        headers: {Ocp-Apim-Subscription-Key: '{auth.api_key}'}
+        query: {pages: '{input.pages}', locale: '{input.locale}'}
+        body: {base64Source: '{input.content_base64}', urlSource: '{input.url}'}
+      answer: 202, empty body; header Operation-Location (the poll URL, ends in analyzeResults/<resultId>) and Retry-After
+      input: [content_base64 (text, base64 of a PDF, JPEG, PNG, BMP, TIFF or HEIF), url (a public or SAS URL instead of base64), pages ("1-3,5"), locale ("id-ID")]
+      limits: 500 MB paid tier, 4 MB and 2 pages on the free tier; 2,000 pages of a PDF or TIFF
+    - name: analyze_receipt
+      request:
+        method: POST
+        url: https://{auth.resource}.cognitiveservices.azure.com/documentintelligence/documentModels/prebuilt-receipt:analyze?api-version=2024-11-30
+        headers: {Ocp-Apim-Subscription-Key: '{auth.api_key}'}
+        body: {base64Source: '{input.content_base64}', urlSource: '{input.url}'}
+      answer: same as analyze_invoice
+    - name: get_analyze_result
+      docs: https://learn.microsoft.com/en-us/rest/api/aiservices/document-models/get-analyze-result?view=rest-aiservices-v4.0%20(2024-11-30)
+      request:
+        method: GET
+        url: https://{auth.resource}.cognitiveservices.azure.com/documentintelligence/documentModels/{input.model}/analyzeResults/{input.result_id}?api-version=2024-11-30
+        headers: {Ocp-Apim-Subscription-Key: '{auth.api_key}'}
+      input: [model (prebuilt-invoice or prebuilt-receipt), result_id (the uuid at the end of Operation-Location)]
+      poll_until: status is succeeded or failed (notStarted and running while it works; wait the Retry-After seconds)
+      output: {status: status, error: error.message, documents: analyzeResult.documents, content: analyzeResult.content}
+      fields:
+        invoice: 'documents[0].fields: VendorName, VendorTaxId, VendorAddress, InvoiceId, InvoiceDate, DueDate, PurchaseOrder, PaymentTerm, SubTotal, TotalTax, TotalDiscount, InvoiceTotal, AmountDue, Items[] (Description, Quantity, Unit, UnitPrice, Amount, Tax, ProductCode)'
+        receipt: 'documents[0].fields: MerchantName, TransactionDate, TransactionTime, Subtotal, TotalTax, Tip, Total, Items[] (Description, Quantity, Price, TotalPrice), Payments[]'
+        value_shape: 'each field {type, valueString | valueDate | valueNumber | valueCurrency {amount, currencyCode} | valueArray | valueObject, content, confidence}'
+limits:
+  note: {id: 'Biaya per halaman. Tingkat gratis F0: 2 halaman dan 4 MB per berkas. Batas permintaan per resource ada di Azure.'}
