@@ -1,0 +1,26 @@
+{
+  "results": [
+    {
+      "gclid": "contoh-gclid-0001",
+      "conversionAction": "customers/1234567890/conversionActions/987654321",
+      "conversionDateTime": "2026-11-27 10:00:00+07:00"
+    },
+    {}
+  ],
+  "partialFailureError": {
+    "code": 3,
+    "message": "Multiple errors in 'details'. First error: The click associated with the given identifier or iOS URL parameter was not found.",
+    "details": [
+      {
+        "errors": [
+          {
+            "errorCode": {"conversionUploadError": "UNPARSEABLE_GCLID"},
+            "message": "The click associated with the given identifier or iOS URL parameter was not found.",
+            "location": {"fieldPathElements": [{"fieldName": "operations", "index": 1}, {"fieldName": "gclid"}]}
+          }
+        ]
+      }
+    ]
+  },
+  "jobId": "1234567890"
+}

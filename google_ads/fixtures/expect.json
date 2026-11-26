@@ -1,0 +1,24 @@
+{
+  "lead_form.json": {
+    "lead_ref": "contoh-lead-0001",
+    "gclid": "contoh-gclid-0001",
+    "form_id": 1234,
+    "campaign_id": 123456,
+    "is_test": false,
+    "lead_stage": "LEAD",
+    "submitted_at": "2026-11-26T12:30:00Z",
+    "authentic": false
+  },
+  "lead_form_test.json": {
+    "lead_ref": "contoh-lead-0002",
+    "gclid": null,
+    "is_test": true,
+    "lead_stage": null,
+    "submitted_at": null,
+    "authentic": false
+  },
+  "upload_click_conversion.json": {
+    "job_id": "1234567890",
+    "failed": true
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "insert_rows.json": {
+    "failed": true
+  },
+  "run_query.json": {
+    "complete": true,
+    "job_id": "job_contoh0001",
+    "total_rows": "2",
+    "next_page": null
+  },
+  "get_query_results.json": {
+    "complete": true,
+    "total_rows": "1500",
+    "next_page": "contoh-page-token"
+  },
+  "insert_rows_ok.json": {
+    "failed": false,
+    "insert_errors": null
+  }
+}

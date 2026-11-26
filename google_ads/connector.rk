@@ -1,0 +1,142 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Google Ads: offline click conversions (a lead or sale that closed in Rangka is reported back to the campaign that
+# produced the click) and the lead form extension webhook (a lead typed into a Google Ads form arrives in Rangka).
+# API docs: https://developers.google.com/google-ads/api/docs/conversions/upload-offline (uploads),
+#           https://developers.google.com/google-ads/webhook/docs/implementation (lead form webhook),
+#           https://developers.google.com/google-ads/api/rest/auth (headers, scope).
+# API version: v26 (latest on https://developers.google.com/google-ads/api/docs/sunset-dates on 27 Nov 2026, sunset Nov 2027).
+#   The version sits in the action URL: bump it there when Google retires it.
+# Notice from Google (upload-offline page): since 15 June 2026 new offline-conversion implementations must use the Data Manager
+#   API instead of the Google Ads API. upload_click_conversion is therefore only for accounts already on the Google Ads API
+#   path; new integrations use the google_data_manager connector (ingest_conversion).
+# Auth: OAuth2. Every call carries Authorization: Bearer <access token> (added by the kernel from the oauth2 fields),
+#   developer-token (Google Ads API centre, per manager account) and, when the owner reaches a client account through a
+#   manager account, login-customer-id (the manager's id, digits only). Scope: https://www.googleapis.com/auth/adwords.
+#   The consent step and the first tokens are pasted by the owner (README, "Needs from the kernel").
+# Money: conversion_value is whole rupiah with currencyCode IDR (the account currency or any ISO 4217 code Google accepts).
+# Idempotency: order_id is the unique transaction id per conversion action (Google drops a repeated order_id), and the
+#   action's idempotency key. gclid is the click id captured from the landing page URL; a lead from the lead form
+#   webhook carries it as gcl_id.
+# Lead form webhook: Google posts JSON with a `google_key` FIELD IN THE BODY (the key typed into the form in Google Ads).
+#   The 0.5 kernel verifies a signature in a header or in a body hash (Midtrans style) or a header token, but cannot
+#   compare a plain body field with a secret, so the trigger is unverifiable today: rule 11 applies. It emits `authentic`
+#   as the constant "false == true" and the raw fields; the real expression sits under experimental. A flow must treat the
+#   lead as unconfirmed (create a draft lead, never take money), or the owner can register the hook URL with an
+#   unguessable token in its path once the kernel supports it. Leads repeat: dedupe on lead_ref.
+name: google_ads
+label: {id: Google Ads}
+summary:
+  id: Kirim konversi offline ke Google Ads dan terima lead dari formulir iklan.
+  en: Send offline conversions to Google Ads and receive leads from ad lead forms.
+category: sales
+icon: advertisement-line
+version: 0.1.0
+vendor: Google
+docs: https://developers.google.com/google-ads/api/docs/start
+hosts: [googleads.googleapis.com]
+auth:
+  type: oauth2
+  token_url: https://www.googleapis.com/oauth2/v3/token
+  fields:
+    - name: client_id
+      label: {id: OAuth client ID}
+      required: true
+      help: {id: 'Google Cloud Console > Credentials. Scope https://www.googleapis.com/auth/adwords'}
+    - name: client_secret
+      label: {id: OAuth client secret}
+      secret: true
+      required: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+    - name: developer_token
+      label: {id: Developer token}
+      secret: true
+      required: true
+      help: {id: 'Akun manager Google Ads > Admin > API Center'}
+    - name: customer_id
+      label: {id: ID akun Google Ads}
+      required: true
+      help: {id: 'Akun yang memiliki conversion action, 10 angka tanpa tanda hubung'}
+    - name: conversion_action_id
+      label: {id: ID conversion action}
+      required: true
+      help: {id: 'ID numerik conversion action bertipe Import dari klik (UPLOAD_CLICKS), status Enabled'}
+    - name: login_customer_id
+      label: {id: ID akun manager (login-customer-id)}
+      help: {id: 'Isi bila akses lewat akun manager, 10 angka tanpa tanda hubung. Kosongkan bila tidak'}
+    - name: google_key
+      label: {id: Google key formulir lead}
+      secret: true
+      generate: true
+      help: {id: 'Isi di formulir lead Google Ads, bagian Webhook integration > Key. Lihat catatan verifikasi di README'}
+triggers:
+  # https://developers.google.com/google-ads/webhook/docs/implementation (payload) and /samples. Register
+  # /hooks/<org>/google_ads/lead_form as the Webhook URL of the lead form extension (one URL per form, one shape).
+  # Google answers 200 {} = delivered; a 5xx makes Google retry; duplicates are possible, so lead_ref is the dedupe key.
+  - name: lead_form
+    label: {id: Lead dari formulir Google Ads}
+    via: webhook
+    emit:
+      # lead_id is unique across all forms: the idempotency reference
+      lead_ref: lead_id
+      # the click id of the ad click that produced the lead: pass it back as gclid in upload_click_conversion
+      gclid: "'gcl_id' in body ? body.gcl_id : null"
+      form_id: form_id
+      campaign_id: campaign_id
+      api_version: api_version
+      # true for the "send test data" button: a flow skips these
+      is_test: "'is_test' in body ? body.is_test : false"
+      lead_stage: "'lead_stage' in body ? body.lead_stage : null"
+      submitted_at: "'lead_submit_time' in body ? body.lead_submit_time : null"
+      # [{column_id: FULL_NAME | EMAIL | PHONE_NUMBER | ..., string_value}]: look up by column_id, never by position.
+      # Personal data (UU PDP): keep it only as long as the lead is followed up.
+      columns: user_column_data
+      # rule 11: the google_key in the body cannot be checked by the kernel yet
+      authentic: "false == true"
+actions:
+  # https://developers.google.com/google-ads/api/docs/conversions/upload-offline
+  # POST https://googleads.googleapis.com/v26/customers/{customer_id}:uploadClickConversions
+  # partialFailure must be true (Google's rule): good rows import, bad rows come back in partialFailureError and as {} in results.
+  - name: upload_click_conversion
+    label: {id: Unggah konversi offline}
+    request:
+      method: POST
+      url: https://googleads.googleapis.com/v26/customers/{auth.customer_id}:uploadClickConversions
+      headers:
+        developer-token: '{auth.developer_token}'
+        login-customer-id: '{auth.login_customer_id}'
+      body:
+        conversions:
+          - gclid: '{input.gclid}'
+            conversionAction: customers/{auth.customer_id}/conversionActions/{auth.conversion_action_id}
+            conversionDateTime: '{input.converted_at}'
+            conversionValue: '{input.value}'
+            currencyCode: '{input.currency}'
+            orderId: '{input.order_id}'
+        partialFailure: true
+    input:
+      - {name: gclid, type: data, required: true, help: {id: 'gcl_id dari lead atau parameter gclid di URL halaman tujuan'}}
+      - {name: converted_at, type: data, required: true, help: {id: 'Format yyyy-mm-dd HH:mm:ss+07:00, harus setelah waktu klik'}}
+      - {name: value, type: currency, required: true, help: {id: 'Nilai konversi dalam rupiah penuh'}}
+      - {name: currency, type: data, default: "'IDR'"}
+      - {name: order_id, type: data, required: true, help: {id: 'Nomor faktur atau lead kita: Google membuang order_id yang sama untuk conversion action yang sama'}}
+    output:
+      job_id: jobId
+      results: results
+      failed: "'partialFailureError' in response"
+      error_message: "'partialFailureError' in response ? response.partialFailureError.message : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 503]}
+    idempotency: input.order_id
+limits:
+  note: {id: 'Akun test developer token tidak memengaruhi iklan sungguhan; konversi muncul di laporan setelah beberapa jam'}
+experimental:
+  # Needs from the kernel: a webhook verify that compares a JSON body field with an auth secret in constant time.
+  lead_form:
+    verify:
+      body_field: google_key
+      equals: auth.google_key
+    authentic: "google_key == auth.google_key"

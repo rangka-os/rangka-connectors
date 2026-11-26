@@ -1,0 +1,11 @@
+{
+  "kind": "bigquery#getQueryResultsResponse",
+  "schema": {"fields": [{"name": "invoice", "type": "STRING", "mode": "NULLABLE"}, {"name": "total_idr", "type": "INTEGER", "mode": "NULLABLE"}]},
+  "jobReference": {"projectId": "contoh-project", "jobId": "job_contoh0001", "location": "asia-southeast2"},
+  "totalRows": "1500",
+  "pageToken": "contoh-page-token",
+  "rows": [
+    {"f": [{"v": "INV-2026-01001"}, {"v": "250000"}]}
+  ],
+  "jobComplete": true
+}

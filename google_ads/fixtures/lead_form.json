@@ -1,0 +1,14 @@
+{
+  "lead_id": "contoh-lead-0001",
+  "campaign_id": 123456,
+  "gcl_id": "contoh-gclid-0001",
+  "user_column_data": [
+    {"column_name": "Full Name", "string_value": "Contoh Pengguna", "column_id": "FULL_NAME"},
+    {"column_name": "User Phone", "string_value": "+62000000000", "column_id": "PHONE_NUMBER"}
+  ],
+  "api_version": "1.0",
+  "form_id": 1234,
+  "google_key": "contoh-google-key",
+  "lead_stage": "LEAD",
+  "lead_submit_time": "2026-11-26T12:30:00Z"
+}

@@ -1,0 +1,11 @@
+{
+  "kind": "bigquery#tableDataInsertAllResponse",
+  "insertErrors": [
+    {
+      "index": 1,
+      "errors": [
+        {"reason": "invalid", "location": "total_idr", "debugInfo": "", "message": "Cannot convert value to integer (bad value): contoh"}
+      ]
+    }
+  ]
+}

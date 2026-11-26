@@ -1,0 +1,11 @@
+{
+  "lead_id": "contoh-lead-0002",
+  "campaign_id": 123456,
+  "user_column_data": [
+    {"column_name": "User Email", "string_value": "contoh@example.com", "column_id": "EMAIL"}
+  ],
+  "api_version": "1.0",
+  "form_id": 1234,
+  "google_key": "contoh-google-key",
+  "is_test": true
+}

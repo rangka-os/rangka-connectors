@@ -1,0 +1,99 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Google Data Manager API: the path for NEW Google Ads offline-conversion integrations. Rangka reports a lead or sale that
+# closed offline back to the ad click that produced it (gclid), with the value in rupiah.
+# Docs: https://developers.google.com/data-manager/api/devguides/events/google-ads/offline/send-events (send events),
+#       https://developers.google.com/data-manager/api/reference/rest/v1/events/ingest (POST https://datamanager.googleapis.com/v1/events:ingest),
+#       https://developers.google.com/data-manager/api/reference/rest/v1/Destination (operatingAccount, loginAccount, productDestinationId).
+# Why this and not google_ads/upload_click_conversion: Google's offline-conversion docs say new implementations since 15 June
+#   2026 must use the Data Manager API; the Google Ads connector's upload action is for accounts already on that path.
+# Auth: OAuth2, scope https://www.googleapis.com/auth/datamanager. No developer token. The owner pastes the tokens (README).
+#   The login account is the manager (or the account itself) the caller signs in as; the operating account owns the
+#   conversion action (productDestinationId, an UPLOAD_CLICKS "Import from clicks" action). Ids are digits without hyphens.
+# Dedupe: Google Ads dedupes on transactionId (a later event with the same transactionId is treated as an adjustment), so
+#   transaction_id is the idempotency key (use the invoice number). A request carries at most 2,000 events (one per call here).
+# eventTimestamp is required, ISO 8601 with offset (example in the docs: 2025-06-10T15:07:01-05:00). conversionValue is whole
+#   rupiah with currency IDR. validateOnly checks a request without ingesting anything.
+# Unconfirmed from the fetched pages: the accountType enum value for Google Ads (GOOGLE_ADS: the docs show a placeholder, the
+#   value comes from secondary guides), and the exact shape of fieldWarnings. Test with validate_only first.
+# Not covered: enhanced conversions for leads (user_data, hashed identifiers, encoding), audiences. No triggers.
+name: google_data_manager
+label: {id: Google Data Manager}
+summary:
+  id: Kirim konversi offline ke Google Ads lewat Data Manager API.
+  en: Send offline conversions to Google Ads through the Data Manager API.
+category: sales
+icon: advertisement-line
+version: 0.1.0
+vendor: Google
+docs: https://developers.google.com/data-manager/api
+hosts: [datamanager.googleapis.com]
+auth:
+  type: oauth2
+  token_url: https://www.googleapis.com/oauth2/v3/token
+  fields:
+    - name: client_id
+      label: {id: OAuth client ID}
+      required: true
+      help: {id: 'Google Cloud Console > Credentials, API Data Manager aktif. Scope https://www.googleapis.com/auth/datamanager'}
+    - name: client_secret
+      label: {id: OAuth client secret}
+      secret: true
+      required: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+    - name: customer_id
+      label: {id: ID akun Google Ads (operating account)}
+      required: true
+      help: {id: 'Akun pemilik conversion action, 10 angka tanpa tanda hubung'}
+    - name: login_customer_id
+      label: {id: ID akun login}
+      required: true
+      help: {id: 'Akun manager yang dipakai masuk, atau sama dengan ID akun di atas bila tanpa manager'}
+    - name: conversion_action_id
+      label: {id: ID conversion action}
+      required: true
+      help: {id: 'ID numerik conversion action Import dari klik (UPLOAD_CLICKS)'}
+actions:
+  # https://developers.google.com/data-manager/api/devguides/events/google-ads/offline/send-events
+  - name: ingest_conversion
+    label: {id: Kirim konversi offline}
+    request:
+      method: POST
+      url: https://datamanager.googleapis.com/v1/events:ingest
+      body:
+        destinations:
+          - operatingAccount:
+              accountType: GOOGLE_ADS
+              accountId: '{auth.customer_id}'
+            loginAccount:
+              accountType: GOOGLE_ADS
+              accountId: '{auth.login_customer_id}'
+            productDestinationId: '{auth.conversion_action_id}'
+        events:
+          - eventTimestamp: '{input.converted_at}'
+            transactionId: '{input.transaction_id}'
+            conversionValue: '{input.value}'
+            currency: '{input.currency}'
+            eventSource: WEB
+            adIdentifiers:
+              gclid: '{input.gclid}'
+        validateOnly: '{input.validate_only}'
+    input:
+      - {name: gclid, type: data, required: true, help: {id: 'gcl_id dari lead Google Ads atau parameter gclid di URL halaman tujuan'}}
+      - {name: transaction_id, type: data, required: true, help: {id: 'Nomor faktur atau lead: kunci dedupe Google, kiriman ulang dianggap penyesuaian'}}
+      - {name: converted_at, type: data, required: true, help: {id: 'ISO 8601 dengan zona, mis. 2026-11-27T10:00:00+07:00'}}
+      - {name: value, type: currency, required: true, help: {id: 'Nilai konversi dalam rupiah penuh'}}
+      - {name: currency, type: data, default: "'IDR'"}
+      - {name: validate_only, type: check, help: {id: 'Centang: hanya periksa permintaan, tidak ada data yang masuk'}}
+    output:
+      request_ref: requestId
+      has_warnings: "'fieldWarnings' in response"
+      warnings: "'fieldWarnings' in response ? response.fieldWarnings : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 503]}
+    idempotency: input.transaction_id
+limits:
+  note: {id: 'Maks 2.000 event per permintaan; konversi muncul di laporan setelah beberapa jam'}

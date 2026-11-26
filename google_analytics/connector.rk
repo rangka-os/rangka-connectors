@@ -1,0 +1,153 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Google Analytics 4, Measurement Protocol: Rangka sends server-side events (a paid invoice as `purchase`, a closed lead as
+# `generate_lead`) to a GA4 web data stream, so conversions that happen outside the browser still show in GA4 and can be
+# imported into Google Ads.
+# Docs: https://developers.google.com/analytics/devguides/collection/protocol/ga4/sending-events (endpoint, limits),
+#       https://developers.google.com/analytics/devguides/collection/protocol/ga4/reference (body fields),
+#       https://developers.google.com/analytics/devguides/collection/protocol/ga4/reference/events (purchase, generate_lead),
+#       https://developers.google.com/analytics/devguides/collection/protocol/ga4/validating-events (debug endpoint).
+# Auth: measurement_id (G-XXXXXXX) and api_secret (GA4 Admin > Data streams > Measurement Protocol API secrets) travel in the
+# QUERY of every call: Google requires it, so each action sets allow_secret_in: [query] (validator warning accepted).
+# The api_secret is not an access token and cannot read data; it can only write events to that stream.
+# Quirks that matter: /mp/collect answers 2xx even for a malformed event (Google: it "does not return HTTP error codes"), so a
+# 2xx proves nothing. Build the event with validate_event first (answers validationMessages) when something does not show up.
+# Limits (docs): 25 events per request, 25 params per event, post body under 130 kB, events can be backdated 72 hours.
+# Idempotency: GA4 dedupes purchases on transaction_id (use the invoice number). Money: value is whole rupiah, currency IDR.
+# client_id is the GA client id the browser stored (the _ga cookie) so the server event joins the visitor's session; keep it with the lead/order.
+# No triggers: Measurement Protocol is write-only.
+name: google_analytics
+label: {id: Google Analytics 4}
+summary:
+  id: Kirim event pembelian dan lead dari server ke Google Analytics 4.
+  en: Send server-side purchase and lead events to Google Analytics 4.
+category: sales
+icon: line-chart-line
+version: 0.1.0
+vendor: Google
+docs: https://developers.google.com/analytics/devguides/collection/protocol/ga4
+hosts: [www.google-analytics.com, region1.google-analytics.com]
+auth:
+  type: token
+  fields:
+    - name: measurement_id
+      label: {id: Measurement ID}
+      required: true
+      help: {id: 'GA4 Admin > Data streams > pilih stream web, bentuk G-XXXXXXXXXX'}
+    - name: api_secret
+      label: {id: API secret}
+      secret: true
+      required: true
+      help: {id: 'Stream > Measurement Protocol API secrets > Create'}
+    - name: collect_host
+      label: {id: Host pengumpulan}
+      required: true
+      help: {id: 'www.google-analytics.com, atau region1.google-analytics.com untuk pengumpulan di Eropa'}
+actions:
+  # POST https://www.google-analytics.com/mp/collect?measurement_id=G-...&api_secret=...  (sending-events). No answer body needed.
+  - name: send_event
+    label: {id: Kirim event}
+    request:
+      method: POST
+      url: https://{auth.collect_host}/mp/collect
+      query:
+        measurement_id: '{auth.measurement_id}'
+        api_secret: '{auth.api_secret}'
+      body:
+        client_id: '{input.client_id}'
+        user_id: '{input.user_id}'
+        timestamp_micros: '{input.timestamp_micros}'
+        events:
+          - name: '{input.event_name}'
+            params: '{input.params}'
+    input:
+      - {name: client_id, type: data, required: true, help: {id: 'client_id GA pengunjung (cookie _ga), supaya event menyambung ke sesinya'}}
+      - {name: user_id, type: data}
+      - {name: timestamp_micros, type: int, help: {id: 'Mikrodetik epoch; paling lama 72 jam ke belakang'}}
+      - {name: event_name, type: data, required: true, help: {id: 'Maks 40 huruf, huruf angka dan garis bawah, diawali huruf'}}
+      - {name: params, type: json, help: {id: 'Objek parameter, maks 25, nilai teks maks 100 karakter'}}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    allow_secret_in: [query]
+  # purchase: https://developers.google.com/analytics/devguides/collection/protocol/ga4/reference/events#purchase
+  # transaction_id, value, currency, items [{item_id | item_name, price, quantity}]. GA4 dedupes on transaction_id.
+  - name: send_purchase
+    label: {id: Kirim event pembelian}
+    request:
+      method: POST
+      url: https://{auth.collect_host}/mp/collect
+      query:
+        measurement_id: '{auth.measurement_id}'
+        api_secret: '{auth.api_secret}'
+      body:
+        client_id: '{input.client_id}'
+        user_id: '{input.user_id}'
+        timestamp_micros: '{input.timestamp_micros}'
+        events:
+          - name: purchase
+            params:
+              transaction_id: '{input.transaction_id}'
+              value: '{input.value}'
+              currency: '{input.currency}'
+              items: '{input.items}'
+    input:
+      - {name: client_id, type: data, required: true}
+      - {name: user_id, type: data}
+      - {name: timestamp_micros, type: int}
+      - {name: transaction_id, type: data, required: true, help: {id: 'Nomor faktur: GA4 membuang pembelian dengan ID yang sama'}}
+      - {name: value, type: currency, required: true, help: {id: 'Total dalam rupiah penuh'}}
+      - {name: currency, type: data, default: "'IDR'"}
+      - {name: items, type: json, required: true, help: {id: 'Daftar [{item_id, item_name, price, quantity}]; item_id atau item_name wajib'}}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.transaction_id
+    allow_secret_in: [query]
+  # generate_lead: https://developers.google.com/analytics/devguides/collection/protocol/ga4/reference/events (Lead generation)
+  - name: send_lead
+    label: {id: Kirim event lead}
+    request:
+      method: POST
+      url: https://{auth.collect_host}/mp/collect
+      query:
+        measurement_id: '{auth.measurement_id}'
+        api_secret: '{auth.api_secret}'
+      body:
+        client_id: '{input.client_id}'
+        user_id: '{input.user_id}'
+        timestamp_micros: '{input.timestamp_micros}'
+        events:
+          - name: generate_lead
+            params:
+              value: '{input.value}'
+              currency: '{input.currency}'
+    input:
+      - {name: client_id, type: data, required: true}
+      - {name: user_id, type: data}
+      - {name: timestamp_micros, type: int}
+      - {name: value, type: currency, help: {id: 'Perkiraan nilai lead dalam rupiah penuh; kalau diisi, currency ikut terkirim'}}
+      - {name: currency, type: data, default: "'IDR'"}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    allow_secret_in: [query]
+  # Validation server: same body, path /debug/mp/collect; it answers validationMessages [{fieldPath, description, validationCode}]
+  # (an empty list means the event is valid). https://developers.google.com/analytics/devguides/collection/protocol/ga4/validating-events
+  - name: validate_event
+    label: {id: Periksa event}
+    request:
+      method: POST
+      url: https://{auth.collect_host}/debug/mp/collect
+      query:
+        measurement_id: '{auth.measurement_id}'
+        api_secret: '{auth.api_secret}'
+      body:
+        client_id: '{input.client_id}'
+        events:
+          - name: '{input.event_name}'
+            params: '{input.params}'
+    input:
+      - {name: client_id, type: data, required: true}
+      - {name: event_name, type: data, required: true}
+      - {name: params, type: json}
+    output:
+      messages: validationMessages
+      valid: size(validationMessages) == 0
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    allow_secret_in: [query]
+limits:
+  note: {id: 'Maks 25 event per permintaan. Respons 2xx tidak menjamin event valid: pakai Periksa event'}

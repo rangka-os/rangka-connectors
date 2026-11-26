@@ -1,0 +1,146 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Google BigQuery: stream Rangka rows (invoices, payments, stock moves) into a warehouse table and read them back with SQL.
+# Docs: https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/tabledata/insertAll (streaming insert),
+#       https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/jobs/query (synchronous query),
+#       https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/jobs/getQueryResults (next pages).
+# Auth: OAuth2 with a pasted access/refresh token (user consent), refreshed at https://www.googleapis.com/oauth2/v3/token.
+# Scopes: insert_rows needs https://www.googleapis.com/auth/bigquery.insertdata (or bigquery, cloud-platform);
+#         run_query and get_query_results need https://www.googleapis.com/auth/bigquery.readonly (or bigquery, cloud-platform).
+# Service-account JWT signing, the usual warehouse set-up, is not in the 0.5 kernel: experimental.service_account (README).
+# Idempotency: insertAll rows carry an insertId, Google's best-effort dedupe (about one minute window). The docs themselves do
+#   not recommend relying on it and point to the BigQuery Storage Write API for exactly-once; that API is gRPC, so it is out of
+#   reach of this connector. Use the document name as insertId and also keep a unique key in the table so a SQL job can dedupe.
+# Streaming insert is not available on the free tier and the rows are not instantly visible to table copy/export jobs.
+# insertAll answers HTTP 200 even when rows are rejected: read insertErrors (failed = true) and never treat 200 as stored.
+# Row shape of query answers: BigQuery's REST rows are {f: [{v: value}, ...]} aligned with schema.fields (the reference page
+#   only says "Struct"; the f/v form is what the API returns); values are strings. Read by position in schema.fields order.
+# run_query always sets useLegacySql false (GoogleSQL) and a requestId, so a retried call does not run the query twice.
+# Money: columns holding rupiah should be INT64 whole rupiah or NUMERIC; do not stream floats.
+name: bigquery
+label: {id: Google BigQuery}
+summary:
+  id: Kirim data Rangka ke BigQuery dan baca hasilnya dengan SQL.
+  en: Stream Rangka data into BigQuery and read it back with SQL.
+category: other
+icon: database-2-line
+version: 0.1.0
+vendor: Google
+docs: https://docs.cloud.google.com/bigquery/docs/reference/rest/v2
+hosts: [bigquery.googleapis.com]
+auth:
+  type: oauth2
+  token_url: https://www.googleapis.com/oauth2/v3/token
+  fields:
+    - name: client_id
+      label: {id: OAuth client ID}
+      required: true
+      help: {id: 'Google Cloud Console > Credentials. Scope bigquery.insertdata dan bigquery.readonly'}
+    - name: client_secret
+      label: {id: OAuth client secret}
+      secret: true
+      required: true
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+    - name: refresh_token
+      label: {id: Refresh token}
+      secret: true
+    - name: project_id
+      label: {id: Project ID}
+      required: true
+      help: {id: 'ID project Google Cloud yang menanggung biaya query'}
+    - name: dataset_id
+      label: {id: Dataset ID}
+      required: true
+      help: {id: 'Dataset tujuan baris Rangka'}
+    - name: location
+      label: {id: Lokasi dataset}
+      help: {id: 'Wajib bila dataset di region tunggal (mis. asia-southeast2); kosongkan untuk US atau EU'}
+actions:
+  # POST https://bigquery.googleapis.com/bigquery/v2/projects/{projectId}/datasets/{datasetId}/tables/{tableId}/insertAll
+  - name: insert_rows
+    label: {id: Masukkan baris ke tabel}
+    request:
+      method: POST
+      url: https://bigquery.googleapis.com/bigquery/v2/projects/{auth.project_id}/datasets/{auth.dataset_id}/tables/{input.table_id}/insertAll
+      body:
+        rows: '{input.rows}'
+        skipInvalidRows: '{input.skip_invalid_rows}'
+        ignoreUnknownValues: '{input.ignore_unknown_values}'
+        traceId: '{input.trace_id}'
+    input:
+      - {name: table_id, type: data, required: true}
+      - {name: rows, type: json, required: true, help: {id: 'Daftar [{insertId, json: {kolom: nilai}}]. insertId = nomor dokumen, untuk membuang kiriman ganda'}}
+      - {name: skip_invalid_rows, type: check, help: {id: 'Centang: baris yang valid tetap masuk walau ada baris yang ditolak'}}
+      - {name: ignore_unknown_values, type: check, help: {id: 'Centang: kolom yang tidak ada di skema diabaikan, bukan ditolak'}}
+      - {name: trace_id, type: data, help: {id: 'UUID untuk pelacakan, maks 36 karakter'}}
+    output:
+      failed: "'insertErrors' in response"
+      insert_errors: "'insertErrors' in response ? response.insertErrors : null"
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+  # POST https://bigquery.googleapis.com/bigquery/v2/projects/{projectId}/queries  (jobs.query)
+  - name: run_query
+    label: {id: Jalankan query SQL}
+    request:
+      method: POST
+      url: https://bigquery.googleapis.com/bigquery/v2/projects/{auth.project_id}/queries
+      body:
+        query: '{input.sql}'
+        useLegacySql: false
+        parameterMode: '{input.parameter_mode}'
+        queryParameters: '{input.parameters}'
+        maxResults: '{input.max_results}'
+        timeoutMs: '{input.timeout_ms}'
+        location: '{auth.location}'
+        requestId: '{input.request_id}'
+        dryRun: '{input.dry_run}'
+    input:
+      - {name: sql, type: data, required: true, help: {id: 'GoogleSQL. Pakai parameter (@nama) untuk nilai dari pengguna, jangan menempel teks'}}
+      - {name: parameter_mode, type: data, help: {id: 'NAMED untuk @nama, POSITIONAL untuk ?'}}
+      - {name: parameters, type: json, help: {id: 'Daftar QueryParameter: [{name, parameterType: {type}, parameterValue: {value}}]'}}
+      - {name: max_results, type: int, default: '1000'}
+      - {name: timeout_ms, type: int, default: '10000'}
+      - {name: request_id, type: data, required: true, help: {id: 'UUID, maks 36 karakter: panggilan ulang dengan ID sama tidak menjalankan query dua kali'}}
+      - {name: dry_run, type: check, help: {id: 'Centang: hanya hitung byte yang akan diproses, tidak menjalankan'}}
+    output:
+      complete: jobComplete
+      job_id: jobReference.jobId
+      schema: "'schema' in response ? response.schema : null"
+      rows: "'rows' in response ? response.rows : null"
+      total_rows: "'totalRows' in response ? response.totalRows : null"
+      next_page: "'pageToken' in response ? response.pageToken : null"
+      bytes_processed: "'totalBytesProcessed' in response ? response.totalBytesProcessed : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.request_id
+  # GET https://bigquery.googleapis.com/bigquery/v2/projects/{projectId}/queries/{jobId}  (jobs.getQueryResults):
+  # next pages (pageToken) or a query whose jobComplete was false.
+  - name: get_query_results
+    label: {id: Ambil hasil query}
+    request:
+      method: GET
+      url: https://bigquery.googleapis.com/bigquery/v2/projects/{auth.project_id}/queries/{input.job_id}
+      query:
+        pageToken: '{input.page_token}'
+        maxResults: '{input.max_results}'
+        timeoutMs: '{input.timeout_ms}'
+        location: '{auth.location}'
+    input:
+      - {name: job_id, type: data, required: true, help: {id: 'job_id dari Jalankan query'}}
+      - {name: page_token, type: data, help: {id: 'next_page dari halaman sebelumnya'}}
+      - {name: max_results, type: int, default: '1000'}
+      - {name: timeout_ms, type: int, default: '10000'}
+    output:
+      complete: jobComplete
+      schema: "'schema' in response ? response.schema : null"
+      rows: "'rows' in response ? response.rows : null"
+      total_rows: "'totalRows' in response ? response.totalRows : null"
+      next_page: "'pageToken' in response ? response.pageToken : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  note: {id: 'Query maks 10 MB per halaman. insertAll menjawab 200 walau baris ditolak: cek insert_errors'}
+experimental:
+  service_account:
+    note: Warehouse access normally uses a service account key; the kernel does not sign the JWT bearer assertion (RS256) yet.
+    token_url: https://oauth2.googleapis.com/token
+    grant_type: urn:ietf:params:oauth:grant-type:jwt-bearer
+    scope: https://www.googleapis.com/auth/bigquery
