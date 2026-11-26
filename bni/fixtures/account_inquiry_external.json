@@ -1,0 +1,8 @@
+{
+  "responseCode": "2001600",
+  "responseMessage": "Successful",
+  "referenceNo": "contoh-ref-003",
+  "beneficiaryAccountNo": "0000000003",
+  "beneficiaryAccountName": "Contoh Penerima Lain",
+  "beneficiaryBankCode": "014"
+}

@@ -1,0 +1,9 @@
+{
+  "responseCode": "2001500",
+  "responseMessage": "Successful",
+  "referenceNo": "contoh-ref-002",
+  "partnerReferenceNo": "contoh-partner-002",
+  "beneficiaryAccountNo": "0000000002",
+  "beneficiaryAccountName": "Contoh Penerima",
+  "beneficiaryAccountStatus": "Rekening Aktif"
+}

@@ -1,0 +1,321 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# BNI (Bank Negara Indonesia), SNAP BI: balance inquiry, account inquiry, transfer to a BNI account and to another bank,
+# and transfer status, on the BNI Digital Services API platform. SNAP BI is the Bank Indonesia national open API standard;
+# its common rules (headers, signatures, response codes) are described once in snap_bi/README.md.
+#
+# STATUS: the kernel (0.5) cannot call this API yet. Every SNAP call needs (1) a B2B access token fetched with an RSA
+# signature (SHA256withRSA over clientId|timestamp) and (2) a per-request HMAC-SHA512 over
+# METHOD:path:accessToken:lowercase-hex(SHA-256(minified body)):timestamp, with a +07:00 timestamp. auth.sign cannot
+# express the second (lines are joined with a newline, {request.digest} is base64 and covers the body as sent, the
+# timestamp is UTC, and there is no access-token placeholder) and nothing can do the first. Both are described under
+# experimental: below; see snap_bi/README.md for the list of kernel gaps. Nothing is faked with a supported key.
+#
+# Sources (all read during this task):
+# - BNI Digital Services portal and documentation: https://digitalservices.bni.co.id/documentation/public/en
+#   (login-walled: the paths below come from BNI's own published SDK, bnipython 0.8.9 on PyPI / github.com/bni-api/
+#   bni-python-sdk, class SnapBI, which is the only public statement of BNI's SNAP paths and headers).
+# - BI SNAP developer site: https://apidevportal.bi.go.id/snap/api-services
+# Hosts (bnipython constants): sandbox https://sandbox.bni.co.id, production https://api.bni.co.id.
+# Paths are BNI's own prefix /snap-service/v1/..., not the standard /v1.0/... of the BI document. The token is
+# POST /snap/v1/access-token/b2b.
+#
+# Not covered, with the reason: bank statement and virtual-account SNAP services have no BNI path in the public SDK or
+# portal pages we could read (BNI's older eCollection VA is a different, non-SNAP API); RTGS and SKN transfers exist in
+# the SDK (transfer-rtgs, transfer-skn) but are left out of the core set. VA payment notification (inbound): BNI does
+# not publish one for SNAP, so there is no trigger.
+#
+# Money: the amounts are the SNAP text {value: "10000.00", currency: "IDR"}. Each answer emits the whole-rupiah form
+# (".00" dropped) and a *_raw field with the text as BNI sent it.
+name: bni
+label: {id: BNI SNAP}
+summary:
+  id: Cek saldo, cek rekening, transfer sesama BNI dan antarbank, dan status transfer lewat SNAP BI BNI.
+  en: Balance, account check, BNI and interbank transfer, and transfer status through BNI SNAP BI.
+category: finance
+icon: bank-line
+version: 0.1.0
+vendor: PT Bank Negara Indonesia (Persero) Tbk
+docs: https://digitalservices.bni.co.id/documentation/public/en
+money: true
+hosts: [sandbox.bni.co.id, api.bni.co.id]
+auth:
+  type: hmac
+  fields:
+    - name: api_host
+      label: {id: Server BNI}
+      required: true
+      help: {id: 'sandbox.bni.co.id untuk uji, api.bni.co.id untuk transaksi nyata'}
+    - name: client_id
+      label: {id: Client ID}
+      required: true
+      help: {id: 'BNI Digital Services > Menu Applications. Dipakai sebagai X-CLIENT-KEY saat minta token'}
+    - name: api_key
+      label: {id: API key (X-PARTNER-ID)}
+      required: true
+      help: {id: 'BNI Digital Services > Menu Applications. Dikirim sebagai header X-PARTNER-ID'}
+    - name: api_secret
+      label: {id: API secret}
+      secret: true
+      required: true
+      help: {id: 'Kunci HMAC-SHA512 untuk X-SIGNATURE layanan. Jangan dibagikan'}
+    - name: private_key
+      label: {id: Kunci privat RSA (PEM)}
+      secret: true
+      required: true
+      help: {id: 'Pasangan dari kunci publik yang Anda unggah ke BNI. Menandatangani permintaan token B2B'}
+    - name: channel_id
+      label: {id: CHANNEL-ID}
+      required: true
+      help: {id: 'Kode kanal dari BNI untuk aplikasi Anda'}
+    - name: access_token
+      label: {id: Token B2B}
+      secret: true
+      help: {id: 'Berlaku singkat. Sampai kernel bisa mengambilnya sendiri (experimental.token), ditempel manual untuk uji'}
+experimental:
+  # Not read by the kernel. snap_bi/README.md lists the kernel gaps for every SNAP connector.
+  token:
+    request:
+      method: POST
+      url: https://{auth.api_host}/snap/v1/access-token/b2b
+      headers:
+        Content-Type: application/json
+        X-CLIENT-KEY: '{auth.client_id}'
+        X-TIMESTAMP: '{request.timestamp_jakarta}'
+        X-SIGNATURE: '{rsa_sha256_base64(auth.private_key, auth.client_id + "|" + request.timestamp_jakarta)}'
+      body: {grantType: client_credentials, additionalInfo: {}}
+    output: {access_token: accessToken, expires_in: expiresIn}
+    note: SHA256withRSA, then base64. The timestamp is yyyy-MM-ddTHH:mm:ss+07:00.
+  sign:
+    header: X-SIGNATURE
+    alg: hmac-sha512
+    key: api_secret
+    encoding: base64
+    string_to_sign: '{request.method}:{request.target}:{auth.access_token}:{lower(hex(sha256(minify(request.body))))}:{request.timestamp_jakarta}'
+    headers:
+      X-TIMESTAMP: '{request.timestamp_jakarta}'
+    why_not_supported:
+      - lines are joined with a newline, the SNAP string uses ':' on one line
+      - "{request.digest} is base64, SNAP wants lowercase hex"
+      - the body is hashed as sent, SNAP hashes the minified JSON
+      - "{request.timestamp} is UTC with Z, BNI sends and signs +07:00"
+      - there is no placeholder for the access token
+actions:
+  # POST /snap-service/v1/balance-inquiry, bnipython SnapBI.balanceInquiry (BNI portal: Balance Inquiry). Answer code
+  # 2001100.
+  - name: balance_inquiry
+    label: {id: Cek saldo rekening BNI}
+    request:
+      method: POST
+      url: https://{auth.api_host}/snap-service/v1/balance-inquiry
+      headers:
+        Content-Type: application/json
+        Authorization: 'Bearer {auth.access_token}'
+        X-PARTNER-ID: '{auth.api_key}'
+        CHANNEL-ID: '{auth.channel_id}'
+        X-EXTERNAL-ID: '{input.external_id}'
+      body:
+        partnerReferenceNo: '{input.partner_ref}'
+        accountNo: '{input.account_no}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'X-EXTERNAL-ID, unik per hari (maks 36 karakter)'}}
+      - {name: partner_ref, type: data, help: {id: 'partnerReferenceNo, nomor referensi Anda'}}
+      - {name: account_no, type: data, required: true, help: {id: 'Nomor rekening BNI sumber'}}
+    output:
+      response_code: responseCode
+      response_message: responseMessage
+      account_no: accountNo
+      account_name: name
+      available_balance_raw: accountInfos[0].availableBalance.value
+      available_balance: accountInfos[0].availableBalance.value.replace('.00', '')
+      currency: accountInfos[0].availableBalance.currency
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # POST /snap-service/v1/account-inquiry-internal, SnapBI.internalAccountInquiry. Answer code 2001500.
+  - name: account_inquiry_internal
+    label: {id: Cek nama pemilik rekening BNI}
+    request:
+      method: POST
+      url: https://{auth.api_host}/snap-service/v1/account-inquiry-internal
+      headers:
+        Content-Type: application/json
+        Authorization: 'Bearer {auth.access_token}'
+        X-PARTNER-ID: '{auth.api_key}'
+        CHANNEL-ID: '{auth.channel_id}'
+        X-EXTERNAL-ID: '{input.external_id}'
+      body:
+        partnerReferenceNo: '{input.partner_ref}'
+        beneficiaryAccountNo: '{input.beneficiary_account_no}'
+    input:
+      - {name: external_id, type: data, required: true}
+      - {name: partner_ref, type: data}
+      - {name: beneficiary_account_no, type: data, required: true}
+    output:
+      response_code: responseCode
+      response_message: responseMessage
+      account_no: beneficiaryAccountNo
+      account_name: beneficiaryAccountName
+      account_status: beneficiaryAccountStatus
+    retry: {max: 2, backoff: exponential, on: [429, 503]}
+  # POST /snap-service/v1/account-inquiry-external, SnapBI.externalAccountInquiry. Answer code 2001600.
+  - name: account_inquiry_external
+    label: {id: Cek nama pemilik rekening bank lain}
+    request:
+      method: POST
+      url: https://{auth.api_host}/snap-service/v1/account-inquiry-external
+      headers:
+        Content-Type: application/json
+        Authorization: 'Bearer {auth.access_token}'
+        X-PARTNER-ID: '{auth.api_key}'
+        CHANNEL-ID: '{auth.channel_id}'
+        X-EXTERNAL-ID: '{input.external_id}'
+      body:
+        beneficiaryBankCode: '{input.bank_code}'
+        beneficiaryAccountNo: '{input.beneficiary_account_no}'
+        partnerReferenceNo: '{input.partner_ref}'
+    input:
+      - {name: external_id, type: data, required: true}
+      - {name: partner_ref, type: data}
+      - {name: bank_code, type: data, required: true, help: {id: 'Kode bank tujuan, mis. 014 untuk BCA'}}
+      - {name: beneficiary_account_no, type: data, required: true}
+    output:
+      response_code: responseCode
+      response_message: responseMessage
+      account_no: beneficiaryAccountNo
+      account_name: beneficiaryAccountName
+      bank_code: beneficiaryBankCode
+    retry: {max: 2, backoff: exponential, on: [429, 503]}
+  # POST /snap-service/v1/transfer-intrabank, SnapBI.transferIntraBank. Answer code 2001700. A 2001700 answer is the
+  # bank's acceptance; 4xx codes are failures; any 5xx or code not in the SNAP list is pending: read transfer_status.
+  - name: transfer_intrabank
+    label: {id: Transfer ke rekening BNI}
+    request:
+      method: POST
+      url: https://{auth.api_host}/snap-service/v1/transfer-intrabank
+      headers:
+        Content-Type: application/json
+        Authorization: 'Bearer {auth.access_token}'
+        X-PARTNER-ID: '{auth.api_key}'
+        CHANNEL-ID: '{auth.channel_id}'
+        X-EXTERNAL-ID: '{input.external_id}'
+      body:
+        partnerReferenceNo: '{input.partner_ref}'
+        amount: {value: '{input.amount_value}', currency: IDR}
+        beneficiaryAccountNo: '{input.beneficiary_account_no}'
+        beneficiaryEmail: '{input.beneficiary_email}'
+        customerReference: '{input.customer_reference}'
+        feeType: '{input.fee_type}'
+        remark: '{input.remark}'
+        sourceAccountNo: '{input.source_account_no}'
+        transactionDate: '{input.transaction_date}'
+    input:
+      - {name: external_id, type: data, required: true}
+      - {name: partner_ref, type: data, required: true, help: {id: 'partnerReferenceNo, kunci idempoten transfer ini (maks 64 karakter)'}}
+      - {name: amount_value, type: data, required: true, help: {id: 'Teks SNAP dua desimal, mis. 100000.00'}}
+      - {name: source_account_no, type: data, required: true}
+      - {name: beneficiary_account_no, type: data, required: true}
+      - {name: beneficiary_email, type: data}
+      - {name: customer_reference, type: data}
+      - {name: fee_type, type: data}
+      - {name: remark, type: data}
+      - {name: transaction_date, type: data, required: true, help: {id: 'ISO 8601 dengan zona, mis. 2026-11-27T10:30:24+07:00'}}
+    output:
+      response_code: responseCode
+      response_message: responseMessage
+      reference_no: referenceNo
+      partner_ref: partnerReferenceNo
+      amount_raw: amount.value
+      amount: amount.value.replace('.00', '')
+      transaction_date: transactionDate
+    # no retry: a repeat of an accepted transfer is refused by BNI as a duplicate partnerReferenceNo, and a timeout
+    # must be settled by reading the status first
+    idempotency: input.partner_ref
+  # POST /snap-service/v1/transfer-interbank, SnapBI.transferInterBank. Answer code 2001800.
+  - name: transfer_interbank
+    label: {id: Transfer antarbank}
+    request:
+      method: POST
+      url: https://{auth.api_host}/snap-service/v1/transfer-interbank
+      headers:
+        Content-Type: application/json
+        Authorization: 'Bearer {auth.access_token}'
+        X-PARTNER-ID: '{auth.api_key}'
+        CHANNEL-ID: '{auth.channel_id}'
+        X-EXTERNAL-ID: '{input.external_id}'
+      body:
+        partnerReferenceNo: '{input.partner_ref}'
+        amount: {value: '{input.amount_value}', currency: IDR}
+        beneficiaryAccountName: '{input.beneficiary_account_name}'
+        beneficiaryAccountNo: '{input.beneficiary_account_no}'
+        beneficiaryAddress: '{input.beneficiary_address}'
+        beneficiaryBankCode: '{input.bank_code}'
+        beneficiaryBankName: '{input.bank_name}'
+        beneficiaryEmail: '{input.beneficiary_email}'
+        customerReference: '{input.customer_reference}'
+        feeType: '{input.fee_type}'
+        sourceAccountNo: '{input.source_account_no}'
+        transactionDate: '{input.transaction_date}'
+    input:
+      - {name: external_id, type: data, required: true}
+      - {name: partner_ref, type: data, required: true, help: {id: 'partnerReferenceNo, kunci idempoten transfer ini'}}
+      - {name: amount_value, type: data, required: true, help: {id: 'Teks SNAP dua desimal, mis. 100000.00'}}
+      - {name: source_account_no, type: data, required: true}
+      - {name: beneficiary_account_name, type: data, required: true}
+      - {name: beneficiary_account_no, type: data, required: true}
+      - {name: bank_code, type: data, required: true, help: {id: 'Kode bank tujuan'}}
+      - {name: bank_name, type: data}
+      - {name: beneficiary_address, type: data}
+      - {name: beneficiary_email, type: data}
+      - {name: customer_reference, type: data, required: true}
+      - {name: fee_type, type: data}
+      - {name: transaction_date, type: data, required: true}
+    output:
+      response_code: responseCode
+      response_message: responseMessage
+      reference_no: referenceNo
+      partner_ref: partnerReferenceNo
+      amount_raw: amount.value
+      amount: amount.value.replace('.00', '')
+    idempotency: input.partner_ref
+  # POST /snap-service/v1/transfer/status, SnapBI.transactionStatusInquiry. Answer code 2003600. serviceCode is the
+  # SNAP service of the original call (17 intrabank, 18 interbank). latestTransactionStatus: 00 success, 01 initiated,
+  # 02 paying, 03 pending, 04 refunded, 05 canceled, 06 failed, 07 not found (SNAP standard, snap_bi/README.md).
+  - name: transfer_status
+    label: {id: Cek status transfer}
+    request:
+      method: POST
+      url: https://{auth.api_host}/snap-service/v1/transfer/status
+      headers:
+        Content-Type: application/json
+        Authorization: 'Bearer {auth.access_token}'
+        X-PARTNER-ID: '{auth.api_key}'
+        CHANNEL-ID: '{auth.channel_id}'
+        X-EXTERNAL-ID: '{input.external_id}'
+      body:
+        originalPartnerReferenceNo: '{input.original_partner_ref}'
+        originalReferenceNo: '{input.original_reference_no}'
+        originalExternalId: '{input.original_external_id}'
+        serviceCode: '{input.service_code}'
+        transactionDate: '{input.transaction_date}'
+        amount: {value: '{input.amount_value}', currency: IDR}
+    input:
+      - {name: external_id, type: data, required: true}
+      - {name: original_partner_ref, type: data, required: true}
+      - {name: original_reference_no, type: data}
+      - {name: original_external_id, type: data}
+      - {name: service_code, type: data, required: true, help: {id: '17 transfer sesama BNI, 18 transfer antarbank'}}
+      - {name: transaction_date, type: data, required: true}
+      - {name: amount_value, type: data, required: true, help: {id: 'Nominal transfer asli, teks dua desimal'}}
+    output:
+      response_code: responseCode
+      response_message: responseMessage
+      partner_ref: originalPartnerReferenceNo
+      reference_no: originalReferenceNo
+      status: latestTransactionStatus
+      status_desc: transactionStatusDesc
+      paid_out: "latestTransactionStatus == '00'"
+      failed: "latestTransactionStatus == '06' || latestTransactionStatus == '05'"
+      refunded: "latestTransactionStatus == '04'"
+      amount_raw: amount.value
+      amount: amount.value.replace('.00', '')
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  note: {id: 'Akses produksi lewat BNI Digital Services dan kontrak dengan BNI. Batas laju dan nominal mengikuti perjanjian'}

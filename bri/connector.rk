@@ -1,0 +1,213 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# BRI (Bank Rakyat Indonesia), BRIAPI SNAP BI: balance inquiry, account inquiry and transfer to a BRI account. SNAP BI is
+# the Bank Indonesia national open API standard; its common rules (headers, signatures, response codes) are described
+# once in snap_bi/README.md.
+#
+# STATUS: the kernel (0.5) cannot call this API yet. Every SNAP call needs (1) a B2B access token fetched with an RSA
+# signature (SHA256withRSA over clientId|timestamp) and (2) a per-request HMAC-SHA512 over
+# METHOD:path:accessToken:lowercase-hex(SHA-256(minified body)):timestamp, with a +07:00 timestamp. auth.sign cannot
+# express the second (lines are joined with a newline, {request.digest} is base64 and covers the body as sent, the
+# timestamp is UTC, and there is no access-token placeholder) and nothing can do the first. Both are described under
+# experimental: below; see snap_bi/README.md for the list of kernel gaps. Nothing is faked with a supported key.
+#
+# Sources: BRIAPI developer portal https://developers.bri.co.id (SNAP BI products at
+# https://developers.bri.co.id/en/snap-bi/...). The portal sits behind a bot filter that refused most page reads during
+# this task, so only the Intrabank Transfer page (v1.0: account-inquiry-internal and transfer-intrabank, fields, headers,
+# response codes, sandbox host) was read in full. Balance inquiry (POST /snap/v1.0/balance-inquiry,
+# https://developers.bri.co.id/en/snap-bi/apidocs-balance-inquiry-snap-bi) is confirmed by the page title and path in
+# search results only; its fields are the SNAP standard ones (accountNo in, accountInfos[] out), to be checked against the
+# page. VERSIONS: the paths below are v1.0, as read, and v1.0 is likely superseded. BRI has pages for
+# /intrabank/snap/v2.0/account-inquiry-internal (version table of 29 Jan 2024, .../api-account-inquiry-internal-
+# intrabank-transfer-v11), Fund Transfer Internal v3.0 and Interbank Transfer v3.0. A retry with a browser User-Agent
+# was still refused by the bot filter, so those pages stay unread. First thing to check: v2.0 of account-inquiry-internal
+# and the current transfer-intrabank path and fields, before any real call.
+# Sandbox host https://sandbox.partner.api.bri.co.id (read). The production host is not on the page read: confirm it with
+# BRI (partner.api.bri.co.id is the one BRI uses elsewhere) and set api_host.
+#
+# Not covered, with the reason: bank statement (v2.x, POST snap/v2.0/bank-statement per search results), interbank
+# transfer, transaction status and BRIVA (VA) pages could not be read, so no path or field is guessed; each is listed in
+# README.md. VA payment notification (inbound) could not be read either: there is no trigger, so no money flag exists.
+#
+# Money: the amounts are the SNAP text {value: "10000.00", currency: "IDR"}. Answers emit the whole-rupiah form (".00"
+# dropped) and a *_raw field with the text as BRI sent it.
+name: bri
+label: {id: BRI SNAP}
+summary:
+  id: Cek saldo, cek rekening, dan transfer sesama BRI lewat SNAP BI BRIAPI.
+  en: Balance, account check and BRI-to-BRI transfer through BRIAPI SNAP BI.
+category: finance
+icon: bank-line
+version: 0.1.0
+vendor: PT Bank Rakyat Indonesia (Persero) Tbk
+docs: https://developers.bri.co.id/en/snap-bi/intrabank-transfer
+money: true
+hosts: [sandbox.partner.api.bri.co.id, partner.api.bri.co.id]
+auth:
+  type: hmac
+  fields:
+    - name: api_host
+      label: {id: Server BRIAPI}
+      required: true
+      help: {id: 'sandbox.partner.api.bri.co.id untuk uji. Host produksi diberikan BRI'}
+    - name: client_id
+      label: {id: Client ID (X-CLIENT-KEY)}
+      required: true
+      help: {id: 'Developer portal BRI > aplikasi Anda. Dikirim saat minta token B2B'}
+    - name: partner_id
+      label: {id: Partner ID (X-PARTNER-ID)}
+      required: true
+      help: {id: 'Dari BRI saat onboarding, maks 36 karakter'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+      required: true
+      help: {id: 'Kunci HMAC-SHA512 untuk X-SIGNATURE layanan. Jangan dibagikan'}
+    - name: private_key
+      label: {id: Kunci privat RSA (PEM)}
+      secret: true
+      required: true
+      help: {id: 'Pasangan dari kunci publik yang Anda serahkan ke BRI. Menandatangani permintaan token B2B'}
+    - name: channel_id
+      label: {id: CHANNEL-ID}
+      required: true
+      help: {id: 'Kode kanal 5 karakter dari BRI'}
+    - name: access_token
+      label: {id: Token B2B}
+      secret: true
+      help: {id: 'Berlaku singkat. Sampai kernel bisa mengambilnya sendiri (experimental.token), ditempel manual untuk uji'}
+experimental:
+  # Not read by the kernel. snap_bi/README.md lists the kernel gaps for every SNAP connector.
+  token:
+    request:
+      method: POST
+      url: https://{auth.api_host}/snap/v1.0/access-token/b2b
+      headers:
+        Content-Type: application/json
+        X-CLIENT-KEY: '{auth.client_id}'
+        X-TIMESTAMP: '{request.timestamp_jakarta}'
+        X-SIGNATURE: '{rsa_sha256_base64(auth.private_key, auth.client_id + "|" + request.timestamp_jakarta)}'
+      body: {grantType: client_credentials}
+    output: {access_token: accessToken, expires_in: expiresIn}
+    note: SNAP standard token call (path to confirm on the BRI page, not read). SHA256withRSA, then base64.
+  sign:
+    header: X-SIGNATURE
+    alg: hmac-sha512
+    key: client_secret
+    encoding: base64
+    string_to_sign: '{request.method}:{request.target}:{auth.access_token}:{lower(hex(sha256(minify(request.body))))}:{request.timestamp_jakarta}'
+    headers:
+      X-TIMESTAMP: '{request.timestamp_jakarta}'
+    why_not_supported:
+      - lines are joined with a newline, the SNAP string uses ':' on one line
+      - "{request.digest} is base64, SNAP wants lowercase hex"
+      - the body is hashed as sent, SNAP hashes the minified JSON
+      - "{request.timestamp} is UTC with Z, the SNAP timestamp is +07:00"
+      - there is no placeholder for the access token
+actions:
+  # POST /snap/v1.0/balance-inquiry, https://developers.bri.co.id/en/snap-bi/apidocs-balance-inquiry-snap-bi (see header
+  # note: path confirmed, fields SNAP standard). Answer code 2001100.
+  - name: balance_inquiry
+    label: {id: Cek saldo rekening BRI}
+    request:
+      method: POST
+      url: https://{auth.api_host}/snap/v1.0/balance-inquiry
+      headers:
+        Content-Type: application/json
+        Authorization: 'Bearer {auth.access_token}'
+        X-PARTNER-ID: '{auth.partner_id}'
+        CHANNEL-ID: '{auth.channel_id}'
+        X-EXTERNAL-ID: '{input.external_id}'
+      body:
+        partnerReferenceNo: '{input.partner_ref}'
+        accountNo: '{input.account_no}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'X-EXTERNAL-ID, unik per hari (maks 36 karakter)'}}
+      - {name: partner_ref, type: data}
+      - {name: account_no, type: data, required: true, help: {id: 'Nomor rekening BRI'}}
+    output:
+      response_code: responseCode
+      response_message: responseMessage
+      account_no: accountNo
+      available_balance_raw: accountInfos[0].availableBalance.value
+      available_balance: accountInfos[0].availableBalance.value.replace('.00', '')
+      currency: accountInfos[0].availableBalance.currency
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # POST /intrabank/snap/v1.0/account-inquiry-internal, https://developers.bri.co.id/en/snap-bi/intrabank-transfer
+  # (section A). Answer code 2001500; 404 service 15 code 11 = invalid account.
+  - name: account_inquiry_internal
+    label: {id: Cek nama pemilik rekening BRI}
+    request:
+      method: POST
+      url: https://{auth.api_host}/intrabank/snap/v1.0/account-inquiry-internal
+      headers:
+        Content-Type: application/json
+        Authorization: 'Bearer {auth.access_token}'
+        X-PARTNER-ID: '{auth.partner_id}'
+        CHANNEL-ID: '{auth.channel_id}'
+        X-EXTERNAL-ID: '{input.external_id}'
+      body:
+        beneficiaryAccountNo: '{input.beneficiary_account_no}'
+        additionalInfo: {deviceId: '{input.device_id}', channel: '{input.channel}'}
+    input:
+      - {name: external_id, type: data, required: true}
+      - {name: beneficiary_account_no, type: data, required: true, help: {id: 'Nomor rekening BRI tujuan'}}
+      - {name: device_id, type: data}
+      - {name: channel, type: data}
+    output:
+      response_code: responseCode
+      response_message: responseMessage
+      reference_no: referenceNo
+      account_no: beneficiaryAccountNo
+      account_name: beneficiaryAccountName
+      account_status: beneficiaryAccountStatus
+      account_type: beneficiaryAccountType
+    retry: {max: 2, backoff: exponential, on: [429, 503]}
+  # POST /intrabank/snap/v1.0/transfer-intrabank, https://developers.bri.co.id/en/snap-bi/intrabank-transfer (section B).
+  # Answer code 2001700. A 409 service 17 code 01 is a duplicate partnerReferenceNo. BRI says that any answer not in its
+  # list (500, 504, ...) is pending and needs investigation: BRI's transaction status page is not covered yet, so the
+  # owner checks the pending transfer with BRI before sending it again.
+  - name: transfer_intrabank
+    label: {id: Transfer ke rekening BRI}
+    request:
+      method: POST
+      url: https://{auth.api_host}/intrabank/snap/v1.0/transfer-intrabank
+      headers:
+        Content-Type: application/json
+        Authorization: 'Bearer {auth.access_token}'
+        X-PARTNER-ID: '{auth.partner_id}'
+        CHANNEL-ID: '{auth.channel_id}'
+        X-EXTERNAL-ID: '{input.external_id}'
+      body:
+        partnerReferenceNo: '{input.partner_ref}'
+        amount: {value: '{input.amount_value}', currency: IDR}
+        beneficiaryAccountNo: '{input.beneficiary_account_no}'
+        customerReference: '{input.customer_reference}'
+        feeType: '{input.fee_type}'
+        remark: '{input.remark}'
+        sourceAccountNo: '{input.source_account_no}'
+        transactionDate: '{input.transaction_date}'
+        additionalInfo: {deviceId: '{input.device_id}', channel: '{input.channel}'}
+    input:
+      - {name: external_id, type: data, required: true}
+      - {name: partner_ref, type: data, required: true, help: {id: 'partnerReferenceNo, kunci idempoten transfer ini (maks 20 karakter di BRIAPI v1.0)'}}
+      - {name: amount_value, type: data, required: true, help: {id: 'Teks SNAP dua desimal, mis. 100000.00'}}
+      - {name: source_account_no, type: data, required: true}
+      - {name: beneficiary_account_no, type: data, required: true}
+      - {name: fee_type, type: data, required: true, help: {id: 'OUR (pengirim), BEN (penerima) atau SHA|1000'}}
+      - {name: remark, type: data, required: true, help: {id: 'Berita transaksi, maks 40 karakter'}}
+      - {name: customer_reference, type: data}
+      - {name: transaction_date, type: data, required: true, help: {id: 'ISO 8601, mis. 2026-11-27T10:30:24+07:00'}}
+      - {name: device_id, type: data}
+      - {name: channel, type: data}
+    output:
+      response_code: responseCode
+      response_message: responseMessage
+      reference_no: referenceNo
+      partner_ref: partnerReferenceNo
+      amount_raw: amount.value
+      amount: amount.value.replace('.00', '')
+      transaction_date: transactionDate
+    # no retry: a repeat is refused as a duplicate partnerReferenceNo, and a timeout is pending, not failed
+    idempotency: input.partner_ref
+limits:
+  note: {id: 'Produksi butuh kontrak dan onboarding BRIAPI. Batas nominal dan laju mengikuti perjanjian'}

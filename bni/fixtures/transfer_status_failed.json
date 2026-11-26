@@ -1,0 +1,14 @@
+{
+  "responseCode": "2003600",
+  "responseMessage": "Successful",
+  "originalPartnerReferenceNo": "TRF-2026-00001",
+  "originalReferenceNo": "contoh-ref-004",
+  "originalExternalId": "contoh-ext-001",
+  "serviceCode": "17",
+  "latestTransactionStatus": "06",
+  "transactionStatusDesc": "Failed",
+  "amount": {
+    "value": "100000.00",
+    "currency": "IDR"
+  }
+}

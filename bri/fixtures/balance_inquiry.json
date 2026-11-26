@@ -1,0 +1,19 @@
+{
+  "responseCode": "2001100",
+  "responseMessage": "Successful",
+  "partnerReferenceNo": "contoh-partner-001",
+  "accountNo": "0000000001",
+  "accountInfos": [
+    {
+      "balanceType": "Cash",
+      "availableBalance": {
+        "value": "1500000.00",
+        "currency": "IDR"
+      },
+      "ledgerBalance": {
+        "value": "1500000.00",
+        "currency": "IDR"
+      }
+    }
+  ]
+}

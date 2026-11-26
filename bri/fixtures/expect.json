@@ -1,0 +1,20 @@
+{
+  "balance_inquiry.json": {
+    "response_code": "2001100",
+    "available_balance_raw": "1500000.00",
+    "available_balance": "1500000",
+    "currency": "IDR"
+  },
+  "account_inquiry_internal.json": {
+    "account_name": "Contoh Penerima",
+    "account_status": "Rekening Aktif",
+    "account_type": "S"
+  },
+  "transfer_intrabank.json": {
+    "response_code": "2001700",
+    "reference_no": "20261127000001",
+    "partner_ref": "TRF-2026-00001",
+    "amount_raw": "100000.00",
+    "amount": "100000"
+  }
+}

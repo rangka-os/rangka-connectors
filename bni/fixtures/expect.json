@@ -1,0 +1,52 @@
+{
+  "balance_inquiry.json": {
+    "response_code": "2001100",
+    "account_no": "0000000001",
+    "available_balance_raw": "2500000.00",
+    "available_balance": "2500000",
+    "currency": "IDR"
+  },
+  "account_inquiry_internal.json": {
+    "account_name": "Contoh Penerima",
+    "account_status": "Rekening Aktif"
+  },
+  "account_inquiry_external.json": {
+    "account_name": "Contoh Penerima Lain",
+    "bank_code": "014"
+  },
+  "transfer_intrabank.json": {
+    "response_code": "2001700",
+    "reference_no": "contoh-ref-004",
+    "partner_ref": "TRF-2026-00001",
+    "amount_raw": "100000.00",
+    "amount": "100000"
+  },
+  "transfer_interbank.json": {
+    "response_code": "2001800",
+    "partner_ref": "TRF-2026-00002",
+    "amount": "250000"
+  },
+  "transfer_status.json": {
+    "status": "00",
+    "paid_out": true,
+    "failed": false,
+    "refunded": false,
+    "amount": "100000"
+  },
+  "transfer_status_pending.json": {
+    "status": "03",
+    "paid_out": false,
+    "failed": false,
+    "refunded": false
+  },
+  "transfer_status_failed.json": {
+    "status": "06",
+    "paid_out": false,
+    "failed": true
+  },
+  "transfer_status_refunded.json": {
+    "status": "04",
+    "paid_out": false,
+    "refunded": true
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "responseCode": "2001800",
+  "responseMessage": "Successful",
+  "referenceNo": "contoh-ref-005",
+  "partnerReferenceNo": "TRF-2026-00002",
+  "amount": {
+    "value": "250000.00",
+    "currency": "IDR"
+  },
+  "beneficiaryAccountNo": "0000000003",
+  "beneficiaryBankCode": "014",
+  "sourceAccountNo": "0000000001",
+  "transactionDate": "2026-11-27T11:00:00+07:00"
+}

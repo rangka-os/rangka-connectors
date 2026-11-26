@@ -1,0 +1,25 @@
+{
+  "responseCode": "2001100",
+  "responseMessage": "Successful",
+  "referenceNo": "contoh-ref-001",
+  "partnerReferenceNo": "contoh-partner-001",
+  "accountNo": "0000000001",
+  "name": "PT Contoh Sejahtera",
+  "accountInfos": [
+    {
+      "balanceType": "Cash",
+      "amount": {
+        "value": "2500000.00",
+        "currency": "IDR"
+      },
+      "availableBalance": {
+        "value": "2500000.00",
+        "currency": "IDR"
+      },
+      "ledgerBalance": {
+        "value": "2500000.00",
+        "currency": "IDR"
+      }
+    }
+  ]
+}

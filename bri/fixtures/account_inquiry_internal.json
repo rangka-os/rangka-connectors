@@ -1,0 +1,14 @@
+{
+  "responseCode": "2001500",
+  "responseMessage": "Successful",
+  "referenceNo": "2021112",
+  "beneficiaryAccountNo": "0000000002",
+  "beneficiaryAccountName": "Contoh Penerima",
+  "beneficiaryAccountStatus": "Rekening Aktif",
+  "beneficiaryAccountType": "S",
+  "currency": "IDR",
+  "additionalInfo": {
+    "channel": "mobilephone",
+    "deviceId": "contoh-device"
+  }
+}
