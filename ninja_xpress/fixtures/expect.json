@@ -1,0 +1,47 @@
+{
+  "order_status.json": {
+    "shipment_ref": "NVIDCONTOH0001",
+    "waybill": "NVIDCONTOH0001",
+    "reference": "SJ-2026-00001",
+    "status": "Delivered",
+    "event": "Delivered, Received by Customer",
+    "delivered": true,
+    "failed": false,
+    "on_the_way": false,
+    "failure_reason": null
+  },
+  "order_status_exception.json": {
+    "shipment_ref": "NVIDCONTOH0002",
+    "delivered": false,
+    "failed": true,
+    "on_the_way": false,
+    "failure_reason": "Nobody at Location"
+  },
+  "order_status_in_transit.json": {
+    "shipment_ref": "NVIDCONTOH0003",
+    "event": null,
+    "delivered": false,
+    "failed": false,
+    "on_the_way": true
+  },
+  "order_status_cancelled.json": {
+    "shipment_ref": "NVIDCONTOH0004",
+    "status": "Cancelled",
+    "delivered": false,
+    "failed": true,
+    "on_the_way": false
+  },
+  "get_rates.json": {
+    "total_fee": 90000
+  },
+  "create_order.json": {
+    "shipment_ref": "NVIDCONTOH0001",
+    "waybill": "NVIDCONTOH0001",
+    "reference": "SJ-2026-00001",
+    "requested_tracking_number": "SJ00001"
+  },
+  "cancel_order.json": {
+    "tracking_id": "NVIDCONTOH0001",
+    "status": "Cancelled"
+  }
+}

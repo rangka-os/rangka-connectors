@@ -1,0 +1,271 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Ninja Xpress (Ninja Van Indonesia), direct shipper API: price estimate, create delivery order (pickup or drop-off, COD,
+# insurance), cancel, and one status webhook for every parcel event. Ninja Van has no read-tracking endpoint in the public
+# reference: parcel tracking is the webhook (and the Ninja Dashboard).
+# Docs (public, read 27 Nov 2026): https://api-docs.ninjavan.co/en (the Indonesian OpenAPI file behind it is
+# https://api-docs.ninjavan.co/static/media/orderapi-id.d40f2255cd873a27e1ba.yaml, version 4.1.0): Order API (create 4.2, cancel
+# 2.2), Tariff API (price estimate), OAuth API, Webhooks V2 ("Verify a webhook").
+# Hosts: sandbox api-sandbox.ninjavan.co, live api.ninjavan.co. Path prefix is the country code: the docs say sandbox requests
+# always go to the Singapore sandbox ("sg"), live ones to "id" (the Indonesian price estimate accepts only ID).
+# Access: not self-service. The owner needs a Ninja Van Postpaid Pro account, then Ninja Van integration audit (three sandbox
+# test orders sent by the integration, not Postman) before the live Order API opens. Client ID and Client Key come from the
+# Ninja Dashboard > Settings > IT Settings > REGENERATE CLIENT ID & KEY (separate pairs for sandbox and live).
+# Auth: OAuth 2.0 client_credentials. POST /{cc}/2.0/oauth/access_token {client_id, client_secret, grant_type} answers
+# access_token, expires, expires_in (at least one hour, refresh five minutes before or on a 401). The 0.5 kernel only
+# refreshes with a refresh token, so the grant is under experimental.token and the actions read auth.access_token, which the
+# kernel must fill (README "Needs from the kernel"). Nothing here is faked with a supported key.
+# Webhook: Ninja Van signs every delivery with base64 HMAC-SHA256 of the raw JSON body, key = the Client Secret, in
+# X-Ninjavan-Hmac-Sha256. The kernel verifies that, so the flags below are real. The owner subscribes one event at a time in the
+# Ninja Dashboard (or POST /{cc}/plugins/2.1/shippers/webhooks with version "2.0"); every event may share the one URL, so ONE
+# trigger emits all of them (event and status say which). Deliveries can come out of order and repeat for up to two days:
+# a flow keys its work on shipment_ref + event + timestamp. Reply 200 within three seconds.
+# Idempotency: create_order sends a short tracking_number input (1 to 9 characters, alphanumeric and "-", no account prefix:
+# Ninja Van adds the prefix) as requested_tracking_number and the full reference as reference.merchant_order_number. A repeated
+# requested_tracking_number is refused with error 109201 "Duplicate Tracking ID" (docs, Order API errors), so a retried call
+# cannot ship twice.
+name: ninja_xpress
+label: {id: Ninja Xpress}
+summary:
+  id: Kirim paket lewat Ninja Xpress (Ninja Van Indonesia), cek estimasi ongkir, batalkan, dan terima status pengiriman.
+  en: 'Ship with Ninja Xpress (Ninja Van Indonesia): price estimate, create and cancel orders, and parcel status updates.'
+category: operations
+icon: truck-line
+version: 0.1.0
+vendor: Ninja Xpress (Ninja Van)
+docs: https://api-docs.ninjavan.co/en
+hosts: [api-sandbox.ninjavan.co, api.ninjavan.co]
+auth:
+  type: oauth2
+  fields:
+    - name: client_id
+      label: {id: Client ID}
+      required: true
+      help: {id: 'Ninja Dashboard > Settings > IT Settings > REGENERATE CLIENT ID & KEY. Pisahkan kunci sandbox dan production'}
+    - name: client_secret
+      label: {id: Client Key (secret)}
+      secret: true
+      required: true
+      help: {id: 'Client Key dari IT Settings. Juga kunci HMAC untuk memeriksa webhook (X-Ninjavan-Hmac-Sha256)'}
+    - name: access_token
+      label: {id: Access token}
+      secret: true
+      help: {id: 'Diisi kernel dari grant client_credentials (lihat README, belum didukung kernel 0.5)'}
+    - name: api_host
+      label: {id: Server API}
+      required: true
+      help: {id: 'api-sandbox.ninjavan.co untuk uji, api.ninjavan.co untuk production'}
+    - name: country_code
+      label: {id: Kode negara di URL}
+      required: true
+      help: {id: 'id untuk production. Sandbox selalu lewat sg (kata dokumentasi Ninja Van)'}
+triggers:
+  # Webhooks V2, all events (https://api-docs.ninjavan.co/en, tag Webhooks V2). The body always has tracking_id,
+  # shipper_order_ref_no, timestamp (ISO 8601 with offset), status and is_parcel_on_rts_leg; event and the per-status block
+  # (delivery_exception, pickup_exception, cancellation_information, ...) come with the status.
+  - name: order_status
+    label: {id: Status pengiriman Ninja Xpress berubah}
+    via: webhook
+    verify:
+      # https://api-docs.ninjavan.co/en ("Verify a webhook"): base64 HMAC-SHA256 of the raw body, key = Client Secret
+      signature:
+        header: X-Ninjavan-Hmac-Sha256
+        alg: hmac-sha256
+        key: client_secret
+        encoding: base64
+    emit:
+      # the tracking number Ninja Van made from our requested_tracking_number: also the waybill printed on the parcel
+      shipment_ref: tracking_id
+      waybill: tracking_id
+      # our own reference (reference.merchant_order_number at create)
+      reference: shipper_order_ref_no
+      status: status
+      event: "'event' in body ? body.event : null"
+      timestamp: timestamp
+      is_return_leg: is_parcel_on_rts_leg
+      failure_reason: "'delivery_exception' in body ? delivery_exception.failure_reason : ('pickup_exception' in body ? pickup_exception.failure_reason : null)"
+      # what a flow acts on without knowing Ninja Van's status list (the Webhooks V2 event table: status is the first word(s)
+      # of the event, e.g. event "Delivered, Left at Doorstep" has status "Delivered")
+      delivered: status == 'Delivered'
+      # failed: a failed attempt (retryable, read event: "Pending Reschedule" vs "Max Attempts Reached", "Parcel Lost", ...),
+      # a pickup that failed, the order returned to the sender, or cancelled
+      failed: status in ['Delivery Exception', 'Pickup Exception', 'Returned to Sender', 'Return to Shipper Exception', 'Cancelled']
+      on_the_way: status in ['Picked Up', 'Arrived at Origin Hub', 'Arrived at Transit Hub', 'Arrived at Destination Hub', 'In Transit to Next Sorting Hub', 'On Vehicle for Delivery']
+actions:
+  # https://api-docs.ninjavan.co/en (Tariff API > Get price estimate): POST /{cc}/1.0/public/price, no auth, 20 calls a minute.
+  # Standard fee only: no surcharge, no discount. Only ID is supported. The zone codes (l1/l2 tier codes) come from the
+  # "Zone code mapping" table in the docs, there is no lookup endpoint.
+  - name: get_rates
+    label: {id: Estimasi ongkir}
+    request:
+      method: POST
+      url: https://{auth.api_host}/{auth.country_code}/1.0/public/price
+      body:
+        weight: '{input.weight}'
+        service_level: '{input.service_level}'
+        from:
+          l1_tier_code: '{input.from_l1_tier_code}'
+          l2_tier_code: '{input.from_l2_tier_code}'
+        to:
+          l1_tier_code: '{input.to_l1_tier_code}'
+          l2_tier_code: '{input.to_l2_tier_code}'
+    input:
+      - {name: weight, type: data, help: {id: 'Kilogram. Kosong atau 0 dihitung 1 kg'}}
+      - {name: service_level, type: data, default: "'Standard'", help: {id: 'Standard, Express, Sameday atau Nextday'}}
+      - {name: from_l1_tier_code, type: data, required: true, help: {id: 'Kode zona L1 asal, dari tabel Zone code mapping Ninja Van'}}
+      - {name: from_l2_tier_code, type: data, required: true}
+      - {name: to_l1_tier_code, type: data, required: true}
+      - {name: to_l2_tier_code, type: data, required: true}
+    # total_fee: the estimated price in rupiah (the API may write it as 9E+4)
+    output: {total_fee: data.total_fee}
+    retry: {max: 3, backoff: exponential, on: [500, 502, 503]}
+  # https://api-docs.ninjavan.co/en (Order API > Create order 4.2): POST /{cc}/4.2/orders, scope SHIPPER_PUBLIC_APIS_CREATE_ORDER
+  # in the plugin flavour. Answer 200 with the tracking number. Retry only on timeouts and 5xx (the docs say never resend a 4xx
+  # unchanged). Marketplace and corporate accounts need a marketplace{} or corporate{} block: not covered, see README.
+  - name: create_order
+    label: {id: Buat pengiriman}
+    request:
+      method: POST
+      url: https://{auth.api_host}/{auth.country_code}/4.2/orders
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+      body:
+        service_type: '{input.service_type}'
+        service_level: '{input.service_level}'
+        requested_tracking_number: '{input.tracking_number}'
+        reference:
+          merchant_order_number: '{input.reference}'
+        from:
+          name: '{input.from_name}'
+          phone_number: '{input.from_phone}'
+          email: '{input.from_email}'
+          address:
+            address1: '{input.from_address1}'
+            address2: '{input.from_address2}'
+            kelurahan: '{input.from_kelurahan}'
+            kecamatan: '{input.from_kecamatan}'
+            city: '{input.from_city}'
+            province: '{input.from_province}'
+            postcode: '{input.from_postcode}'
+            address_type: '{input.from_address_type}'
+            country: ID
+        to:
+          name: '{input.to_name}'
+          phone_number: '{input.to_phone}'
+          email: '{input.to_email}'
+          address:
+            address1: '{input.to_address1}'
+            address2: '{input.to_address2}'
+            kelurahan: '{input.to_kelurahan}'
+            kecamatan: '{input.to_kecamatan}'
+            city: '{input.to_city}'
+            province: '{input.to_province}'
+            postcode: '{input.to_postcode}'
+            address_type: '{input.to_address_type}'
+            country: ID
+        parcel_job:
+          is_pickup_required: '{input.is_pickup_required}'
+          pickup_service_type: Scheduled
+          pickup_service_level: '{input.pickup_service_level}'
+          pickup_date: '{input.pickup_date}'
+          pickup_timeslot:
+            start_time: '{input.pickup_start_time}'
+            end_time: '{input.pickup_end_time}'
+            timezone: Asia/Jakarta
+          pickup_instructions: '{input.pickup_instructions}'
+          delivery_start_date: '{input.delivery_start_date}'
+          delivery_timeslot:
+            start_time: '{input.delivery_start_time}'
+            end_time: '{input.delivery_end_time}'
+            timezone: Asia/Jakarta
+          delivery_instructions: '{input.delivery_instructions}'
+          allow_weekend_delivery: '{input.allow_weekend_delivery}'
+          cash_on_delivery: '{input.cod_amount}'
+          cash_on_delivery_currency: '{input.cod_currency}'
+          insured_value: '{input.insured_value}'
+          dimensions:
+            weight: '{input.weight}'
+            length: '{input.length}'
+            width: '{input.width}'
+            height: '{input.height}'
+          items: '{input.items}'
+    input:
+      - {name: reference, type: data, required: true, help: {id: 'Nomor surat jalan atau faktur lengkap; dikirim sebagai merchant_order_number (maksimal 255 karakter)'}}
+      - {name: tracking_number, type: data, required: true, help: {id: '1-9 karakter: huruf, angka, minus; tanpa awalan akun. Harus unik (109201)'}}
+      - {name: service_type, type: data, default: "'Parcel'", help: {id: 'Parcel, Document, Bulky atau Return (Marketplace dan Corporate perlu blok tambahan, belum didukung)'}}
+      - {name: service_level, type: data, default: "'Standard'", help: {id: 'Standard, Express, Sameday atau Nextday'}}
+      - {name: from_name, type: data, required: true, help: {id: '3 sampai 255 karakter'}}
+      - {name: from_phone, type: data, required: true}
+      - {name: from_email, type: data, help: {id: 'Cukup email atau nomor telepon yang valid'}}
+      - {name: from_address1, type: text, required: true}
+      - {name: from_address2, type: data}
+      - {name: from_kelurahan, type: data}
+      - {name: from_kecamatan, type: data}
+      - {name: from_city, type: data}
+      - {name: from_province, type: data}
+      - {name: from_postcode, type: data}
+      - {name: from_address_type, type: data, default: "'office'", help: {id: 'home atau office'}}
+      - {name: to_name, type: data, required: true}
+      - {name: to_phone, type: data, required: true}
+      - {name: to_email, type: data}
+      - {name: to_address1, type: text, required: true}
+      - {name: to_address2, type: data}
+      - {name: to_kelurahan, type: data}
+      - {name: to_kecamatan, type: data}
+      - {name: to_city, type: data}
+      - {name: to_province, type: data}
+      - {name: to_postcode, type: data}
+      - {name: to_address_type, type: data, default: "'home'", help: {id: 'home atau office'}}
+      - {name: is_pickup_required, type: bool, default: 'true', help: {id: 'false jika paket diantar sendiri ke Ninja Point'}}
+      - {name: pickup_service_level, type: data, default: "'Standard'", help: {id: 'Standard atau Premium'}}
+      - {name: pickup_date, type: data, help: {id: 'yyyy-MM-dd; wajib kalau ada penjemputan'}}
+      - {name: pickup_start_time, type: data, default: "'09:00'", help: {id: 'Slot sah: 09:00-12:00, 09:00-18:00, 09:00-22:00, 12:00-15:00, 15:00-18:00, 18:00-22:00'}}
+      - {name: pickup_end_time, type: data, default: "'18:00'"}
+      - {name: pickup_instructions, type: data}
+      - {name: delivery_start_date, type: data, required: true, help: {id: 'yyyy-MM-dd; Ninja Van menggeser tanggal yang diblokir, baca balasannya'}}
+      - {name: delivery_start_time, type: data, default: "'09:00'"}
+      - {name: delivery_end_time, type: data, default: "'22:00'"}
+      - {name: delivery_instructions, type: data}
+      - {name: allow_weekend_delivery, type: bool, default: 'true'}
+      - {name: cod_amount, type: currency, help: {id: 'Uang yang ditagih ke penerima (COD)'}}
+      - {name: cod_currency, type: data, default: "'IDR'", help: {id: 'Kode ISO 4217 untuk COD; panduan migrasi 4.2 mewajibkannya bila ada COD'}}
+      - {name: insured_value, type: currency}
+      - {name: weight, type: data, help: {id: 'Kilogram'}}
+      - {name: length, type: data, help: {id: 'cm'}}
+      - {name: width, type: data, help: {id: 'cm'}}
+      - {name: height, type: data, help: {id: 'cm'}}
+      - {name: items, type: json, help: {id: 'Daftar barang: item_description (wajib), quantity, is_dangerous_good. Maksimal 200'}}
+    output:
+      shipment_ref: tracking_number
+      waybill: tracking_number
+      requested_tracking_number: requested_tracking_number
+      reference: reference.merchant_order_number
+      service_type: service_type
+      service_level: service_level
+    retry: {max: 3, backoff: exponential, on: [500, 502, 503]}
+    idempotency: input.tracking_number
+  # https://api-docs.ninjavan.co/en (Order API > Cancel order): DELETE /{cc}/2.2/orders/{trackingNo}. Only a Pending Pickup
+  # order can be cancelled. The webhook "Cancelled" follows.
+  - name: cancel_order
+    label: {id: Batalkan pengiriman}
+    request:
+      method: DELETE
+      url: https://{auth.api_host}/{auth.country_code}/2.2/orders/{input.shipment_ref}
+      headers: {Authorization: 'Bearer {auth.access_token}'}
+    input:
+      - {name: shipment_ref, type: data, required: true, help: {id: 'tracking_number dari Buat pengiriman'}}
+    output: {tracking_id: trackingId, status: status, updated_at: updatedAt}
+    retry: {max: 3, backoff: exponential, on: [500, 502, 503]}
+    idempotency: "'cancel:' + input.shipment_ref"
+limits:
+  rate: 'Price estimate 20 calls a minute; OAuth token and waybill endpoints are rate limited (429 blocks for hours)'
+  note: {id: 'Cache access token sampai 5 menit sebelum expires. Webhook dicoba ulang sampai 2 hari; balas 200 dalam 3 detik'}
+experimental:
+  # Not read by the kernel. What it must do for Ninja Van (https://api-docs.ninjavan.co/en, OAuth API).
+  token:
+    grant: client_credentials
+    method: POST
+    url: https://{auth.api_host}/{auth.country_code}/2.0/oauth/access_token
+    headers: {Content-Type: application/json}
+    body: {client_id: '{auth.client_id}', client_secret: '{auth.client_secret}', grant_type: client_credentials}
+    store: {access_token: access_token, expires_in: expires_in}
+    refresh_before_seconds: 300
+    refresh_on: [401]

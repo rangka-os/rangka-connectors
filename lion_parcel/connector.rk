@@ -1,0 +1,201 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Lion Parcel (Indonesia), direct client API: corporate rate check, STT booking (the order, answered with the STT number, the
+# waybill), tracking by STT / client reference / shipment id, and a status webhook.
+# Docs (public, read 27 Nov 2026): https://docs.lionparcel.com/api/api-reference-en/ (Base URL, Authentication, Client Rate Check,
+# STT Booking for Client, API Tracking, Webhook Collection, Sample Webhook, Status Tracking). Markdown of each page: add .md.
+# Hosts: staging api-stg-middleware.thelionparcel.com, live api-middleware.lionparcel.com. The key decides test or live.
+# Access: not self-service. Contact the Lion Parcel Sales/Integration team: they give a staging token, then (after UAT) the live
+# tokens and live base URL by email. Lion Parcel issues a token per purpose (rate check, create order, tracking) and per 3LC area;
+# each branch or fulfilment centre needs its own booking credential. Every request sends `Authorization: Bearer <token>`.
+# Not covered: the pickup-collection flow (Create Shipment with shipment_type PICKUP, Request Pickup, Cancel Shipment by
+# shipment_id), CBP and POS booking, COD International, label printing (PDF). The only documented cancel is for a pickup-flow
+# shipment_id that is not yet an STT; the docs give no way to cancel an STT booked through /client/booking, so there is no
+# cancel action here (README).
+# Webhook: the owner gives Lion Parcel ONE URL (the docs: "The client simply provides the client URL"), so ONE trigger. Lion
+# Parcel sends the status as a JSON body, two shapes (a created shipment, an STT), with no signature. The docs only say that if
+# a token is wanted in the headers it is "the same token used when the Order was Created", without naming the header, so this
+# spec does not compare it (README). Rule 11: the delivered/failed/on_the_way flags come from the answer of get_tracking, which
+# `confirm:` reads back from Lion Parcel for the STT in the body; the raw status_code of the body is exposed as `status`.
+# Idempotency: stt_no_ref_external is our reference, unique per booking: Lion Parcel refuses a second one ("External Number is
+# already used"), so a retried booking cannot ship twice. A webhook may repeat: key on shipment_ref + status.
+name: lion_parcel
+label: {id: Lion Parcel}
+summary:
+  id: Kirim paket lewat Lion Parcel, cek tarif korporat, buat resi (STT), lacak dan terima status pengiriman.
+  en: 'Ship with Lion Parcel: corporate rates, booking (STT), tracking and status updates.'
+category: operations
+icon: truck-line
+version: 0.1.0
+vendor: Lion Parcel
+docs: https://docs.lionparcel.com/api/api-reference-en/introduction/introduction
+hosts: [api-stg-middleware.thelionparcel.com, api-middleware.lionparcel.com]
+auth:
+  type: token
+  fields:
+    - name: rate_token
+      label: {id: Token cek tarif}
+      secret: true
+      required: true
+      help: {id: 'Token Bearer untuk cek tarif dari tim Integrasi Lion Parcel. Boleh sama dengan token lain bila Lion Parcel memberi satu token'}
+    - name: booking_token
+      label: {id: Token buat order}
+      secret: true
+      required: true
+      help: {id: 'Token Bearer untuk booking STT, khusus per cabang atau gudang (3LC)'}
+    - name: tracking_token
+      label: {id: Token tracking}
+      secret: true
+      required: true
+      help: {id: 'Token Bearer untuk tracking STT'}
+    - name: api_host
+      label: {id: Server API}
+      required: true
+      help: {id: 'api-stg-middleware.thelionparcel.com untuk uji, api-middleware.lionparcel.com untuk live'}
+triggers:
+  # https://docs.lionparcel.com/api/api-reference-en/api-reference/webhook-collection (and its Sample Webhook page): a created
+  # shipment has shipment_id and current_status/status_code with an empty stt_no and external_no; an STT has stt_no, external_id,
+  # status_code, product, total_tariff, cod_amount, recipient{}. Both have status_code, datetime and updated_on.
+  - name: status_updated
+    label: {id: Status pengiriman Lion Parcel berubah}
+    via: webhook
+    # no signature: the body is only a pointer, the state is read back from Lion Parcel for the STT or shipment in it
+    confirm:
+      action: get_tracking
+      input: {q: "stt_no != '' ? stt_no : shipment_id"}
+    emit:
+      shipment_ref: "stt_no != '' ? stt_no : shipment_id"
+      waybill: "stt_no != '' ? stt_no : null"
+      shipment_id: "shipment_id != '' ? shipment_id : null"
+      # our reference (stt_no_ref_external): external_id on an STT, external_no on a created shipment
+      reference: "'external_id' in body ? body.external_id : ('external_no' in body ? body.external_no : null)"
+      # the status code as the webhook body says it (unauthenticated): see Status Tracking in the docs
+      status: status_code
+      reason: "'reason' in body ? body.reason : null"
+      remarks: "'en_remarks' in body ? body.en_remarks : null"
+      updated_at: updated_on
+      # flags from Lion Parcel's own answer (get_tracking), never from the body
+      confirmed_status: confirmed.status
+      # POD: proof of delivery, the package was received
+      delivered: confirmed.status == 'POD' || confirmed.status == 'STT ADJUSTED POD'
+      # codes from the Status Tracking page (https://docs.lionparcel.com/api/api-reference-en/introduction/status-tracking), not all
+      # shown on the webhook page: only BKD, SHPCRT and the sample bodies are
+      # DEX delivery exception (retryable), RTS/RTSHQ return, SCRAP, CNX/CSTCNC/ADMCNC cancel, CRRNFD no courier, MISSING, DAMAGE
+      failed: confirmed.status in ['DEX', 'RTS', 'RTSHQ', 'SCRAP', 'CNX', 'CSTCNC', 'ADMCNC', 'CRRNFD', 'MISSING', 'DAMAGE']
+      on_the_way: confirmed.status in ['CRROTW', 'CRRPIC', 'PUP', 'STI-SC', 'STI', 'IN-HUB', 'OUT-HUB', 'BAGGING', 'CARGO PLANE', 'CARGO TRUCK', 'CARGO TRAIN', 'CARGO SHIP', 'PICKUP TRUCK', 'DROPOFF TRUCK', 'TRANSIT', 'STI-DEST', 'STI DEST-SC', 'KONDISPATCH', 'STLDISPATCH', 'HND', 'DEL', 'STO-SC', 'INTHND', 'INT-STI']
+actions:
+  # https://docs.lionparcel.com/api/api-reference-en/api-reference/rate-check-introduction/client-rate-check:
+  # GET /v3/tariff, the corporate (contract) rate, the base price to mark up. Origin and destination are "SUBDISTRICT, CITY".
+  # A route with no service answers 400/500 {"message": {"en": "not-available"}}.
+  - name: get_rates
+    label: {id: Cek tarif}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v3/tariff
+      headers: {Authorization: 'Bearer {auth.rate_token}'}
+      query:
+        origin: '{input.origin}'
+        destination: '{input.destination}'
+        weight: '{input.weight}'
+        commodity: '{input.commodity}'
+        price: '{input.goods_value}'
+        length: '{input.length}'
+        width: '{input.width}'
+        height: '{input.height}'
+    input:
+      - {name: origin, type: data, required: true, help: {id: 'Format KECAMATAN, KOTA, misalnya KEBON JERUK, JAKARTA BARAT'}}
+      - {name: destination, type: data, required: true, help: {id: 'Format KECAMATAN, KOTA'}}
+      - {name: weight, type: data, required: true, help: {id: 'Kilogram, lebih dari 0'}}
+      - {name: commodity, type: data, required: true, help: {id: 'Kode komoditas resmi Lion Parcel, misalnya ABR036'}}
+      - {name: goods_value, type: currency, help: {id: 'Nilai barang; diisi supaya premi asuransi ikut dihitung'}}
+      - {name: length, type: data, help: {id: 'cm'}}
+      - {name: width, type: data, help: {id: 'cm'}}
+      - {name: height, type: data, help: {id: 'cm'}}
+    # result: one row per product (REGPACK, JAGOPACK, BIGPACK, ...): product, service_type, total_tariff, base_rate,
+    # insurance_rate, estimasi_sla, status, is_embargo
+    output: {result: result, is_cod_area: is_cod_area, is_insurance: is_insurance}
+    retry: {max: 3, backoff: exponential, on: [429, 502, 503]}
+  # https://docs.lionparcel.com/api/api-reference-en/api-reference/stt-booking-for-client: POST /client/booking creates the order
+  # and the STT at once, no pickup step. The answer is data.stt[0] with the STT number printed on the parcel.
+  - name: create_booking
+    label: {id: Buat pengiriman (STT)}
+    request:
+      method: POST
+      url: https://{auth.api_host}/client/booking
+      headers: {Authorization: 'Bearer {auth.booking_token}'}
+      body:
+        stt:
+          stt_no_ref_external: '{input.reference}'
+          stt_goods_estimate_price: '{input.goods_value}'
+          stt_origin: '{input.origin}'
+          stt_destination: '{input.destination}'
+          stt_sender_name: '{input.sender_name}'
+          stt_sender_phone: '{input.sender_phone}'
+          stt_sender_address: '{input.sender_address}'
+          stt_recipient_name: '{input.recipient_name}'
+          stt_recipient_phone: '{input.recipient_phone}'
+          stt_recipient_address: '{input.recipient_address}'
+          stt_insurance_type: '{input.insurance_type}'
+          stt_product_type: '{input.product}'
+          stt_commodity_code: '{input.commodity}'
+          stt_is_cod: '{input.is_cod}'
+          stt_cod_amount: '{input.cod_amount}'
+          stt_is_woodpacking: '{input.is_woodpacking}'
+          stt_pieces: '{input.pieces}'
+          products: '{input.products}'
+    input:
+      - {name: reference, type: data, required: true, help: {id: 'Nomor surat jalan atau faktur (stt_no_ref_external); Lion Parcel menolak yang sudah dipakai'}}
+      - {name: goods_value, type: currency, required: true, help: {id: 'Perkiraan harga barang, dasar premi asuransi'}}
+      - {name: origin, type: data, required: true, help: {id: 'KECAMATAN, KOTA'}}
+      - {name: destination, type: data, required: true, help: {id: 'KECAMATAN, KOTA'}}
+      - {name: sender_name, type: data, required: true}
+      - {name: sender_phone, type: data, required: true}
+      - {name: sender_address, type: text, required: true}
+      - {name: recipient_name, type: data, required: true}
+      - {name: recipient_phone, type: data, required: true}
+      - {name: recipient_address, type: text, required: true}
+      - {name: insurance_type, type: data, default: "'free'", help: {id: 'free atau basic'}}
+      - {name: product, type: data, required: true, help: {id: 'Nama produk dari Cek tarif, misalnya REGPACK'}}
+      - {name: commodity, type: data, required: true, help: {id: 'Kode komoditas resmi Lion Parcel'}}
+      - {name: is_cod, type: bool, default: 'false'}
+      - {name: cod_amount, type: currency, help: {id: 'Wajib kalau COD'}}
+      - {name: is_woodpacking, type: bool, default: 'false'}
+      - {name: pieces, type: json, required: true, help: {id: 'Daftar koli (maksimal 15, total 400 kg): stt_piece_length, stt_piece_width, stt_piece_height (cm), stt_piece_gross_weight (kg)'}}
+      - {name: products, type: json, help: {id: 'Isi paket untuk label (maksimal 50): name, variant, qty'}}
+    output:
+      shipment_ref: data.stt[0].stt_no
+      waybill: data.stt[0].stt_no
+      stt_id: data.stt[0].stt_id
+      origin_code: data.stt[0].origin_code
+      destination_code: data.stt[0].destination_code
+    retry: {max: 3, backoff: exponential, on: [429, 502, 503]}
+    idempotency: input.reference
+  # https://docs.lionparcel.com/api/api-reference-en/api-reference/api-tracking: GET /v3/stt/track?q=, q is the STT number, our
+  # reference or a shipment id. Also the confirm action of the status webhook.
+  - name: get_tracking
+    label: {id: Lacak paket}
+    request:
+      method: GET
+      url: https://{auth.api_host}/v3/stt/track
+      headers: {Authorization: 'Bearer {auth.tracking_token}'}
+      query: {q: '{input.q}'}
+    input:
+      - {name: q, type: data, required: true, help: {id: 'Nomor STT, nomor referensi sendiri, atau shipment id'}}
+    # status: the last status code (Status Tracking page); history: one row per event with datetime, status_code, remarks,
+    # location, reason, proof
+    output:
+      status: stts[0].current_status
+      stt_no: stts[0].stt_no
+      shipment_id: stts[0].shipment_id
+      product: stts[0].product_type
+      chargeable_weight: stts[0].chargeable_weight
+      total_tariff: stts[0].chargeable_total_tariff
+      history: stts[0].history
+    retry: {max: 3, backoff: exponential, on: [429, 502, 503]}
+limits:
+  note: {id: 'Token staging dan live berbeda. Webhook dari Lion Parcel tanpa tanda tangan: status dibaca ulang lewat Lacak paket'}
+experimental:
+  # Not read by the kernel.
+  webhook_token:
+    # Lion Parcel can add a header carrying "the same token used when the Order was Created" (Webhook Collection page). The header
+    # name is not documented: confirm it with the Lion Parcel integration team, then verify it with header/equals on booking_token.
+    verify: {header: 'to confirm with Lion Parcel', equals: auth.booking_token}

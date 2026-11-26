@@ -1,0 +1,42 @@
+{
+  "city": "JAKARTA",
+  "client_code": "CGK-0000",
+  "current_status": "POD",
+  "datetime": "2026-11-27T02:00:00Z",
+  "en_remarks": "Contoh status",
+  "external_id": "SJ-2026-00001",
+  "location": "CGK",
+  "product": "REGPACK",
+  "reason": "",
+  "reason_code": "",
+  "shipment_id": "",
+  "status_code": "POD",
+  "stt_no": "88LP1700000000001",
+  "total_tariff": 10000,
+  "updated_by": "CONTOH",
+  "updated_on": "2026-11-27T02:00:00Z",
+  "confirmed": {
+    "status": "POD",
+    "stt_no": "88LP1700000000001",
+    "shipment_id": "C1CONTOH",
+    "product": "REGPACK",
+    "chargeable_weight": 1,
+    "total_tariff": 10000,
+    "history": [
+      {
+        "row": 1,
+        "datetime": "2026-11-27T09:00:00+07:00",
+        "status_code": "BKD",
+        "current_status": "BKD",
+        "location": "CGK",
+        "city": "JAKARTA",
+        "remarks": "Paket sudah diproses agen Lion Parcel",
+        "shipment_id": "",
+        "reason": "",
+        "proof": {
+          "name": ""
+        }
+      }
+    ]
+  }
+}

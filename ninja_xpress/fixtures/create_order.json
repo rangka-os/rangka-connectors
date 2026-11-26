@@ -1,0 +1,35 @@
+{
+  "requested_tracking_number": "SJ00001",
+  "tracking_number": "NVIDCONTOH0001",
+  "service_type": "Parcel",
+  "service_level": "Standard",
+  "reference": {
+    "merchant_order_number": "SJ-2026-00001"
+  },
+  "from": {
+    "name": "Pengirim Contoh",
+    "phone_number": "+620000000001",
+    "email": "pengirim@contoh.example",
+    "address": {
+      "address1": "Jl. Contoh 1",
+      "country": "ID",
+      "city": "Jakarta Selatan",
+      "postcode": "10110"
+    }
+  },
+  "to": {
+    "name": "Penerima Contoh",
+    "phone_number": "+620000000002",
+    "email": "penerima@contoh.example",
+    "address": {
+      "address1": "Jl. Contoh 2",
+      "country": "ID",
+      "city": "Bandung",
+      "postcode": "40111"
+    }
+  },
+  "parcel_job": {
+    "is_pickup_required": true,
+    "delivery_start_date": "2026-11-28"
+  }
+}

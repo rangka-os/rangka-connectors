@@ -1,0 +1,23 @@
+{
+  "tracking_id": "NVIDCONTOH0001",
+  "shipper_order_ref_no": "SJ-2026-00001",
+  "timestamp": "2026-11-27T10:15:30+0700",
+  "event": "Delivered, Received by Customer",
+  "status": "Delivered",
+  "is_parcel_on_rts_leg": false,
+  "delivery_information": {
+    "state": "Received by Customer",
+    "left_in_safe_place": false,
+    "proof": {
+      "signature_uri": "https://contoh.example/ttd.jpg",
+      "image_uris": [
+        "https://contoh.example/foto1.jpg"
+      ],
+      "signed_by": {
+        "name": "Penerima Contoh",
+        "contact": "+620000000000",
+        "relationship": "Diri sendiri"
+      }
+    }
+  }
+}

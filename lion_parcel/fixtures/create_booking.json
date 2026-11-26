@@ -1,0 +1,21 @@
+{
+  "success": true,
+  "code": 201,
+  "message": {
+    "en": "",
+    "id": ""
+  },
+  "data": {
+    "stt": [
+      {
+        "stt_no": "99LP1700000000001",
+        "stt_id": 31579,
+        "origin": "KEBON JERUK, WEST JAKARTA",
+        "destination": "ANDIR, BANDUNG",
+        "origin_code": "CGK",
+        "destination_code": "BDO",
+        "ursa_code_destination": "1KDY"
+      }
+    ]
+  }
+}

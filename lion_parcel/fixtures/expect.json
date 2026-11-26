@@ -1,0 +1,56 @@
+{
+  "status_updated.json": {
+    "shipment_ref": "88LP1700000000001",
+    "waybill": "88LP1700000000001",
+    "reference": "SJ-2026-00001",
+    "status": "BKD",
+    "confirmed_status": "BKD",
+    "delivered": false,
+    "failed": false,
+    "on_the_way": false,
+    "shipment_id": null
+  },
+  "status_updated_delivered.json": {
+    "status": "POD",
+    "delivered": true,
+    "failed": false,
+    "on_the_way": false
+  },
+  "status_updated_failed.json": {
+    "status": "DEX",
+    "reason": "Penerima tidak di tempat",
+    "delivered": false,
+    "failed": true,
+    "on_the_way": false
+  },
+  "status_updated_on_the_way.json": {
+    "status": "DEL",
+    "delivered": false,
+    "failed": false,
+    "on_the_way": true
+  },
+  "status_updated_shipment_created.json": {
+    "shipment_ref": "C1CONTOH",
+    "waybill": null,
+    "shipment_id": "C1CONTOH",
+    "reference": "SJ-2026-00002",
+    "status": "SHPCRT"
+  },
+  "get_rates.json": {
+    "is_cod_area": true
+  },
+  "create_booking.json": {
+    "shipment_ref": "99LP1700000000001",
+    "waybill": "99LP1700000000001",
+    "stt_id": 31579,
+    "origin_code": "CGK",
+    "destination_code": "BDO"
+  },
+  "get_tracking.json": {
+    "status": "POD",
+    "stt_no": "88LP1700000000001",
+    "shipment_id": "C2CONTOH",
+    "product": "REGPACK",
+    "total_tariff": 22050
+  }
+}

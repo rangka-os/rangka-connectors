@@ -1,0 +1,12 @@
+{
+  "tracking_id": "NVIDCONTOH0003",
+  "shipper_order_ref_no": "SJ-2026-00003",
+  "timestamp": "2026-11-27T08:30:00+0700",
+  "status": "Arrived at Origin Hub",
+  "is_parcel_on_rts_leg": false,
+  "arrived_at_origin_hub_information": {
+    "country": "ID",
+    "city": "Jakarta",
+    "hub": "contoh"
+  }
+}

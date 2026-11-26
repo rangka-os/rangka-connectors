@@ -1,0 +1,24 @@
+{
+  "origin": "KEBON JERUK, JAKARTA BARAT",
+  "destination": "ANDIR, BANDUNG",
+  "commodity": "ABR036",
+  "weight": 1,
+  "is_cod_area": true,
+  "is_insurance": true,
+  "price": 10000,
+  "forward_area": "ANDIR, BANDUNG",
+  "result": [
+    {
+      "row": 1,
+      "service_type": "PACKAGE",
+      "product": "REGPACK",
+      "publish_rate": 6300,
+      "insurance_rate": 950,
+      "is_embargo": false,
+      "estimasi_sla": "3 - 6 Days",
+      "status": "ACTIVE",
+      "total_tariff": 11000,
+      "base_rate": 11000
+    }
+  ]
+}

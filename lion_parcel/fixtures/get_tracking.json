@@ -1,0 +1,34 @@
+{
+  "stts": [
+    {
+      "stt_no": "88LP1700000000001",
+      "sender_name": "Pengirim Contoh",
+      "recipient_name": "Penerima Contoh",
+      "origin": "Kebon Jeruk, West Jakarta",
+      "destination": "Andir, Bandung",
+      "current_status": "POD",
+      "status_code": "POD",
+      "chargeable_weight": 3,
+      "shipment_id": "C2CONTOH",
+      "product_type": "REGPACK",
+      "pieces": 1,
+      "chargeable_total_tariff": 22050,
+      "history": [
+        {
+          "row": 1,
+          "datetime": "2026-11-27T09:00:00+07:00",
+          "status_code": "BKD",
+          "current_status": "BKD",
+          "location": "CGK",
+          "city": "JAKARTA",
+          "remarks": "Paket sudah diproses agen Lion Parcel",
+          "shipment_id": "",
+          "reason": "",
+          "proof": {
+            "name": ""
+          }
+        }
+      ]
+    }
+  ]
+}

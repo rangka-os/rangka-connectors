@@ -1,0 +1,14 @@
+{
+  "tracking_id": "NVIDCONTOH0002",
+  "shipper_order_ref_no": "SJ-2026-00002",
+  "timestamp": "2026-11-27T14:02:11+0700",
+  "event": "Delivery Exception, Pending Reschedule",
+  "status": "Delivery Exception",
+  "is_parcel_on_rts_leg": false,
+  "delivery_exception": {
+    "state": "Pending Reschedule",
+    "failure_reason": "Nobody at Location",
+    "rescheduled_date": "",
+    "is_liable": false
+  }
+}

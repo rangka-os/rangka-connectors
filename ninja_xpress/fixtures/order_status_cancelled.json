@@ -1,0 +1,11 @@
+{
+  "tracking_id": "NVIDCONTOH0004",
+  "shipper_order_ref_no": "SJ-2026-00004",
+  "timestamp": "2026-11-27T09:00:00+0700",
+  "event": "Cancelled",
+  "status": "Cancelled",
+  "is_parcel_on_rts_leg": false,
+  "cancellation_information": {
+    "reason": "Cancellation reason : API CANCELLATION REQUEST"
+  }
+}
