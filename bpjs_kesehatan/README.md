@@ -21,7 +21,7 @@ development host `apijkn-dev.bpjs-kesehatan.go.id` is also unconfirmed (from a s
 
 - No triggers (BPJS does not push).
 - Actions: `vclaim_peserta_by_noka`, `vclaim_peserta_by_nik`, `vclaim_rujukan_by_nomor`. Each outputs `code`, `message`
-  (metaData), `has_encrypted` and `raw` (the whole answer; its `response` field is the encrypted text).
+  (metaData), `has_encrypted` and `encrypted` (the answer's `response` field: the encrypted text).
 - Hosts: `apijkn.bpjs-kesehatan.go.id` (production), `apijkn-dev.bpjs-kesehatan.go.id` (development), field `api_host`.
 
 ## Setup (owner)

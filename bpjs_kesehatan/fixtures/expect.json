@@ -3,30 +3,18 @@
     "code": "200",
     "message": "OK",
     "has_encrypted": true,
-    "raw": {
-      "metaData": {
-        "code": "200",
-        "message": "OK"
-      },
-      "response": "contoh-teks-terenkripsi-bukan-data-nyata"
-    }
+    "encrypted": "contoh-teks-terenkripsi-bukan-data-nyata"
   },
   "vclaim_peserta_by_nik.json": {
     "code": "200",
     "message": "OK",
     "has_encrypted": true,
-    "raw": {
-      "metaData": {
-        "code": "200",
-        "message": "OK"
-      },
-      "response": "contoh-teks-terenkripsi-bukan-data-nyata"
-    }
+    "encrypted": "contoh-teks-terenkripsi-bukan-data-nyata"
   },
   "vclaim_rujukan_by_nomor.json": {
     "code": "201",
     "message": "Rujukan tidak ditemukan",
     "has_encrypted": false,
-    "raw": null
+    "encrypted": null
   }
 }

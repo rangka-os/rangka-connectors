@@ -20,7 +20,7 @@
 # Responses: metaData {code, message} is plain JSON, but `response` is an AES-256-CBC encrypted, LZ-String compressed text.
 # Key = cons_id + secret + timestamp; the AES key is SHA-256 of that, the IV its first 16 bytes; after decrypting, the text
 # is LZString decompressFromEncodedURIComponent, giving JSON. The kernel cannot do either, so actions output the code,
-# the message and the raw answer (raw, whose `response` field is the encrypted text); experimental.decrypt says what the kernel must add.
+# the message and the encrypted text (encrypted, the answer's `response` field); experimental.decrypt says what the kernel must add.
 # PCare additionally takes X-Authorization: Basic base64(username:password:kdAplikasi), which a header template cannot
 # build; PCare actions are therefore left to experimental (README).
 # Personal data: a NIK or card number identifies a patient and a lookup is a disclosure of BPJS membership data. The
@@ -97,9 +97,10 @@ actions:
     output:
       code: metaData.code
       message: metaData.message
-      # the whole answer: the encrypted text is its `response` field (named `response` too, so the field is not addressed alone)
-      has_encrypted: "'response' in response"
-      raw: "'response' in response ? response : null"
+      # the answer's top-level `response` key shadows the whole answer (kernel mapOutput), so `response` IS the encrypted text
+      # BPJS sends the encrypted `response` only with metaData.code 200 (CEL here has no type())
+      has_encrypted: "metaData.code == '200'"
+      encrypted: "metaData.code == '200' ? response : null"
     retry: {max: 3, backoff: exponential, on: [429, 502, 503]}
   # open-source implementation of Peserta/nik
   - name: vclaim_peserta_by_nik
@@ -117,9 +118,10 @@ actions:
     output:
       code: metaData.code
       message: metaData.message
-      # the whole answer: the encrypted text is its `response` field (named `response` too, so the field is not addressed alone)
-      has_encrypted: "'response' in response"
-      raw: "'response' in response ? response : null"
+      # the answer's top-level `response` key shadows the whole answer (kernel mapOutput), so `response` IS the encrypted text
+      # BPJS sends the encrypted `response` only with metaData.code 200 (CEL here has no type())
+      has_encrypted: "metaData.code == '200'"
+      encrypted: "metaData.code == '200' ? response : null"
     retry: {max: 3, backoff: exponential, on: [429, 502, 503]}
   # open-source implementation of Rujukan/{nomor}
   - name: vclaim_rujukan_by_nomor
@@ -136,9 +138,10 @@ actions:
     output:
       code: metaData.code
       message: metaData.message
-      # the whole answer: the encrypted text is its `response` field (named `response` too, so the field is not addressed alone)
-      has_encrypted: "'response' in response"
-      raw: "'response' in response ? response : null"
+      # the answer's top-level `response` key shadows the whole answer (kernel mapOutput), so `response` IS the encrypted text
+      # BPJS sends the encrypted `response` only with metaData.code 200 (CEL here has no type())
+      has_encrypted: "metaData.code == '200'"
+      encrypted: "metaData.code == '200' ? response : null"
     retry: {max: 3, backoff: exponential, on: [429, 502, 503]}
 limits:
   rate: per BPJS Kesehatan consumer id; set by BPJS

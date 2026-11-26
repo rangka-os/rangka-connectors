@@ -143,7 +143,8 @@ actions:
       response_code: response_code
       response_desc: response_desc
       # the customer pays on this Faspay page (it shows the VA number or code)
-      payment_url: "'redirect_url' in response ? redirect_url : null"
+      # a missing field evaluates to null (kernel mapOutput); `response` is Faspay's own response text, not the answer
+      payment_url: redirect_url
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
     idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
   - name: get_status
