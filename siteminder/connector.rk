@@ -1,0 +1,92 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# SiteMinder pmsXchange (hotel channel manager, PMS side): the JSON (REST) part of the API only: list the room and rate
+# plan mapping codes of a hotel, and trigger the reservation import job. Everything else in pmsXchange is SOAP/XML
+# (availability, restrictions and rates push, reservation push/pull/upload, payment records) and the 0.5 kernel sends
+# JSON only, so those are described under experimental: and in the README. SiteConnect (the channel-side API) is
+# SOAP/XML only and has no JSON route at all.
+# Docs: https://developer.siteminder.com/pmsxchange-api/guides/api-overview (formats per operation),
+#       https://developer.siteminder.com/pmsxchange-api/guides/quick-start (auth, preprod URL, test codes),
+#       https://developer.siteminder.com/pmsxchange-api/reference/rooms-and-rates/sm-to-pms.md,
+#       https://developer.siteminder.com/pmsxchange-api/reference/reservations/import.md
+# Auth: HTTP Basic with PMS-level credentials (one pair for all hotels; given by SiteMinder at onboarding). The kernel's
+# `basic` type sends an empty password, so the owner pastes the base64 of "username:password" as basic_credentials and
+# the header carries it. Build it without shell history: read -rs U; read -rs P; printf '%s:%s' "$U" "$P" | base64 -w0;
+# unset U P (or use a password manager). Every request needs an X-SM-TRACE-TOKEN header (any text, logged by SiteMinder); the
+# kernel has no request-id placeholder outside auth.sign, so each action takes it as a required input.
+# Hosts: only the preprod host (tpi-pmsx.preprod.siteminderlabs.com) is published; the production host is given at
+# certification. The host is an auth field, so hosts: is left out (see experimental.hosts_needed).
+# Status: spec; no flow calls it yet. Not checked against a live account (access needs a SiteMinder partner agreement).
+# No webhooks: reservations reach the PMS through SOAP push (SiteMinder calls the PMS) or pull, both XML.
+name: siteminder
+label: {id: SiteMinder}
+summary:
+  id: 'Channel manager hotel SiteMinder (pmsXchange): daftar kode kamar dan rate plan, dan picu impor reservasi.'
+  en: 'SiteMinder hotel channel manager (pmsXchange): list room and rate plan codes and trigger the reservation import.'
+category: sales
+icon: hotel-line
+version: 0.1.0
+vendor: SiteMinder
+docs: https://developer.siteminder.com/pmsxchange-api
+experimental:
+  hosts_needed: "the pmsXchange host (auth.api_host), https only, in the allowlist for this connector"
+  soap_xml_needed:
+    - "Availability (PMS to SM), SOAP/XML: https://developer.siteminder.com/pmsxchange-api/reference/availability.md"
+    - "Restrictions and Rates (PMS to SM), SOAP/XML: .../reference/restrictions/pms-to-sm.md, .../reference/rates/pms-to-sm.md"
+    - "Reservations push (SM calls the PMS), pull (PMS polls every 2-5 minutes) and upload, SOAP/XML: .../reference/reservations/push.md, pull.md, upload.md"
+    - "Payment Transaction Record, SOAP/XML: .../reference/payment-transaction-record.md"
+    - "WS-Security UsernameToken header in the SOAP envelope"
+  rest_sm_to_pms:
+    - "Restrictions and Rates SM to PMS are REST/JSON, but SiteMinder calls the PMS: the PMS must host those endpoints, not a connector action"
+auth:
+  type: token
+  fields:
+    - name: api_host
+      label: {id: Host pmsXchange}
+      required: true
+      help: {id: 'Host dari SiteMinder tanpa https:// dan tanpa path. Preprod: tpi-pmsx.preprod.siteminderlabs.com. Host produksi diberikan saat sertifikasi.'}
+    - name: basic_credentials
+      label: {id: Kredensial Basic (base64)}
+      secret: true
+      help: {id: 'Base64 dari "username:password" PMS-level dari SiteMinder, buat tanpa riwayat shell, lihat README'}
+    - name: pms_code
+      label: {id: Kode PMS}
+      secret: false
+      required: true
+      help: {id: 'pmsCode dari SiteMinder (data uji: PMSXTEST)'}
+    - name: hotel_code
+      label: {id: Kode hotel}
+      secret: false
+      required: true
+      help: {id: 'hotelCode dari SiteMinder (data uji: PMSXTEST1)'}
+actions:
+  # GET /core-api/pmses/{pmsCode}/hotels/{hotelCode}/room-rates
+  # https://developer.siteminder.com/pmsxchange-api/reference/rooms-and-rates/sm-to-pms.md
+  - name: get_room_rates
+    label: {id: Daftar kamar dan rate plan}
+    request:
+      method: GET
+      url: https://{auth.api_host}/core-api/pmses/{auth.pms_code}/hotels/{auth.hotel_code}/room-rates
+      headers:
+        Authorization: 'Basic {auth.basic_credentials}'
+        X-SM-TRACE-TOKEN: '{input.trace_token}'
+    input:
+      - {name: trace_token, type: data, required: true, help: {id: 'Teks bebas untuk pelacakan di log SiteMinder, misalnya rangka-20260101-001'}}
+    # the answer is a top-level JSON array of {ratePlanName, ratePlanCode, roomTypeName, roomTypeCode,
+    # includedAdultOccupancy}, kept whole (no output: a mapped output cannot name a bare array); codes map to the
+    # RoomTypeCode/InvTypeCode and rate plan code of the PMS
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # POST per the specification (the API overview page says GET Reservation Import; the spec page is authoritative).
+  # POST /core-api/pmses/{pmsCode}/hotels/{hotelCode}/reservation-import, 202 Accepted, no body in or out. Needs
+  # Reservations Upload access and certification for Reservations PUSH or PULL.
+  # https://developer.siteminder.com/pmsxchange-api/reference/reservations/import.md
+  - name: import_reservations
+    label: {id: Picu impor reservasi aktif}
+    request:
+      method: POST
+      url: https://{auth.api_host}/core-api/pmses/{auth.pms_code}/hotels/{auth.hotel_code}/reservation-import
+      headers:
+        Authorization: 'Basic {auth.basic_credentials}'
+        X-SM-TRACE-TOKEN: '{input.trace_token}'
+    input:
+      - {name: trace_token, type: data, required: true, help: {id: 'Teks bebas untuk pelacakan di log SiteMinder'}}
+    retry: {max: 2, backoff: exponential, on: [503]}

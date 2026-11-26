@@ -1,0 +1,4 @@
+[
+  {"ratePlanName": "Non-Refundable", "ratePlanCode": "NonRef1", "roomTypeName": "Kamar Contoh Keluarga", "roomTypeCode": "FAM", "includedAdultOccupancy": 2},
+  {"ratePlanName": "Best Available Rate", "ratePlanCode": "BAR", "roomTypeName": "Kamar Contoh Dorm", "roomTypeCode": "DORM", "includedAdultOccupancy": 2}
+]
