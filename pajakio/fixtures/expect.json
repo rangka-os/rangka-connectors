@@ -1,0 +1,9 @@
+{
+  "create_vat_output.json": {"transaction_id": "EFOA0CONTOH0000000001", "status": "OK"},
+  "list_vat_outputs.json": {"message": "VAT OUTPUT DATA"},
+  "get_vat_output.json": {"status": "APPROVAL SUKSES", "nofa": "0000000000001", "approval_date": "2026-11-05", "total_dpp": 1000000, "total_ppn": 110000, "approved": true},
+  "get_vat_output_draft.json": {"status": "DRAFT", "nofa": null, "approved": false},
+  "get_vat_output_pdf.json": {},
+  "delete_vat_output.json": {"status": "OK"},
+  "get_bupot_status.json": {"status": "SUCCESSS", "note": "SUCCESS CREATED BUPOT", "bupot_id": "00000000-0000-4000-8000-000000000001"}
+}

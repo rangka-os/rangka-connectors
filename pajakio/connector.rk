@@ -1,0 +1,214 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Pajak.io e-Faktur Host-to-Host and e-Bupot OpenAPI: create a faktur pajak keluaran (VAT Output) draft from a Rangka
+# invoice, optionally have it uploaded to DJP automatically, read it back (status, NSFP/nomor faktur "nofa", approval
+# date, DJP remark), fetch the PDF, update, cancel or delete it, and check the status of a bupot (withholding slip).
+# PJAP STATUS UNCONFIRMED: Pajak.io's docs call it "one of the official partners of the directorate general of tax",
+# but it is not on the list of PJAPs we could read (see ../coretax/README.md). Confirm on the DJP register first.
+# Docs: https://openapi-pajakio.readme.io (index: /llms.txt). Hosts: sandbox https://sandbox-openapi.pajak.io,
+# production https://openapi.pajak.io (same paths; the owner picks the environment with settings.environment).
+# Auth: the user token (from the Pajak.io dashboard or support) is base64-encoded by the owner and sent as the
+# Authorization header (docs: reference/authentication). The kernel cannot base64-encode a field, so the owner stores
+# the ALREADY ENCODED value in auth.token. (A /get-token?clientId= action exists in the docs but its answer is not
+# documented, so it is left out.)
+# Webhooks: none documented (poll the list or detail actions). So this connector declares no triggers.
+# Idempotency: create answers a new transactionId each call and the docs do not say Pajak.io refuses a repeated
+# noInvoice, so the action is keyed on input.invoice_no on the Rangka side and a flow must store transactionId.
+# Taxpayer ids: the docs type the counterparty NPWP as 15 digits (^\d{15}$; 000000000000000 when there is none) and
+# take a 16-digit nikPassport; the Coretax 16-digit NPWP/NITKU are not mentioned. Fixtures use synthetic zeros.
+# Status: spec, no flow calls it yet. Fields follow the public OpenAPI pages; not checked against a live account.
+name: pajakio
+label: {id: Pajak.io}
+summary:
+  id: Buat faktur pajak keluaran dan cek status bukti potong lewat API host-to-host Pajak.io.
+  en: Create output tax invoices and check withholding slip status through the Pajak.io host-to-host API.
+category: tax
+icon: government-line
+version: 0.1.0
+vendor: Pajak.io
+docs: https://openapi-pajakio.readme.io
+money: true
+hosts:
+  - sandbox-openapi.pajak.io
+  - openapi.pajak.io
+auth:
+  type: token
+  fields:
+    - name: token
+      label: {id: User token (sudah di-base64)}
+      secret: true
+      help: {id: 'Minta user token ke dashboard atau support Pajak.io (sandbox dan produksi berbeda), encode ke base64, isi hasilnya di sini'}
+settings:
+  - name: environment
+    label: {id: Lingkungan}
+    default: "'openapi.pajak.io'"
+    help: {id: 'Host API: sandbox-openapi.pajak.io untuk uji coba, openapi.pajak.io untuk produksi'}
+actions:
+  # Create VAT Output. https://openapi-pajakio.readme.io/reference/createfakturkeluaranusingpost-1
+  - name: create_vat_output
+    label: {id: Buat faktur pajak keluaran}
+    request:
+      method: POST
+      url: https://{settings.environment}/efaktur/penjualan
+      headers: {Authorization: '{auth.token}'}
+      body:
+        kdJenisTransaksi: '{input.transaction_type}'
+        idKeteranganTambahan: '{input.additional_info_id}'
+        nomorDokumenPendukung: '{input.supporting_doc_no}'
+        tanggalFaktur: '{input.invoice_date}'
+        masaPajak: '{input.tax_month}'
+        tahunPajak: '{input.tax_year}'
+        tarifPpn: '{input.vat_rate}'
+        terminPembayaran: '{input.payment_term}'
+        autoUploadDjp: '{input.auto_upload}'
+        pengganti: '{input.replacement}'
+        nofa: '{input.nofa}'
+        noInvoice: '{input.invoice_no}'
+        lawanTransaksi: '{input.counterparty}'
+        barangJasa: '{input.items}'
+    input:
+      - {name: transaction_type, type: data, required: true, help: {id: 'kdJenisTransaksi: 1 s/d 9 tanpa nol di depan (misalnya 7 untuk penyerahan yang PPN-nya tidak dipungut)'}}
+      - {name: additional_info_id, type: data, help: {id: 'idKeteranganTambahan, wajib untuk jenis transaksi 7 dan 8'}}
+      - {name: supporting_doc_no, type: data, help: {id: 'Wajib untuk jenis 7 dengan keterangan tambahan 2'}}
+      - {name: invoice_date, type: data, required: true, help: {id: 'YYYY-MM-DD'}}
+      - {name: tax_month, type: data, required: true, help: {id: 'MM'}}
+      - {name: tax_year, type: data, required: true, help: {id: 'YYYY'}}
+      - {name: vat_rate, type: int, required: true, help: {id: 'Tarif PPN dalam persen'}}
+      - {name: payment_term, type: data, default: "'0'", help: {id: '0 normal, 1 uang muka, 2 pelunasan'}}
+      - {name: auto_upload, type: bool, default: "false", help: {id: 'true: langsung diunggah ke DJP setelah draft tersimpan'}}
+      - {name: replacement, type: bool, default: "false", help: {id: 'true untuk faktur pengganti'}}
+      - {name: nofa, type: data, help: {id: 'Nomor faktur 13 digit dari DJP kalau sudah ada'}}
+      - {name: invoice_no, type: data, required: true, help: {id: 'Nomor invoice komersial di Rangka (noInvoice)'}}
+      - {name: counterparty, type: json, required: true, help: {id: 'lawanTransaksi: npwp (15 digit), nama, alamatJalan, kota, telp, nikPassport'}}
+      - {name: items, type: json, required: true, help: {id: 'barangJasa: nama, jumlah, harga, diskon, dpp, ppn, tarifPpnbm'}}
+    # data.transactionId is the key every later call needs
+    output: {transaction_id: data.transactionId, message: message, status: status}
+    retry: {max: 2, backoff: exponential, on: [429, 502, 503]}
+    idempotency: input.invoice_no
+  # Get List VAT Output. https://openapi-pajakio.readme.io/reference/getfakturkeluaranusingget
+  - name: list_vat_outputs
+    label: {id: Daftar faktur pajak keluaran}
+    request:
+      method: GET
+      url: https://{settings.environment}/efaktur/penjualan/list
+      headers: {Authorization: '{auth.token}'}
+      query: {masa: '{input.tax_month}', tahun: '{input.tax_year}', nofa: '{input.nofa}', nofaPrefix: '{input.nofa_prefix}'}
+    input:
+      - {name: tax_month, type: data, required: true, help: {id: 'MM'}}
+      - {name: tax_year, type: data, required: true, help: {id: 'YYYY'}}
+      - {name: nofa, type: data, help: {id: 'Nomor faktur 13 digit'}}
+      - {name: nofa_prefix, type: data, help: {id: '3 digit pertama dari nomor faktur 16 digit'}}
+    # one row per faktur: transactionId, nofa, status (for example APPROVAL SUKSES), keteranganDjp, tglFaktur,
+    # tglApproval, totalDpp, totalPpn, objekFakturList
+    output: {invoices: data, message: message}
+    retry: {max: 3, backoff: exponential, on: [429, 502, 503]}
+  # Get Detail VAT Output. https://openapi-pajakio.readme.io/reference/getfakturkeluaranusingget_1
+  - name: get_vat_output
+    label: {id: Ambil faktur pajak keluaran}
+    request:
+      method: GET
+      url: https://{settings.environment}/efaktur/penjualan/{input.transaction_id}
+      headers: {Authorization: '{auth.token}'}
+    input:
+      - {name: transaction_id, type: data, required: true}
+    # data is a list with one faktur. status "APPROVAL SUKSES" with a nofa means DJP approved it (sample values from
+    # the docs; the full status list is not documented, to confirm on a sandbox account)
+    output:
+      status: data[0].status
+      nofa: data[0].nofa
+      djp_remark: data[0].keteranganDjp
+      invoice_date: data[0].tglFaktur
+      approval_date: data[0].tglApproval
+      total_dpp: data[0].totalDpp
+      total_ppn: data[0].totalPpn
+      approved: data[0].status == 'APPROVAL SUKSES'
+    retry: {max: 3, backoff: exponential, on: [429, 502, 503]}
+  # Get PDF VAT Output (Base64). https://openapi-pajakio.readme.io/reference/getpdffakturkeluaran
+  - name: get_vat_output_pdf
+    label: {id: Ambil PDF faktur (base64)}
+    request:
+      method: POST
+      url: https://{settings.environment}/efaktur/penjualan/get-pdf
+      headers: {Authorization: '{auth.token}'}
+      body: '{input.transaction_ids}'
+    input:
+      - {name: transaction_ids, type: json, required: true, help: {id: 'Daftar objek: [{"transactionId": "..."}]'}}
+    # the answer schema is not documented (type object); the whole body is returned
+    output: {result: data}
+    retry: {max: 2, backoff: exponential, on: [429, 502, 503]}
+  # Update VAT Output. https://openapi-pajakio.readme.io/reference/updatefakturkeluaranusingput-1
+  - name: update_vat_output
+    label: {id: Ubah faktur pajak keluaran}
+    request:
+      method: PUT
+      url: https://{settings.environment}/efaktur/penjualan
+      headers: {Authorization: '{auth.token}'}
+      body:
+        transactionId: '{input.transaction_id}'
+        kdJenisTransaksi: '{input.transaction_type}'
+        idKeteranganTambahan: '{input.additional_info_id}'
+        nomorDokumenPendukung: '{input.supporting_doc_no}'
+        tanggalFaktur: '{input.invoice_date}'
+        masaPajak: '{input.tax_month}'
+        tahunPajak: '{input.tax_year}'
+        tarifPpn: '{input.vat_rate}'
+        terminPembayaran: '{input.payment_term}'
+        pengganti: '{input.replacement}'
+        nofa: '{input.nofa}'
+        noInvoice: '{input.invoice_no}'
+        lawanTransaksi: '{input.counterparty}'
+        barangJasa: '{input.items}'
+    input:
+      - {name: transaction_id, type: data, required: true}
+      - {name: transaction_type, type: data, required: true}
+      - {name: additional_info_id, type: data}
+      - {name: supporting_doc_no, type: data}
+      - {name: invoice_date, type: data, required: true}
+      - {name: tax_month, type: data, required: true}
+      - {name: tax_year, type: data, required: true}
+      - {name: vat_rate, type: int, required: true}
+      - {name: payment_term, type: data, default: "'0'"}
+      - {name: replacement, type: bool, default: "false"}
+      - {name: nofa, type: data, required: true, help: {id: 'Wajib di update menurut skema API'}}
+      - {name: invoice_no, type: data}
+      - {name: counterparty, type: json}
+      - {name: items, type: json}
+    retry: {max: 0}
+  # Cancel VAT Output. https://openapi-pajakio.readme.io/reference/batalfakturkeluaranusingpost-1
+  - name: cancel_vat_output
+    label: {id: Batalkan faktur pajak keluaran}
+    request:
+      method: POST
+      url: https://{settings.environment}/efaktur/penjualan/batal
+      headers: {Authorization: '{auth.token}'}
+      body: {transactionId: '{input.transaction_id}'}
+    input:
+      - {name: transaction_id, type: data, required: true}
+    retry: {max: 0}
+    idempotency: "'cancel:' + input.transaction_id"
+  # Delete VAT Output. https://openapi-pajakio.readme.io/reference/hapusfakturkeluaranusingpost-1
+  - name: delete_vat_output
+    label: {id: Hapus draft faktur pajak keluaran}
+    request:
+      method: POST
+      url: https://{settings.environment}/efaktur/penjualan/hapus
+      headers: {Authorization: '{auth.token}'}
+      body: {transactionId: '{input.transaction_id}'}
+    input:
+      - {name: transaction_id, type: data, required: true}
+    output: {message: message, status: status}
+    retry: {max: 0}
+    idempotency: "'delete:' + input.transaction_id"
+  # Get Status Bupot. https://openapi-pajakio.readme.io/reference/get-status-bupot
+  - name: get_bupot_status
+    label: {id: Cek status bukti potong}
+    request:
+      method: GET
+      url: https://{settings.environment}/ebupot/bupot/cek-status
+      headers: {Authorization: '{auth.token}'}
+      query: {id: '{input.id}'}
+    input:
+      - {name: id, type: data, required: true, help: {id: 'ID dari transaksi bukti potong yang berhasil dibuat'}}
+    # the docs' sample status is the text SUCCESSS (three S, as published) with keterangan SUCCESS CREATED BUPOT; the
+    # full list is not documented, so no boolean is derived from it
+    output: {status: data.status, note: data.keterangan, bupot_id: data.id}
+    retry: {max: 3, backoff: exponential, on: [429, 502, 503]}

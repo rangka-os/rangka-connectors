@@ -1,0 +1,1 @@
+{"code": 200, "data": [{"keteranganDjp": null, "masaPajak": "11", "nofa": null, "noInvoice": "INV-CONTOH-0002", "status": "DRAFT", "tarifPpn": 11, "tglApproval": null, "tglFaktur": "2026-11-10", "totalDpp": 500000, "totalPpn": 55000, "transactionId": "EFOA0CONTOH0000000002", "tahunPajak": "2026"}], "message": "VAT OUTPUT DATA", "status": "OK"}
