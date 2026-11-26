@@ -1,0 +1,18 @@
+{
+ "MessageSid": "SMcontoh0000000000000000000000003",
+ "SmsSid": "SMcontoh0000000000000000000000003",
+ "MessageStatus": "undelivered",
+ "SmsStatus": "undelivered",
+ "AccountSid": "ACcontoh0000000000000000000000001",
+ "From": "+6281200000000",
+ "To": "+6281200000001",
+ "confirmed": {
+  "status": "undelivered",
+  "direction": "outbound-api",
+  "from": "+6281200000000",
+  "to": "+6281200000001",
+  "body": "Kode contoh 123456",
+  "error_code": 30003,
+  "error_message": "Unreachable destination handset"
+ }
+}

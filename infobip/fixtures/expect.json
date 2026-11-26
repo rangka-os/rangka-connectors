@@ -46,5 +46,29 @@
  "whatsapp_send_text.json": {
   "message_ref": "INV-CONTOH-0002:1",
   "status": "PENDING"
+ },
+ "sms_delivery_report.json": {
+  "message_ref": "INV-CONTOH-0003:1",
+  "status_group": "DELIVERED",
+  "delivered": false,
+  "failed": false,
+  "error_code": "NO_ERROR",
+  "sms_count": 1
+ },
+ "sms_delivery_report_failed.json": {
+  "status_group": "UNDELIVERABLE",
+  "delivered": false,
+  "failed": false,
+  "error_code": "EC_ABSENT_SUBSCRIBER"
+ },
+ "sms_delivery_report_pending.json": {
+  "status_group": "PENDING",
+  "delivered": false,
+  "failed": false
+ },
+ "sms_send.json": {
+  "message_ref": "INV-CONTOH-0003:1",
+  "status": "PENDING",
+  "to": "6281200000001"
  }
 }

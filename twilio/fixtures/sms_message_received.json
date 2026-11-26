@@ -1,0 +1,17 @@
+{
+ "MessageSid": "SMcontoh0000000000000000000000004",
+ "AccountSid": "ACcontoh0000000000000000000000001",
+ "From": "+6281200000001",
+ "To": "+6281200000000",
+ "Body": "Ya",
+ "NumMedia": "0",
+ "confirmed": {
+  "status": "received",
+  "direction": "inbound",
+  "from": "+6281200000001",
+  "to": "+6281200000000",
+  "body": "Ya",
+  "error_code": null,
+  "error_message": null
+ }
+}

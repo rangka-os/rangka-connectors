@@ -29,6 +29,13 @@ API Business Protocol v3.9.0" document circulates on third-party sites; its orig
 Jatis's own site says onboarding takes 1 to 7 working days through its BSP setup; Verloop's integration post says Jatis
 gives customers the webhook and API documentation.
 
+## SMS (checked 27 Nov 2026)
+
+No public SMS API documentation was found. docs.jatismobile.com shows only the TD-Coster 3.0 WhatsApp Call book (no SMS pages), and a
+web search for a Jatis SMS or HTTP API reference returned only other providers. Jatis does sell SMS (jatismobile.id), but its API,
+authentication and delivery-report callback are not public, so no SMS action or trigger is guessed. Ask Jatis for the SMS HTTP API
+and DLR documents together with the WhatsApp set below.
+
 ## How to get access
 
 Contact Jatis Mobile (jatismobile.id) for BSP onboarding and ask for the current Coster External API documents for
@@ -36,7 +43,7 @@ WhatsApp (the full "TD_External API Coster Whatsapp" set, not only the Call adde
 
 ## What the connector would do
 
-Name its actions and triggers with the `whatsapp_` prefix (SMS joins later in the same connector):
+Name its actions and triggers with the `whatsapp_` prefix (SMS joins in the same connector with an `sms_` prefix once Jatis supplies its documents: `sms_send` and `sms_delivery_report`, with the flags constant false unless the DLR callback can be verified, rule 11):
 
 - `whatsapp_send_template`, and `whatsapp_send_text` if offered (24-hour window);
 - `whatsapp_message_received` and `whatsapp_message_status` with `delivered`, `read`, `failed` and a stable `message_ref`.

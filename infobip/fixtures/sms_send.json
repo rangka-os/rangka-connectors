@@ -1,0 +1,19 @@
+{
+ "bulkId": "BULK-CONTOH",
+ "messages": [
+  {
+   "messageId": "INV-CONTOH-0003:1",
+   "status": {
+    "groupId": 1,
+    "groupName": "PENDING",
+    "id": 26,
+    "name": "PENDING_ACCEPTED",
+    "description": "Message accepted, pending for delivery."
+   },
+   "destination": "6281200000001",
+   "details": {
+    "messageCount": 1
+   }
+  }
+ ]
+}

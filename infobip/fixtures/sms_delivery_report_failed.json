@@ -1,0 +1,62 @@
+{
+ "results": [
+  {
+   "bulkId": "BULK-CONTOH",
+   "messageId": "INV-CONTOH-0003:1",
+   "to": "6281200000001",
+   "sender": "InfoSMS",
+   "sentAt": "2026-11-27T10:00:00.000+0000",
+   "doneAt": "2026-11-27T10:00:03.000+0000",
+   "messageCount": 1,
+   "callbackData": "contoh",
+   "price": {
+    "pricePerMessage": 0,
+    "currency": "IDR"
+   },
+   "status": {
+    "id": 9,
+    "groupId": 3,
+    "groupName": "UNDELIVERABLE",
+    "name": "UNDELIVERABLE_NOT_DELIVERED",
+    "description": "Message undeliverable"
+   },
+   "error": {
+    "id": 9,
+    "name": "EC_ABSENT_SUBSCRIBER",
+    "description": "Absent subscriber",
+    "groupId": 1,
+    "groupName": "HANDSET_ERRORS",
+    "permanent": false
+   }
+  }
+ ],
+ "item": {
+  "bulkId": "BULK-CONTOH",
+  "messageId": "INV-CONTOH-0003:1",
+  "to": "6281200000001",
+  "sender": "InfoSMS",
+  "sentAt": "2026-11-27T10:00:00.000+0000",
+  "doneAt": "2026-11-27T10:00:03.000+0000",
+  "messageCount": 1,
+  "callbackData": "contoh",
+  "price": {
+   "pricePerMessage": 0,
+   "currency": "IDR"
+  },
+  "status": {
+   "id": 9,
+   "groupId": 3,
+   "groupName": "UNDELIVERABLE",
+   "name": "UNDELIVERABLE_NOT_DELIVERED",
+   "description": "Message undeliverable"
+  },
+  "error": {
+   "id": 9,
+   "name": "EC_ABSENT_SUBSCRIBER",
+   "description": "Absent subscriber",
+   "groupId": 1,
+   "groupName": "HANDSET_ERRORS",
+   "permanent": false
+  }
+ }
+}

@@ -1,0 +1,16 @@
+{
+ "CallSid": "CAcontoh0000000000000000000000005",
+ "AccountSid": "ACcontoh0000000000000000000000001",
+ "CallStatus": "ringing",
+ "From": "+6281200000000",
+ "To": "+6281200000001",
+ "Direction": "outbound-api",
+ "CallDuration": null,
+ "confirmed": {
+  "status": "ringing",
+  "direction": "outbound-api",
+  "from": "+6281200000000",
+  "to": "+6281200000001",
+  "duration": null
+ }
+}

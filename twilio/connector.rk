@@ -1,7 +1,10 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
 # Twilio, WhatsApp channel: send an approved template (Content Template Builder, ContentSid) or a free-form session
 # message through the Messages API, receive customers' messages, and follow delivery (sent, delivered, read, failed).
-# The folder is shared with the later SMS and voice point, so every WhatsApp action and trigger carries the whatsapp_ prefix.
+# The folder also holds SMS (sms_ prefix) and voice (voice_ prefix); WhatsApp actions and triggers carry whatsapp_.
+# SMS and voice docs: https://www.twilio.com/docs/messaging/api/message-resource (SMS), https://www.twilio.com/docs/voice/api/call-resource
+# (Calls.json: To, From, Twiml or Url, StatusCallback, StatusCallbackEvent; Fetch a call). Every status trigger confirms by fetching the
+# message or call (rule 11), and each has its own URL because Twilio takes a separate StatusCallback URL per channel (rule 12).
 # Docs: https://www.twilio.com/docs/whatsapp/api (send, session messages),
 # https://www.twilio.com/docs/content/send-templates-created-with-the-content-template-builder (ContentSid, ContentVariables),
 # https://www.twilio.com/docs/messaging/api/message-resource (create, fetch, status values),
@@ -27,7 +30,7 @@ name: twilio
 label: {id: Twilio}
 summary:
   id: Kirim pesan WhatsApp (template dan sesi 24 jam) lewat Twilio, terima pesan pelanggan dan pantau status terkirimnya.
-  en: Send WhatsApp template and 24-hour session messages through Twilio, receive customer messages and follow delivery.
+  en: Send WhatsApp template and 24-hour session messages, SMS and voice calls through Twilio, receive customer messages and follow delivery.
 category: messaging
 icon: whatsapp-line
 version: 0.1.0
@@ -50,6 +53,12 @@ auth:
       label: {id: Nomor pengirim WhatsApp}
       required: true
       help: {id: 'Sender WhatsApp yang sudah disetujui, format E.164 tanpa awalan whatsapp:, misalnya +6281200000000'}
+    - name: sms_from
+      label: {id: Nomor pengirim SMS}
+      help: {id: 'Nomor Twilio pengirim SMS, E.164. Kosongkan bila SMS memakai Messaging Service (input messaging_service_sid)'}
+    - name: voice_from
+      label: {id: Nomor pemanggil suara}
+      help: {id: 'Nomor Twilio atau caller ID terverifikasi untuk voice_call, E.164'}
 triggers:
   # Sender settings > "When a message comes in". Fields: https://www.twilio.com/docs/messaging/guides/webhook-request
   - name: whatsapp_message_received
@@ -87,6 +96,61 @@ triggers:
       delivered: "confirmed.status == 'delivered' || confirmed.status == 'read'"
       read: "confirmed.status == 'read'"
       failed: "confirmed.status == 'failed' || confirmed.status == 'undelivered'"
+  # SMS, sender "When a message comes in" (or the Messaging Service's incoming URL). Same form fields as WhatsApp, without
+  # the whatsapp: prefix. https://www.twilio.com/docs/messaging/guides/webhook-request
+  - name: sms_message_received
+    label: {id: SMS masuk (Twilio)}
+    via: webhook
+    confirm:
+      action: get_message
+      input: {message_sid: MessageSid}
+    emit:
+      message_ref: MessageSid
+      from: confirmed.from
+      to: confirmed.to
+      text: confirmed.body
+      kind: "NumMedia != '0' ? 'media' : 'text'"
+      delivered: "false == true"
+      read: "false == true"
+      failed: "false == true"
+  # SMS StatusCallback: URL of the sender, the Messaging Service or of one message (StatusCallback on sms_send).
+  # Posts MessageSid, MessageStatus (queued, sent, delivered, undelivered, failed), ErrorCode. Confirmed like WhatsApp.
+  # https://www.twilio.com/docs/messaging/guides/track-outbound-message-status
+  - name: sms_message_status
+    label: {id: Status SMS terkirim (Twilio)}
+    via: webhook
+    confirm:
+      action: get_message
+      input: {message_sid: MessageSid}
+    emit:
+      message_ref: MessageSid
+      status: confirmed.status
+      to: confirmed.to
+      error_code: confirmed.error_code
+      error: confirmed.error_message
+      delivered: "confirmed.status == 'delivered'"
+      failed: "confirmed.status == 'failed' || confirmed.status == 'undelivered'"
+  # Voice StatusCallback of a call made with voice_call (or the number's status callback). Posts CallSid, CallStatus,
+  # CallDuration, From, To, Direction. The call is fetched by CallSid with the account's credentials (get_call), as
+  # messages are; the Call resource is eventually consistent, so a very early read can lag the posted status.
+  # https://www.twilio.com/docs/voice/api/call-resource , https://www.twilio.com/docs/voice/twiml#twilios-request-to-your-application
+  - name: voice_call_status
+    label: {id: Status panggilan suara (Twilio)}
+    via: webhook
+    confirm:
+      action: get_call
+      input: {call_sid: CallSid}
+    emit:
+      call_ref: CallSid
+      status: confirmed.status
+      direction: confirmed.direction
+      from: confirmed.from
+      to: confirmed.to
+      duration_seconds: confirmed.duration
+      # completed = answered and ended normally; the other end states are the ways a call fails to connect
+      answered: "confirmed.status == 'in-progress' || confirmed.status == 'completed'"
+      completed: "confirmed.status == 'completed'"
+      failed: "confirmed.status == 'busy' || confirmed.status == 'failed' || confirmed.status == 'no-answer' || confirmed.status == 'canceled'"
 actions:
   # https://www.twilio.com/docs/content/send-templates-created-with-the-content-template-builder
   - name: whatsapp_send_template
@@ -161,6 +225,83 @@ actions:
       body: body
       error_code: error_code
       error_message: error_message
+  # https://www.twilio.com/docs/messaging/api/message-resource#create-a-message-resource
+  # From is the SMS sender number (auth.sms_from) or, when the account uses a Messaging Service, the service SID.
+  - name: sms_send
+    label: {id: Kirim SMS}
+    request:
+      method: POST
+      url: https://api.twilio.com/2010-04-01/Accounts/{auth.account_sid}/Messages.json
+      headers: {Content-Type: application/x-www-form-urlencoded}
+      body:
+        From: '{auth.sms_from}'
+        MessagingServiceSid: '{input.messaging_service_sid}'
+        To: '{input.to}'
+        Body: '{input.text}'
+        StatusCallback: '{input.status_callback}'
+    input:
+      - {name: to, type: phone, required: true, help: {id: 'Nomor tujuan E.164, misalnya +6281200000001'}}
+      - {name: text, type: text, required: true}
+      - {name: messaging_service_sid, type: data, help: {id: 'SID Messaging Service (MG...) bila tidak memakai nomor pengirim tetap'}}
+      - {name: idempotency_key, type: data}
+      - {name: status_callback, type: data, help: {id: 'URL /hooks/<org>/twilio/sms_message_status'}}
+    output:
+      message_ref: sid
+      status: status
+      to: to
+      error_code: error_code
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 500, 502, 503]
+    idempotency: input.idempotency_key
+  # https://www.twilio.com/docs/voice/api/call-resource#create-a-call-resource
+  # Either Twiml (inline, up to 4000 characters) or Url (TwiML fetched from there); Twiml is ignored when both are given.
+  - name: voice_call
+    label: {id: Buat panggilan suara}
+    request:
+      method: POST
+      url: https://api.twilio.com/2010-04-01/Accounts/{auth.account_sid}/Calls.json
+      headers: {Content-Type: application/x-www-form-urlencoded}
+      body:
+        From: '{auth.voice_from}'
+        To: '{input.to}'
+        Twiml: '{input.twiml}'
+        Url: '{input.twiml_url}'
+        Timeout: '{input.timeout}'
+        StatusCallback: '{input.status_callback}'
+        StatusCallbackEvent: '{input.status_callback_event}'
+    input:
+      - {name: to, type: phone, required: true}
+      - {name: twiml, type: text, help: {id: 'TwiML langsung, misalnya <Response><Say>Halo</Say></Response>'}}
+      - {name: twiml_url, type: data, help: {id: 'URL yang mengembalikan TwiML; dipakai bila twiml kosong'}}
+      - {name: timeout, type: data, help: {id: 'Detik dering sebelum dianggap tidak diangkat (default 60, maks 600)'}}
+      - {name: status_callback, type: data, help: {id: 'URL /hooks/<org>/twilio/voice_call_status'}}
+      - {name: status_callback_event, type: data, help: {id: 'initiated, ringing, answered, completed (kosong: hanya completed)'}}
+      - {name: idempotency_key, type: data}
+    output:
+      call_ref: sid
+      status: status
+      to: to
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 500, 502, 503]
+    idempotency: input.idempotency_key
+  # https://www.twilio.com/docs/voice/api/call-resource#fetch-a-call-resource
+  - name: get_call
+    label: {id: Ambil panggilan Twilio}
+    request:
+      method: GET
+      url: https://api.twilio.com/2010-04-01/Accounts/{auth.account_sid}/Calls/{input.call_sid}.json
+    input:
+      - {name: call_sid, type: data, required: true, help: {id: 'SID panggilan (CA...)'}}
+    output:
+      status: status
+      direction: direction
+      from: from
+      to: to
+      duration: duration
 limits:
   note: {id: 'Pesan di luar jendela 24 jam wajib memakai template yang disetujui Meta. Tarif per pesan dari Twilio dan Meta.'}
 experimental:
