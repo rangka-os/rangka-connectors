@@ -1,10 +1,13 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
 # Box Platform API (https://developer.box.com/reference/): make folders, list a folder, read a file, create a shared
-# link, watch the user's events. Auth: OAuth 2.0 (https://developer.box.com/guides/authentication/oauth2/). The kernel stores
-# an owner-pasted access and refresh token and refreshes at the fixed auth.token_url (https://api.box.com/oauth2/token,
-# form: grant_type=refresh_token, client_id, client_secret); it does not run the consent screen. Box refresh tokens are
-# single use: every refresh answers a new refresh_token, and oauth.go saves a rotated one, so the owner pastes the pair once.
-# Client credentials grant and JWT app auth (enterprise service accounts) are not supported by the kernel.
+# link, watch the service account's events. Auth: OAuth 2.0 client credentials grant (CCG, a Server Authentication app,
+# https://developer.box.com/guides/authentication/client-credentials/, read 28 Nov 2026): the kernel posts
+# grant_type=client_credentials, client_id, client_secret, box_subject_type=enterprise and box_subject_id=<enterprise id> to
+# https://api.box.com/oauth2/token and keeps the 60 minute token (no refresh token is issued). Chosen over JWT app auth
+# (https://developer.box.com/guides/authentication/jwt/without-sdk/: RS256 assertion with a downloaded key that Box encrypts and
+# the owner would have to decrypt first, max 60 s lifetime): both give the app's Service Account, CCG needs only the id and
+# secret. A connector holds one grant, so the earlier user-consent refresh-token route is no longer offered here; the app acts
+# as its Service Account, which sees only the folders shared (collaborated) with it.
 # Uploading file bytes (POST https://upload.box.com/api/2.0/files/content) is multipart/form-data with an "attributes" JSON
 # part and the file: upload_file sends it with request.encoding: multipart (rangka-os contract 0083, the release carrying it
 # is required) and the file as an attachment id.
@@ -32,22 +35,31 @@ docs: https://developer.box.com/reference/
 hosts: [api.box.com, upload.box.com]
 auth:
   type: oauth2
+  grant: client_credentials
   token_url: https://api.box.com/oauth2/token
+  token_params: {box_subject_type: enterprise, box_subject_id: '{auth.enterprise_id}'}
   fields:
     - name: client_id
       label: {id: Client ID}
-      help: {id: 'Box Developer Console > aplikasi Anda > Configuration (OAuth 2.0 with Client Credentials: pilih User Authentication)'}
+      required: true
+      help: {id: 'Box Developer Console > aplikasi Server Authentication (Client Credentials Grant) > Configuration'}
     - name: client_secret
       label: {id: Client secret}
       secret: true
+      required: true
+    - name: enterprise_id
+      label: {id: Enterprise ID}
+      required: true
+      help: {id: 'Developer Console > aplikasi Anda > General Settings > Enterprise ID'}
     - name: access_token
       label: {id: Access token}
       secret: true
-      help: {id: 'Didapat setelah pemilik menyetujui aplikasi (berlaku sekitar 1 jam)'}
-    - name: refresh_token
-      label: {id: Refresh token}
-      secret: true
-      help: {id: 'Sekali pakai: Box memberi yang baru setiap refresh dan Rangka menyimpannya'}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel (berlaku 60 menit); jangan diisi'}
+    - name: expires_at
+      label: {id: Berlaku sampai}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel'}
 triggers:
   # https://developer.box.com/reference/get-events/
   - name: event_occurred
