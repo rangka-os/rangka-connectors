@@ -72,6 +72,24 @@ triggers:
       trashed: item.trashed
       modified_time: item.modifiedTime
       web_view_link: item.webViewLink
+  # Push notifications (https://developers.google.com/drive/api/guides/push, rangka-os contract 0086): the notification has NO body and carries everything in headers
+  # (body: none). verify checks the channel token Google echoes in X-Goog-Channel-Token against the auth field channel_token
+  # (a shared secret, constant-time). Google sends no signature and no timestamp, so there is no freshness window; the
+  # notification carries no data of its own, so a flow then reads the changes (list_changes / list_events with its stored
+  # token) and a forged push can at worst start an extra read. emit uses the per-delivery counter X-Goog-Message-Number so
+  # a repeated "changed" is not dropped as a duplicate. The first message after the channel opens has resource_state
+  # sync: flows ignore it. Register /hooks/<org>/google_drive/push_received as the channel address (https only).
+  - name: push_received
+    label: {id: Drive memberi tahu ada perubahan (push)}
+    via: webhook
+    body: none
+    verify: {header: X-Goog-Channel-Token, equals: channel_token}
+    emit:
+      message_ref: "headers['x-goog-channel-id'] + ':' + headers['x-goog-message-number']"
+      resource_state: "headers['x-goog-resource-state']"
+      channel_id: "headers['x-goog-channel-id']"
+      resource_id: "headers['x-goog-resource-id']"
+      changed: "'x-goog-changed' in headers ? headers['x-goog-changed'] : null"
 actions:
   # https://developers.google.com/drive/api/reference/rest/v3/files/create (metadata only; a folder is the MIME type
   # application/vnd.google-apps.folder). Scope: drive.file.
@@ -355,16 +373,5 @@ experimental:
       start: POST https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable with the JSON metadata; the session URI is in the Location response header (the kernel cannot read response headers)
       send: PUT the bytes (binary body) to the session URI, in chunks for large files
     needs: multipart/related bodies, access to a response header and chunked bodies (contract 0083 covers neither)
-  # The push notification. Header-only (empty body), so the trigger needs the kernel to expose request headers to emit.
-  push_received:
-    via: webhook
-    verify: {header: X-Goog-Channel-Token, equals: auth.channel_token}
-    url: /hooks/<org>/google_drive/push_received
-    emit:
-      message_ref: header X-Goog-Channel-ID + ':' + header X-Goog-Message-Number
-      resource_state: header X-Goog-Resource-State
-      changed: header X-Goog-Changed
-    note: after a push a flow calls list_changes from its stored token; the first message after watch has resource_state sync
-    needs: emit from request headers; until then use the files_modified poll
 limits:
   note: {id: 'Kuota Drive API per proyek dan pengguna; 429 dicoba ulang. Kanal push berumur paling lama 1 minggu.'}

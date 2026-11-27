@@ -61,5 +61,15 @@
     "parents": [
       "1contohFolder01"
     ]
+  },
+  "push_received.json": {
+    "message_ref": "a1b2c3d4-0000-0000-0000-000000000001:7",
+    "resource_state": "update",
+    "changed": "content,properties"
+  },
+  "push_received_sync.json": {
+    "message_ref": "a1b2c3d4-0000-0000-0000-000000000001:1",
+    "resource_state": "sync",
+    "changed": null
   }
 }

@@ -19,7 +19,8 @@ account yet.
 Scopes are prefixed `https://www.googleapis.com/auth/`. The smallest set for everything here:
 `calendar.events`, `calendar.calendarlist.readonly`, `calendar.freebusy`.
 
-Trigger (one; push is not supported yet, see below):
+Triggers:
+- `calendar_changed` (webhook, push notification of `events.watch`; requires the rangka-os release carrying contract 0086). The push has no body and no event data; the trigger reads the `X-Goog-*` headers and checks `X-Goog-Channel-Token` against the `channel_token` field (constant-time; Google sends no signature or timestamp). Register `/hooks/<org>/google_calendar/calendar_changed` as the channel address (https only) and open the channel yourself with the same token (the kernel refuses a secret in a request body). The first message has `resource_state: sync`; a flow then calls `list_events` with its stored sync token. Channels live 7 days.
 - `event_changed` (poll, every 5 minutes): the same read on a timer, using `next_sync_token` as cursor. Works today without a
   public HTTPS address. Emits one event per changed event; a deletion has `cancelled: true` (only `event_id` is certain).
   Key a change on `event_id` plus `etag`; a deletion has only `event_id` (etag and the rest are null).
@@ -64,14 +65,7 @@ delete from rk_poll_cursors where org_id = '<org>' and connector = 'google_calen
 
 ## Needs from the kernel
 
-- **Push notifications (events.watch) are experimental** (`experimental.push`): the trigger `calendar_changed` and the
-  actions `watch_events` and `stop_channel` are described there and not declared, because they could never run:
-  - Calendar's notification body is empty and the kernel answers 400 "body is not JSON": an empty body must be read as `{}`.
-  - The state is only in headers (`X-Goog-Resource-State`, `X-Goog-Channel-ID`, `X-Goog-Message-Number`): emit must read headers.
-  - Identical empty bodies are dropped as duplicates: dedupe would have to use `channel id:message number`.
-  - The channel token (`X-Goog-Channel-Token`, verified with `header/equals`) is a shared secret that Google takes in the
-    `events.watch` request body; the validator refuses a secret auth field in a body (`secret_misplaced`).
-  Notifications carry no event data anyway: a flow would still call `list_events` with the stored sync token.
+- **Opening the push channel** (`experimental.push`): `watch_events` and `stop_channel` are not declared, because the channel token (a secret) goes in the request body, which the kernel refuses (`secret_misplaced`); the owner opens the channel outside Rangka.
 - **Consent flow** (authorization-code with `access_type=offline`) is not run by the kernel (`experimental.consent`).
 - **410 on an expired sync token**: the poll should clear its cursor itself (`experimental.on_error`); see above for the manual reset.
 - Owner-entered values (the calendar id) are non-secret auth fields, as the kernel fills settings only from defaults.

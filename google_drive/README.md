@@ -33,16 +33,16 @@ cursor (see `experimental.changes_poll`). `get_start_page_token` and `list_chang
 its own token.
 
 ## Webhook URL
-`watch_changes` can open a push channel, but its notification has no body and the kernel cannot read headers yet, so
-there is no live webhook trigger (see below). Use the poll. When the kernel supports it, register
-`/hooks/<org>/google_drive/push_received` as the channel address (https only), with `channel_token` as the token.
+`/hooks/<org>/google_drive/push_received` is the channel address for `watch_changes` (https only), with `channel_token` as the
+token; the same value goes into the `channel_token` auth field. Requires the rangka-os release carrying contract 0086.
+The push has no body; the trigger reads the headers (`X-Goog-Resource-State`, `X-Goog-Channel-ID`, `X-Goog-Message-Number`,
+`X-Goog-Changed`) and checks `X-Goog-Channel-Token` against `channel_token` (constant-time). Google sends no signature and no
+timestamp: the token is the only check, and a push carries no file data, so a flow then reads the changes itself. The first
+message after the channel opens has `resource_state: sync`; flows ignore it. `message_ref` is channel id + message number.
 
 ## Needs from the kernel
 - OAuth consent flow (authorization code) so the owner does not paste tokens; the kernel only refreshes.
 - `multipart/related` request bodies (`uploadType=multipart`), and for `uploadType=resumable` reading the `Location` response header and chunked bodies. Uploads up to 5 MB go through `upload_file` plus `update_file_metadata`; the rest is under `experimental.upload`.
-- Request headers available to `emit` (`X-Goog-Message-Number`, `X-Goog-Resource-State`, `X-Goog-Changed`). The channel
-  token check (`verify: header X-Goog-Channel-Token equals auth.channel_token`) already works, but without header emit every
-  push would look identical and be dropped as a duplicate. Declared in `experimental.push_received`.
 - A channel lives at most one week (changes) and is not renewed by Google: a scheduled flow calls `watch_changes` again.
 - Seeding a poll cursor (call `get_start_page_token` when the cursor is null, or read an owner value in a poll input) to enable the changes poll.
 - Auth secrets cannot be placed in a request body, so `watch_changes` takes the channel token as an input.

@@ -58,6 +58,10 @@ auth:
       secret: true
       required: true
       help: {id: 'Dari persetujuan dengan access_type=offline. Lihat README'}
+    - name: channel_token
+      label: {id: Token kanal push}
+      secret: true
+      help: {id: 'Teks acak (maks 256 karakter), sama dengan token di events.watch; dikirim Google di X-Goog-Channel-Token'}
     - name: calendar_id
       label: {id: ID kalender yang disinkronkan}
       required: true
@@ -102,6 +106,24 @@ triggers:
       updated: item.updated
       ical_uid: item.iCalUID
       rangka_ref: item.extendedProperties.private.rangka_ref
+  # Push notifications (https://developers.google.com/workspace/calendar/api/guides/push, rangka-os contract 0086): the notification has NO body and carries everything in headers
+  # (body: none). verify checks the channel token Google echoes in X-Goog-Channel-Token against the auth field channel_token
+  # (a shared secret, constant-time). Google sends no signature and no timestamp, so there is no freshness window; the
+  # notification carries no data of its own, so a flow then reads the changes (list_changes / list_events with its stored
+  # token) and a forged push can at worst start an extra read. emit uses the per-delivery counter X-Goog-Message-Number so
+  # a repeated "changed" is not dropped as a duplicate. The first message after the channel opens has resource_state
+  # sync: flows ignore it. Register /hooks/<org>/google_calendar/calendar_changed as the channel address (https only).
+  - name: calendar_changed
+    label: {id: Kalender Google memberi tahu ada perubahan (push)}
+    via: webhook
+    body: none
+    verify: {header: X-Goog-Channel-Token, equals: channel_token}
+    emit:
+      message_ref: "headers['x-goog-channel-id'] + ':' + headers['x-goog-message-number']"
+      resource_state: "headers['x-goog-resource-state']"
+      channel_id: "headers['x-goog-channel-id']"
+      resource_id: "headers['x-goog-resource-id']"
+      changed: "'x-goog-changed' in headers ? headers['x-goog-changed'] : null"
 actions:
   # https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/list
   - name: list_calendars
@@ -328,25 +350,10 @@ limits:
   rate: 600 requests per minute per user per project, 10000 per minute per project (sliding window)
   note: {id: 'Lewat kuota: 403/429 usageLimits, ulangi dengan backoff. Saluran notifikasi mati sendiri (7 hari)'}
 experimental:
-  # Not read by the kernel. Push notifications: https://developers.google.com/workspace/calendar/api/guides/push
-  # The notification carries NO event data and an empty body; it only says "changed". Until the kernel accepts it, do not
-  # register a channel: nothing would run.
+  # Not read by the kernel. Opening and closing the channel (the trigger calendar_changed receives what it sends). The secret
+  # channel token goes in the events.watch request body, which the validator refuses (secret_misplaced): the owner opens the
+  # channel outside Rangka with the same value as the channel_token field (README).
   push:
-    # Trigger the kernel must be able to host (the hook URL /hooks/<org>/google_calendar/calendar_changed is the channel address).
-    trigger:
-      name: calendar_changed
-      via: webhook
-      verify: {header: X-Goog-Channel-Token, equals: auth.channel_token}
-      emit:
-        source: "'google_calendar'"
-        resource_state: '{header.X-Goog-Resource-State}'
-        channel_id: '{header.X-Goog-Channel-ID}'
-        resource_id: '{header.X-Goog-Resource-ID}'
-        message_ref: '{header.X-Goog-Channel-ID}:{header.X-Goog-Message-Number}'
-    # Kernel needs: read an empty body as {} (webhook.go answers 400 "body is not JSON"); emit request headers; dedupe by
-    # message_ref (identical empty bodies would otherwise count as duplicates after the first); and allow a secret auth
-    # field (the channel token, a shared secret) in a request body, which the validator refuses (secret_misplaced).
-    auth_field: {name: channel_token, secret: true, generate: true}
     # resource_state: sync (channel opened) | exists (a change) | not_exists. A flow then runs list_events with its stored sync token.
     actions:
       # POST https://www.googleapis.com/calendar/v3/calendars/{calendar_id}/events/watch
