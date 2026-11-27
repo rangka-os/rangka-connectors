@@ -1,8 +1,9 @@
 # freshdesk: Freshdesk tickets
 
-**BLOCKED until the kernel supports a per-account host.** Every Freshdesk account is at `https://<domain>.freshdesk.com`; the
-connector declares no `hosts:`, so the kernel will refuse to send the API key. Status: **Spec**, checked against synthetic
-fixtures only (no Freshdesk account).
+Every Freshdesk account is at `https://<domain>.freshdesk.com`; `hosts:` carries that pattern, so the API key goes only to the
+account entered in `domain`. **Requires the rangka-os release carrying contract 0082** (per-account hosts). Status: **Spec**,
+checked against synthetic fixtures only (no Freshdesk account). Still experimental: Basic auth with a fixed password and a poll
+over a top-level array.
 
 ## What it covers
 
@@ -34,11 +35,13 @@ Freshdesk does not sign webhooks, so the check is a shared token (rule 11: the f
 Profile Settings > Your API Key. Build the pasted credential without typing the key on a command line; run this, enter the key at the first
 prompt and `X` at the second, then clear the terminal:
 `read -rs U; read -rs P; printf '%s:%s' "$U" "$P" | base64 -w0; unset U P`
-Fill `domain` and paste the output into `basic_credentials`.
+Fill `domain` with the account name only (`toko-contoh` for `toko-contoh.freshdesk.com`, no `https://`, no `.freshdesk.com`)
+and paste the output into `basic_credentials`. Fill `domain` first: a key cannot be saved before the account is set.
+Changing `domain` later deletes the stored keys (they belong to the account they were entered for), so enter them again. Keys
+are saved for the account shown in the form.
 
 ## Needs from the kernel
 
-- **Per-account host (blocks the connector)**: `*.freshdesk.com` or an auth-derived host (`experimental.hosts_needed`).
 - **Basic auth with a fixed password X** (`experimental.basic_user`).
 - **Poll over a top-level array**: `GET /api/v2/tickets?updated_since=...` answers a bare JSON array, which a poll cannot walk, so there is
   no poll trigger (`experimental.poll_updated`).

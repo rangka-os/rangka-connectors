@@ -10,10 +10,9 @@
 #   webhook from automation rules https://support.freshdesk.com/en/support/solutions/articles/132589 and
 #                                 https://support.freshdesk.com/en/support/solutions/articles/50000009511-automation-examples-using-webhooks
 #
-# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-ACCOUNT HOST: every Freshdesk account is at https://<domain>.freshdesk.com and
-# there is no shared API host. The kernel matches a request host exactly against hosts: and refuses to send a secret to a
-# host it cannot match, so this connector declares NO hosts: (same gap as infobip, see experimental.hosts_needed). The
-# owner enters the domain as the auth field domain.
+# Account host: every Freshdesk account is at https://<domain>.freshdesk.com. hosts: lists that pattern (rangka-os contract
+# 0082), so the kernel sends the API key only to the one account the owner entered in the auth field domain. Changing domain
+# deletes the stored keys; they are saved for the account shown. Needs the rangka-os release carrying contract 0082.
 #
 # Auth: the API key is the Basic user name and any text (X) the password, base64-encoded in the Authorization header
 # (https://developer.freshdesk.com/api/#authentication). The kernel's basic auth cannot build `KEY:X` itself, so the owner
@@ -31,20 +30,22 @@
 name: freshdesk
 label: {id: Freshdesk}
 summary:
-  id: Buat tiket dari faktur, balas, beri catatan, baca status dan terima pembaruan tiket Freshdesk. Terblokir host per akun.
-  en: Open tickets from an invoice, reply, add notes, read status, get updates in Freshdesk. Blocked by per-account host.
+  id: Buat tiket dari faktur, balas, beri catatan, baca status dan terima pembaruan tiket Freshdesk.
+  en: Open tickets from an invoice, reply, add notes, read status, get updates in Freshdesk.
 category: operations
 icon: customer-service-2-line
 version: 0.1.0
 vendor: Freshworks
 docs: https://developer.freshdesk.com/api/
+hosts:
+  - '{auth.domain}.freshdesk.com'
 auth:
   type: token
   fields:
     - name: domain
       label: {id: Domain Freshdesk, en: Freshdesk domain}
       required: true
-      help: {id: 'Bagian depan alamat Freshdesk, mis. toko-contoh untuk toko-contoh.freshdesk.com (tanpa https://)'}
+      help: {id: 'Hanya nama akun. Contoh: toko-contoh untuk toko-contoh.freshdesk.com. Tanpa https://. Mengubahnya menghapus kunci tersimpan.'}
     - name: basic_credentials
       label: {id: Kredensial API (base64), en: API credentials (base64)}
       secret: true
@@ -175,7 +176,6 @@ limits:
   rate: 'per menit sesuai paket Freshdesk; 429 membawa Retry-After (akun uji 50 per menit)'
   note: {id: 'Tanpa kunci idempotensi: pembuatan tiket hanya dicoba ulang pada 429'}
 experimental:
-  hosts_needed: a wildcard (*.freshdesk.com) or an auth-derived host in hosts:, because every account has its own domain
   basic_user: Basic auth with the API key as the user name and the fixed password X (replaces the pasted basic_credentials)
   poll_updated:
     # https://developer.freshdesk.com/api/#list_all_tickets : GET /api/v2/tickets?updated_since=<ISO time>&order_by=updated_at
