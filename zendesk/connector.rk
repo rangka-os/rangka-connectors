@@ -17,11 +17,13 @@
 # `<email>/token:<token>` itself, so the owner pastes base64("<email>/token:<api_token>") into basic_credentials and the
 # header carries it (README gives a command that keeps the token out of shell history).
 #
-# Webhook (not a trigger here): Zendesk signs every webhook with X-Zendesk-Webhook-Signature =
-# base64(HMAC-SHA256(secret, X-Zendesk-Webhook-Signature-Timestamp + raw body)). The kernel's signature lines are joined
-# with "\n" and can only name a digest of the body, never the raw body, so "timestamp + body" with nothing between them is
-# not expressible. Under rule 11 no webhook trigger is declared; the poll below is the supported way to see changes and the
-# webhook is described under experimental.webhook_verify.
+# Webhook (rangka-os contract 0086): Zendesk signs every webhook with X-Zendesk-Webhook-Signature =
+# base64(HMAC-SHA256(secret, X-Zendesk-Webhook-Signature-Timestamp + raw body)). verify.signature signs
+# "{header.X-Zendesk-Webhook-Signature-Timestamp}{body.raw}" (timestamp first, nothing between) with the webhook's signing
+# secret. Zendesk documents no tolerance and no timestamp format; the sample shows an RFC 3339 time, so the trigger reads
+# it as rfc3339 and refuses one more than 15 minutes off. If a sandbox shows another format, drop timestamp and max_age.
+# The body is the JSON the owner writes in the trigger or automation that calls the webhook (README gives it), so the
+# fields are the owner's own and are covered by the signature.
 #
 # Poll: the cursor-based incremental export. The first poll sends start_time (00:00 UTC of today, which Zendesk requires to
 # be at least a minute old), later polls send the cursor from the last answer. Zendesk allows 10 requests a minute on this
@@ -52,6 +54,10 @@ auth:
       secret: true
       required: true
       help: {id: 'base64 dari "email/token:API_TOKEN" (Admin Center > APIs > Zendesk API). Cara membuatnya ada di README'}
+    - name: signing_secret
+      label: {id: Signing secret webhook, en: Webhook signing secret}
+      secret: true
+      help: {id: 'Admin Center > Apps and integrations > Webhooks > webhook > Reveal secret. Dipakai untuk memeriksa tanda tangan'}
 triggers:
   # https://developer.zendesk.com/api-reference/ticketing/ticket-management/incremental_exports/
   - name: ticket_changed
@@ -74,6 +80,32 @@ triggers:
       priority: item.priority
       solved: "item.status == 'solved' || item.status == 'closed'"
       updated_at: item.updated_at
+  # The Zendesk webhook (Admin Center > Webhooks) called by a trigger or automation with this JSON body (README):
+  # {"ticket_id": "{{ticket.id}}", "external_id": "{{ticket.external_id}}", "subject": "{{ticket.title}}",
+  #  "status": "{{ticket.status}}", "priority": "{{ticket.priority}}", "updated_at": "{{ticket.updated_at_with_timestamp}}"}
+  # Register /hooks/<org>/zendesk/ticket_webhook.
+  - name: ticket_webhook
+    label: {id: Webhook tiket Zendesk, en: Zendesk ticket webhook}
+    via: webhook
+    verify:
+      signature:
+        header: X-Zendesk-Webhook-Signature
+        message: '{header.X-Zendesk-Webhook-Signature-Timestamp}{body.raw}'
+        alg: hmac-sha256
+        key: signing_secret
+        encoding: base64
+        timestamp: '{header.X-Zendesk-Webhook-Signature-Timestamp}'
+        timestamp_format: rfc3339
+        max_age: 15m
+    emit:
+      ticket_ref: ticket_id
+      ticket_id: ticket_id
+      external_id: external_id
+      subject: subject
+      status: status
+      priority: priority
+      solved: "status == 'solved' || status == 'closed'"
+      updated_at: updated_at
 actions:
   # https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/#create-ticket : 201, the ticket in `ticket`
   - name: create_ticket
@@ -174,14 +206,3 @@ limits:
   note: {id: 'Tanpa kunci idempotensi: pembuatan tiket hanya dicoba ulang pada 429'}
 experimental:
   basic_user: Basic auth with the user name "<email>/token" built from two auth fields (replaces the pasted basic_credentials)
-  webhook_verify:
-    # https://developer.zendesk.com/documentation/webhooks/verifying/
-    header: X-Zendesk-Webhook-Signature
-    timestamp_header: X-Zendesk-Webhook-Signature-Timestamp
-    signed_payload: '{timestamp header}{raw body}, concatenated with nothing between them'
-    alg: hmac-sha256
-    encoding: base64
-    key: the webhook's signing secret (shown after the webhook is created)
-    needs: a raw-body placeholder in verify.signature.lines, or a way to join lines without "\n"
-  webhook_flags:
-    solved: "body.status == 'solved' || body.status == 'closed'"

@@ -36,10 +36,21 @@ Zendesk has no idempotency key for ticket creation: creates retry on 429 only.
 ## Needs from the kernel
 
 - **Basic auth with a built user name** `<email>/token` (`experimental.basic_user`).
-- **Webhook signature** (no webhook trigger is declared, rule 11): Zendesk sends `X-Zendesk-Webhook-Signature` =
-  base64(HMAC-SHA256(secret, timestamp header + raw body)) with the timestamp in `X-Zendesk-Webhook-Signature-Timestamp`.
-  Signature `lines` are joined with a newline and can name only a digest of the body, so timestamp + raw body is not
-  expressible (`experimental.webhook_verify`). The poll is the supported route meanwhile.
+
+## Webhook (requires the rangka-os release carrying contract 0086)
+
+`ticket_webhook` takes a Zendesk webhook. Create the webhook in Admin Center > Apps and integrations > Webhooks (endpoint
+`https://<your site>/hooks/<org>/zendesk/ticket_webhook`, method POST, JSON), reveal its signing secret and put it in
+`signing_secret`. Then add a trigger or automation that calls it with the body:
+
+    {"ticket_id": "{{ticket.id}}", "external_id": "{{ticket.external_id}}", "subject": "{{ticket.title}}",
+     "status": "{{ticket.status}}", "priority": "{{ticket.priority}}", "updated_at": "{{ticket.updated_at_with_timestamp}}"}
+
+The signature is checked: base64 HMAC-SHA256 of `X-Zendesk-Webhook-Signature-Timestamp` followed by the raw body. Zendesk
+documents no tolerance and no timestamp format, so the connector reads the timestamp as RFC 3339 and refuses one more
+than 15 minutes off; if a sandbox shows another form, remove `timestamp` and `max_age`. `solved` comes from the signed body.
+The poll `ticket_changed` stays available. Like the rest of the connector, the webhook is blocked by the per-account host
+only for API calls; receiving works without it.
 
 ## Sources
 

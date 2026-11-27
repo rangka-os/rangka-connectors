@@ -31,5 +31,7 @@
   "add_comment.json": {
     "ticket_ref": 4101,
     "status": "open"
-  }
+  },
+  "ticket_webhook.json": {"ticket_ref": "4101", "solved": false},
+  "ticket_webhook_solved.json": {"ticket_ref": "4101", "solved": true}
 }
