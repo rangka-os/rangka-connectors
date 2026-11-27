@@ -3,10 +3,13 @@
 # Docs: https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/tabledata/insertAll (streaming insert),
 #       https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/jobs/query (synchronous query),
 #       https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/jobs/getQueryResults (next pages).
-# Auth: OAuth2 with a pasted access/refresh token (user consent), refreshed at https://oauth2.googleapis.com/token.
-# Scopes: insert_rows needs https://www.googleapis.com/auth/bigquery.insertdata (or bigquery, cloud-platform);
-#         run_query and get_query_results need https://www.googleapis.com/auth/bigquery.readonly (or bigquery, cloud-platform).
-# Service-account JWT signing, the usual warehouse set-up, is not in the 0.5 kernel: experimental.service_account (README).
+# Auth: a service account key, the usual warehouse set-up, run by the kernel as an OAuth 2.0 JWT bearer grant (contract 0084):
+# it signs an RS256 JWT with the key, posts it with grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer to
+# https://oauth2.googleapis.com/token and keeps the Bearer token (flow and claims read 28 Nov 2026 on
+# https://developers.google.com/identity/protocols/oauth2/service-account). The owner pastes the key file as downloaded (iss
+# and kid come from it). Scope: https://www.googleapis.com/auth/bigquery (covers insert_rows and the queries); the service
+# account needs the roles bigquery.dataEditor on the dataset and bigquery.jobUser on the project. A connector holds one grant,
+# so the earlier user refresh-token route is no longer offered here.
 # Idempotency: insertAll rows carry an insertId, Google's best-effort dedupe (about one minute window). The docs themselves do
 #   not recommend relying on it and point to the BigQuery Storage Write API for exactly-once; that API is gRPC, so it is out of
 #   reach of this connector. Use the document name as insertId and also keep a unique key in the table so a SQL job can dedupe.
@@ -29,22 +32,27 @@ docs: https://docs.cloud.google.com/bigquery/docs/reference/rest/v2
 hosts: [bigquery.googleapis.com, oauth2.googleapis.com]
 auth:
   type: oauth2
+  grant: jwt_bearer
   token_url: https://oauth2.googleapis.com/token
+  client_auth: none
+  assertion:
+    key: service_account_key
+    claims: {scope: 'https://www.googleapis.com/auth/bigquery'}
   fields:
-    - name: client_id
-      label: {id: OAuth client ID}
-      required: true
-      help: {id: 'Google Cloud Console > Credentials. Scope bigquery.insertdata dan bigquery.readonly'}
-    - name: client_secret
-      label: {id: OAuth client secret}
+    - name: service_account_key
+      label: {id: Kunci service account (file JSON)}
       secret: true
       required: true
+      help: {id: 'Google Cloud Console > IAM > Service Accounts > Keys > Add key (JSON). Tempel isi file apa adanya'}
     - name: access_token
       label: {id: Access token}
       secret: true
-    - name: refresh_token
-      label: {id: Refresh token}
-      secret: true
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel; jangan diisi'}
+    - name: expires_at
+      label: {id: Berlaku sampai}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel'}
     - name: project_id
       label: {id: Project ID}
       required: true
@@ -138,9 +146,3 @@ actions:
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
 limits:
   note: {id: 'Query maks 10 MB per halaman. insertAll menjawab 200 walau baris ditolak: cek insert_errors'}
-experimental:
-  service_account:
-    note: Warehouse access normally uses a service account key; RSA signing exists since contract 0077, but the JWT bearer assertion (RS256, base64url claims, posted to the token URL) is a token-acquisition step that is a follow-up.
-    token_url: https://oauth2.googleapis.com/token
-    grant_type: urn:ietf:params:oauth:grant-type:jwt-bearer
-    scope: https://www.googleapis.com/auth/bigquery

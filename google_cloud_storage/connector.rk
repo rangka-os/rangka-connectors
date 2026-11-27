@@ -1,10 +1,12 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
 # Google Cloud Storage JSON API (https://docs.cloud.google.com/storage/docs/json_api/v1): list objects, read an object's
-# metadata, store a JSON document, watch a prefix for new objects. Auth: OAuth 2.0 with a refresh token at Google's fixed
-# token URL (as google_drive); the kernel stores an owner-pasted access and refresh token and does not run the consent
-# screen. Scopes: https://www.googleapis.com/auth/devstorage.read_only (list, get) or devstorage.read_write (put), or
-# cloud-platform; the signed-in user needs the IAM roles (storage.objects.list, .get, .create; .delete to overwrite).
-# Service account JWT (the usual server set-up) needs the jwt-bearer token step (RSA signing exists since contract 0077, JWT assertions are a follow-up): experimental.service_account.
+# metadata, store a JSON document, watch a prefix for new objects. Auth: a service account key (the usual server set-up),
+# run by the kernel as an OAuth 2.0 JWT bearer grant (contract 0084): it signs an RS256 JWT with the key, posts it with
+# grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer to https://oauth2.googleapis.com/token and keeps the Bearer token
+# (flow and claims read 28 Nov 2026 on https://developers.google.com/identity/protocols/oauth2/service-account). The owner
+# pastes the key file as downloaded: iss and kid come from it. Scope: devstorage.read_write (list, get and put); the service
+# account needs the IAM roles (storage.objects.list, .get, .create; .delete to overwrite) on the bucket. A connector holds
+# one grant, so the earlier user refresh-token route (consent by a person) is no longer offered here.
 # One bucket per connector (auth.bucket): the poll cannot read a flow value, and one place keeps Rangka documents together.
 # GCS has no real folders: a "folder" is a name prefix ending in "/". There is no create-folder action.
 # Object names go in the URL path as ONE segment, so the renderer percent-encodes "/" as %2F, which is what the API wants
@@ -14,7 +16,8 @@
 # attachment id as a raw body (rangka-os contract 0083, the release carrying it is required). A repeat to the same name overwrites it (idempotent);
 # ifGenerationMatch=0 makes it create-only (412 if the object exists).
 # Share links: a public object is readable at https://storage.googleapis.com/<bucket>/<object>. A signed URL (V4) needs an
-# RSA-SHA256 signature of a canonical request with a service account key: signed URLs are out of scope of contract 0077, experimental.signed_url.
+# RSA-SHA256 signature of a canonical request with a service account key: signed URLs are out of scope of contract 0077, and
+# the key never leaves the kernel as a placeholder, so an action cannot sign with it: experimental.signed_url.
 # Poll: objects.list has no "updated after" filter (results are ordered by name), so the trigger object_listed lists the
 # owner's prefix (auth.watch_prefix) on every poll, following nextPageToken, and relies on the kernel's dedupe: one event per
 # (name, generation), so a new or overwritten object fires once. The first poll emits every object already there. Dedupe keys
@@ -35,22 +38,27 @@ docs: https://docs.cloud.google.com/storage/docs/json_api/v1
 hosts: [storage.googleapis.com, oauth2.googleapis.com]
 auth:
   type: oauth2
+  grant: jwt_bearer
   token_url: https://oauth2.googleapis.com/token
+  client_auth: none
+  assertion:
+    key: service_account_key
+    claims: {scope: 'https://www.googleapis.com/auth/devstorage.read_write'}
   fields:
-    - name: client_id
-      label: {id: Client ID OAuth}
-      help: {id: 'Google Cloud Console > APIs & Services > Credentials'}
-    - name: client_secret
-      label: {id: Client secret OAuth}
+    - name: service_account_key
+      label: {id: Kunci service account (file JSON)}
       secret: true
+      required: true
+      help: {id: 'Google Cloud Console > IAM > Service Accounts > Keys > Add key (JSON). Tempel isi file apa adanya'}
     - name: access_token
       label: {id: Access token}
       secret: true
-      help: {id: 'Didapat setelah pemilik menyetujui scope devstorage.read_write'}
-    - name: refresh_token
-      label: {id: Refresh token}
-      secret: true
-      help: {id: 'Minta dengan access_type=offline dan prompt=consent'}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel; jangan diisi'}
+    - name: expires_at
+      label: {id: Berlaku sampai}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel'}
     - name: bucket
       label: {id: Nama bucket}
       help: {id: 'Nama bucket tanpa gs://, mis. rangka-dokumen-contoh'}
@@ -197,9 +205,6 @@ experimental:
   signed_url:
     algorithm: GOOG4-RSA-SHA256 over a canonical request, signed with a service account private key
     needs: a canonical-request builder over the RSA signer of contract 0077 (or the IAM signBlob call with a service account token, plus the canonical-request builder)
-  service_account:
-    flow: sign a JWT (RS256) with the key, POST it to https://oauth2.googleapis.com/token with grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer
-    needs: a jwt-bearer token request (RSA signing exists since contract 0077; base64url JWT claims and the token step are a follow-up)
   # Not read by the kernel. https://docs.cloud.google.com/storage/docs/pubsub-notifications : a Pub/Sub push subscription
   # POSTs {message:{data (base64), attributes:{eventType, bucketId, objectId, objectGeneration}}, subscription} with an
   # Authorization: Bearer <OIDC JWT> that the receiver must verify (RS256, Google's public keys).

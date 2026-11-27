@@ -4,13 +4,15 @@ Google Cloud Storage JSON API: list objects, read an object's metadata, store a 
 Category `other`. Docs: https://docs.cloud.google.com/storage/docs/json_api/v1
 
 ## Setup (owner)
-1. Google Cloud Console: enable "Cloud Storage JSON API" (Cloud Storage), create an OAuth client, fill `client_id` and `client_secret`.
-2. Get a refresh token once (OAuth Playground or a script) with `access_type=offline` and `prompt=consent`; paste `access_token` and `refresh_token`. The kernel refreshes before a call only when no
-   access token is stored or a stored `expires_at` is near; it never refreshes on a 401. A pasted access token (1 hour) has no stored expiry, so it is
-   used until Google refuses it; that call fails, and the owner reconnects by pasting a fresh pair.
+1. Google Cloud Console: enable "Cloud Storage JSON API", create a service account and give it the roles it needs on the bucket
+   (for example `roles/storage.objectAdmin`, or `objectViewer` for read-only use).
+2. IAM > Service Accounts > Keys > Add key (JSON). Paste the whole key file as downloaded into `service_account_key` (the kernel reads its
+   `client_email` and key id); leave `access_token` and `expires_at` empty. The kernel signs a JWT with the key, posts it to
+   `https://oauth2.googleapis.com/token` (`grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer`, scope
+   `https://www.googleapis.com/auth/devstorage.read_write`) and renews the token (1 hour) itself. Requires the rangka-os release carrying
+   contract 0084 (OAuth2 grants). A connector holds one grant, so the user refresh-token route is no longer offered here.
 3. `bucket`: bucket name without `gs://`. `watch_prefix`: the prefix to watch, e.g. `masuk/` (empty: the whole bucket).
-4. Scopes: `list_objects`, `get_object`, `object_listed`: `https://www.googleapis.com/auth/devstorage.read_only`. `put_json_object`, `upload_object`:
-   `https://www.googleapis.com/auth/devstorage.read_write` (or `cloud-platform`). The user also needs IAM `storage.objects.list`, `.get`, `.create`
+4. Scope: the connector requests `https://www.googleapis.com/auth/devstorage.read_write` for every action (the token is shared; `list_objects`, `get_object`, `object_listed` would need only `read_only`). The service account needs IAM `storage.objects.list`, `.get`, `.create`
    (and `.delete` to overwrite an object).
 
 ## What it does
@@ -31,17 +33,14 @@ None. Cloud Storage notifications go through Pub/Sub; a push subscription authen
 (`experimental.pubsub_push`).
 
 ## Needs from the kernel
-- OAuth consent flow so the owner does not paste tokens.
 - A readable `Location` response header for resumable uploads, for files over 50 MB (`experimental.resumable_upload`).
-- RSA signing for V4 signed URLs and for the service account JWT (jwt-bearer token request): `experimental.signed_url`, `experimental.service_account`.
+- RSA signing for V4 signed URLs (the service account key is kernel-only, so an action cannot sign with it): `experimental.signed_url`.
 - RS256 JWT verification of the Pub/Sub push token.
 
 ## Contract 0077 (request signing): what closed, what remains
 
-RSA signing now exists (`rsa-sha256`), which is not enough here: the service-account flow posts an RS256 JWT assertion
-(`grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer`) to the token URL and uses the answer as the bearer. That is a
-token-acquisition step with `base64url` JWT encoding, listed as a follow-up in contract 0077, so `experimental.service_account` stays.
-GCS V4 signed URLs (`GOOG4-RSA-SHA256`) and inbound Pub/Sub JWT verification are also out of scope of 0077.
+The service-account token (an RS256 JWT assertion posted to the token URL) is run by the kernel since contract 0084.
+GCS V4 signed URLs (`GOOG4-RSA-SHA256`) and inbound Pub/Sub JWT verification are still out of scope of 0077.
 
 ## Sources
 - https://docs.cloud.google.com/storage/docs/json_api/v1/objects/list, `.../objects/get`, `.../objects/insert`
