@@ -22,16 +22,24 @@
 # integer. USD and EUR have 2 decimals (value 2500 = 25,00), JPY and KRW 0. This differs from Stripe, where IDR is two-decimal.
 # The connector emits `amount` and `currency` as Adyen gives them (currency upper case) and never converts.
 #
-# Webhooks: the notification is JSON, {"live": "true"|"false", "notificationItems": [{"NotificationRequestItem": {...}}]}
-# with one item per delivery for JSON and HTTP POST webhooks (webhook-types page; SOAP can carry up to six, not used here). The item's additionalData.hmacSignature is
-# base64(HMAC-SHA256(hex-decoded HMAC key, pspReference:originalReference:merchantAccountCode:merchantReference:
-# amount.value:amount.currency:eventCode:success)), empty fields as empty text. The 0.5 verify block does not decode a hex
-# key or join body fields into a MAC (body-field signatures are plain hashes), so that check is described under
-# experimental.webhook_verify (README, "Needs from the kernel"). What 0.5 does check now: Adyen includes the basic authentication
-# credentials set on the webhook in the header of each notification (secure-webhooks page; it names neither the header nor
-# its format). UNVERIFIED: that it is `Authorization: Basic base64(user:password)`. The trigger compares the Authorization
-# header with auth.webhook_authorization; confirm the name and format with a test delivery. That shows the sender
-# knows a secret; it does not show the body is unchanged (the HMAC does), so keep the endpoint on HTTPS only.
+# Webhooks (rangka-os contract 0086): the notification is JSON, {"live": "true"|"false", "notificationItems":
+# [{"NotificationRequestItem": {...}}]} with one item per delivery for JSON and HTTP POST webhooks (webhook-types page; SOAP can
+# carry up to six, not used here). The item's additionalData.hmacSignature is base64(HMAC-SHA256(hex-decoded HMAC key,
+# pspReference:originalReference:merchantAccountCode:merchantReference:amount.value:amount.currency:eventCode:success)), an absent
+# field as empty text. verify.signature reads the signature with `field`, decodes the key as hex (key_encoding: hex) and signs
+# exactly those eight fields with {body.<path>} placeholders. STRICT RULES for this payment trigger:
+# - The message signs item 0 only, so the kernel refuses a body whose notificationItems holds more than one item (401), and
+#   emit reads item 0 and ONLY the fields the message signs (pspReference, originalReference, merchantAccountCode,
+#   merchantReference, amount, eventCode, success). Unsigned fields (live, eventDate, paymentMethod, reason, additionalData)
+#   are not emitted: the owner can read them from Adyen if needed.
+# - Adyen's libraries escape \ as \\ and : as \: inside each signed value; a message template cannot, so a delivery whose
+#   merchantReference (or another signed value) contains a colon or backslash fails verification (401) and Adyen retries.
+#   Keep references free of ":" and "\" (README). The webhook page itself states no escaping rule.
+# - No timestamp is signed, so there is no freshness window or replay check: event dedupe (event_ref) is the guard, and flows
+#   book money once per gateway_ref. The old basic-auth header check is not used (its header name and format were never
+#   confirmed; the HMAC is the strong check and a wrong guess there would refuse every delivery).
+# - confirm: is not used: the notification carries no payment-link id, so get_payment_link has nothing to be called with.
+#   A flow that wants a second opinion calls get_payment_link with the link id it stored when it made the link.
 # Acknowledge with any 2xx (the docs say 2xx; the `[accepted]` body is not in them, so none is promised). Adyen retries a failed delivery, so event_ref (pspReference:eventCode) is the idempotency key.
 # The trigger fires for every event code the webhook is subscribed to; a flow that records money starts with
 # `if: event.paid` (money in) or `if: event.refunded` (money out) and holds gateway_ref in its claim. OFFER_CLOSED and
@@ -68,25 +76,25 @@ auth:
       label: {id: Jalur versi Checkout}
       default: "'v72'"
       help: {id: 'v72 untuk uji; live: checkout/v72'}
-    - name: webhook_authorization
-      label: {id: Header Authorization webhook}
-      secret: true
-      help: {id: 'Nilai header yang dikirim Adyen bila webhook diberi username dan password; format belum dipastikan, uji dengan kiriman percobaan'}
     - name: hmac_key
       label: {id: Kunci HMAC webhook}
       secret: true
-      help: {id: 'Customer Area > Developers > Webhooks > Security > HMAC key (hex). Dipakai pemeriksaan hmacSignature (belum dibaca kernel, lihat README)'}
+      help: {id: 'Customer Area > Developers > Webhooks > Security > HMAC key (hex). Dipakai kernel untuk memeriksa hmacSignature setiap notifikasi'}
 triggers:
   - name: payment_notified
     label: {id: Notifikasi pembayaran Adyen}
     via: webhook
     verify:
-      header: Authorization
-      equals: auth.webhook_authorization
+      signature:
+        field: notificationItems.0.NotificationRequestItem.additionalData.hmacSignature
+        message: '{body.notificationItems.0.NotificationRequestItem.pspReference}:{body.notificationItems.0.NotificationRequestItem.originalReference}:{body.notificationItems.0.NotificationRequestItem.merchantAccountCode}:{body.notificationItems.0.NotificationRequestItem.merchantReference}:{body.notificationItems.0.NotificationRequestItem.amount.value}:{body.notificationItems.0.NotificationRequestItem.amount.currency}:{body.notificationItems.0.NotificationRequestItem.eventCode}:{body.notificationItems.0.NotificationRequestItem.success}'
+        alg: hmac-sha256
+        key: hmac_key
+        key_encoding: hex
+        encoding: base64
     emit:
       # pspReference:eventCode is unique per notification: Adyen may deliver the same one again
       event_ref: "notificationItems[0].NotificationRequestItem.pspReference + ':' + notificationItems[0].NotificationRequestItem.eventCode"
-      livemode: "live == 'true'"
       event_code: "notificationItems[0].NotificationRequestItem.eventCode"
       # the payment's pspReference: this notification's own for AUTHORISATION, originalReference for a modification
       # (REFUND, CANCELLATION, CAPTURE, CHARGEBACK ...); a notification without originalReference falls back to its own
@@ -102,8 +110,6 @@ triggers:
       currency: "notificationItems[0].NotificationRequestItem.amount.currency"
       # success is the text "true" or "false" in the notification
       success: "notificationItems[0].NotificationRequestItem.success == 'true'"
-      payment_method: "'paymentMethod' in notificationItems[0].NotificationRequestItem ? notificationItems[0].NotificationRequestItem.paymentMethod : null"
-      reason: "'reason' in notificationItems[0].NotificationRequestItem ? notificationItems[0].NotificationRequestItem.reason : null"
       paid: "notificationItems[0].NotificationRequestItem.eventCode == 'AUTHORISATION' && notificationItems[0].NotificationRequestItem.success == 'true'"
       paid_amount: "notificationItems[0].NotificationRequestItem.eventCode == 'AUTHORISATION' && notificationItems[0].NotificationRequestItem.success == 'true' ? notificationItems[0].NotificationRequestItem.amount.value : null"
       failed: "notificationItems[0].NotificationRequestItem.eventCode == 'AUTHORISATION' && notificationItems[0].NotificationRequestItem.success == 'false'"
@@ -115,7 +121,6 @@ triggers:
       canceled: "notificationItems[0].NotificationRequestItem.eventCode == 'CANCELLATION' && notificationItems[0].NotificationRequestItem.success == 'true'"
       # a payment link or session that ran out (enable OFFER_CLOSED on the webhook)
       expired: "notificationItems[0].NotificationRequestItem.eventCode == 'OFFER_CLOSED'"
-      event_at: "notificationItems[0].NotificationRequestItem.eventDate"
 actions:
   # https://docs.adyen.com/api-explorer/Checkout/latest/post/paymentLinks . A link lives 24 hours unless expiresAt (at most 70 days).
   - name: create_payment_link
@@ -215,28 +220,3 @@ actions:
 limits:
   rate: per Adyen account, not published as a fixed number
   note: {id: 'Refund hanya diterima, hasilnya datang sebagai notifikasi REFUND. Idempotency-Key maks 64 karakter'}
-experimental:
-  # Not read by the kernel: see README, "Needs from the kernel".
-  webhook_verify:
-    # https://docs.adyen.com/development-resources/webhooks/secure-webhooks/verify-hmac-signatures/
-    field: notificationItems[0].NotificationRequestItem.additionalData.hmacSignature
-    alg: hmac-sha256
-    key: hmac_key
-    key_encoding: hex
-    encoding: base64
-    signed_payload:
-      join: ':'
-      parts:
-        - notificationItems[0].NotificationRequestItem.pspReference
-        - notificationItems[0].NotificationRequestItem.originalReference
-        - notificationItems[0].NotificationRequestItem.merchantAccountCode
-        - notificationItems[0].NotificationRequestItem.merchantReference
-        - notificationItems[0].NotificationRequestItem.amount.value
-        - notificationItems[0].NotificationRequestItem.amount.currency
-        - notificationItems[0].NotificationRequestItem.eventCode
-        - notificationItems[0].NotificationRequestItem.success
-      empty_field: ''
-      # The webhook HMAC page states no escaping. The hosted-payment-pages HMAC page escapes \ as \\ and : as \: in each value;
-      # whether webhooks do the same is UNVERIFIED (test against Adyen's own sample before relying on it)
-      escape: {'\': '\\', ':': '\:'}
-    compare: constant-time, against every accepted version of the key

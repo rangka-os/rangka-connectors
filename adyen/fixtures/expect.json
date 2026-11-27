@@ -1,7 +1,6 @@
 {
   "payment_notified.json": {
     "event_ref": "8535296650153317:AUTHORISATION",
-    "livemode": false,
     "event_code": "AUTHORISATION",
     "gateway_ref": "8535296650153317",
     "psp_reference": "8535296650153317",
@@ -10,7 +9,6 @@
     "amount": 2500,
     "currency": "USD",
     "success": true,
-    "payment_method": "visa",
     "paid": true,
     "paid_amount": 2500,
     "failed": false,
@@ -19,15 +17,13 @@
     "refund_failed": false,
     "chargeback": false,
     "canceled": false,
-    "expired": false,
-    "event_at": "2026-11-26T10:12:40+07:00"
+    "expired": false
   },
   "payment_notified_idr.json": {
     "gateway_ref": "8535296650153318",
     "external_id": "INV-2026-00008",
     "amount": 150000,
     "currency": "IDR",
-    "payment_method": "qris",
     "paid": true,
     "paid_amount": 150000
   },
@@ -40,8 +36,7 @@
     "success": false,
     "paid": false,
     "paid_amount": null,
-    "failed": true,
-    "reason": "Refused"
+    "failed": true
   },
   "payment_notified_refund.json": {
     "event_ref": "8825296650153400:REFUND",
@@ -51,8 +46,7 @@
     "paid": false,
     "refunded": true,
     "refund_amount": 1000,
-    "refund_failed": false,
-    "payment_method": null
+    "refund_failed": false
   },
   "payment_notified_refund_failed.json": {
     "refunded": false,
@@ -76,11 +70,7 @@
     "paid": false,
     "external_id": "INV-2026-00010"
   },
-  "payment_notified_live.json": {
-    "livemode": true,
-    "payment_method": null,
-    "reason": null
-  },
+  "payment_notified_live.json": {},
   "create_payment_link.json": {
     "link_id": "PL0B4A1C2D3E4F5A6B",
     "payment_url": "https://test.adyen.link/PL0B4A1C2D3E4F5A6B",
