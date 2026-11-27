@@ -1,7 +1,11 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
 # Amazon Redshift Data API: export Rangka business data (sales, invoices, stock moves) into a Redshift warehouse for BI and run
-# read queries. RESEARCH-GRADE SPEC, NOTHING IN actions: every call needs AWS Signature Version 4, which the 0.5 kernel cannot
-# produce (auth.sign has no AWS SigV4, no HMAC chain over a canonical request, no per-request date scoping): Task 18.1.
+# read queries. SIGNING IS REAL, ACTIONS ARE NOT: `auth.sign` (aws-sigv4, service redshift-data) needs the rangka-os release that
+# carries contract 0077, and it covers the signature and X-Amz-Target. `actions:` stays empty because the kernel overwrites every
+# request's Content-Type with application/json (call.go, still true on the 0077 branch) while the Data API is an AWS JSON 1.1
+# service whose documented content type is application/x-amz-json-1.1; the AWS docs read for this connector do not say that
+# application/json is accepted, and nothing here was run against AWS. Move the actions out of experimental once an account has
+# shown that application/json is accepted (or the kernel keeps an action's own Content-Type).
 # Values from Rangka go in as statement Parameters (:name in the SQL), never joined into the SQL text.
 # Docs (read 27 Nov 2026):
 #   ExecuteStatement       https://docs.aws.amazon.com/redshift-data/latest/APIReference/API_ExecuteStatement.html
@@ -29,15 +33,26 @@
 name: redshift
 label: {id: Amazon Redshift}
 summary:
-  id: Kirim data Rangka ke Redshift dan jalankan query lewat Data API (butuh SigV4, belum didukung kernel).
-  en: Export Rangka data into Redshift and run queries through the Data API (needs SigV4, not yet in the kernel).
+  id: Kirim data Rangka ke Redshift lewat Data API. Tanda tangan SigV4 sudah ada (kontrak 0077); aksi menunggu Content-Type JSON 1.1.
+  en: Export Rangka data into Redshift through the Data API. SigV4 signing is in (contract 0077); actions wait for the JSON 1.1 Content-Type.
 category: other
 icon: database-2-line
-version: 0.1.0
+version: 0.2.0
 vendor: Amazon Web Services
 docs: https://docs.aws.amazon.com/redshift-data/latest/APIReference/Welcome.html
+# Every region the owner may pick must be listed: a host this list lacks is refused at send time (0077 section 4).
+hosts:
+  - redshift-data.ap-southeast-1.amazonaws.com
+  - redshift-data.ap-southeast-2.amazonaws.com
+  - redshift-data.ap-southeast-3.amazonaws.com
+  - redshift-data.ap-south-1.amazonaws.com
+  - redshift-data.ap-northeast-1.amazonaws.com
+  - redshift-data.us-east-1.amazonaws.com
+  - redshift-data.us-west-2.amazonaws.com
+  - redshift-data.eu-west-1.amazonaws.com
+  - redshift-data.eu-central-1.amazonaws.com
 auth:
-  type: token
+  type: hmac
   fields:
     - name: access_key_id
       label: {id: AWS access key ID}
@@ -50,7 +65,11 @@ auth:
     - name: region
       label: {id: Region AWS}
       required: true
-      help: {id: 'mis. ap-southeast-3 (Jakarta)'}
+      help: {id: 'mis. ap-southeast-3 (Jakarta); daftar di README'}
+    - name: session_token
+      label: {id: Session token}
+      secret: true
+      help: {id: 'Hanya untuk kredensial sementara (STS). Kosongkan untuk IAM user biasa'}
     - name: workgroup_name
       label: {id: Workgroup (Serverless)}
       help: {id: 'Isi untuk Redshift Serverless, kosongkan untuk cluster'}
@@ -66,13 +85,21 @@ auth:
     - name: secret_arn
       label: {id: Secret ARN}
       help: {id: 'Secrets Manager dengan username dan password database (alternatif dari db_user)'}
+  sign:
+    alg: aws-sigv4
+    service: redshift-data
+    region: '{auth.region}'
+    key_id: access_key_id
+    key: secret_access_key
+    session_token: session_token
 actions: []
 experimental:
-  sigv4:
-    note: Every call is signed with AWS Signature Version 4 (service redshift-data, region from auth.region); the kernel has no SigV4 signer. Task 18.1.
-    docs: https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_sigv.html
-    needs: 'a render-time signer: canonical request, string to sign, HMAC chain over date/region/service, Authorization and X-Amz-Date headers, optional X-Amz-Security-Token for temporary credentials'
-  hosts_needed: 'a regional host redshift-data.<region>.amazonaws.com in hosts (fixed per region, or auth-derived)'
+  content_type:
+    note: 'The kernel sets Content-Type: application/json on every request with a body and overrides an action header (call.go on the 0077 branch). The Data API uses the AWS JSON 1.1 protocol: X-Amz-Target RedshiftData.<Operation> and, in AWS SDKs, Content-Type application/x-amz-json-1.1. The AWS pages read here do not say whether application/json is accepted, so the actions below are not promoted.'
+    needs: 'either proof from a real account that application/json is accepted, or a kernel that keeps an action-set Content-Type (then add headers: {Content-Type: application/x-amz-json-1.1})'
+    docs: https://docs.aws.amazon.com/redshift-data/latest/APIReference/API_ExecuteStatement.html
+  # Each action also carries headers {X-Amz-Target: RedshiftData.<Operation>}; X-Amz-* headers are signed by aws-sigv4.
+  # The URL is https://redshift-data.{auth.region}.amazonaws.com/ (path /).
   actions:
     - name: execute_statement
       docs: https://docs.aws.amazon.com/redshift-data/latest/APIReference/API_ExecuteStatement.html
