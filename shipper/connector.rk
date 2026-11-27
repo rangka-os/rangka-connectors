@@ -31,6 +31,14 @@ version: 0.1.0
 vendor: Shipper
 docs: https://logistics-docs.shipper.id/
 hosts: [merchant-api.shipper.id, merchant-api-sandbox.shipper.id]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: merchant-api-sandbox.shipper.id}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: merchant-api.shipper.id}
 auth:
   type: token
   fields:
@@ -39,10 +47,6 @@ auth:
       secret: true
       required: true
       help: {id: 'Dashboard Shipper > menu API. Sandbox dan produksi punya kunci berbeda'}
-    - name: api_host
-      label: {id: Server Shipper}
-      required: true
-      help: {id: 'merchant-api-sandbox.shipper.id untuk uji, merchant-api.shipper.id untuk pengiriman nyata'}
 triggers:
   # Order status changed. Registered in Dashboard > API > Set Webhook with the URL of this trigger.
   - name: order_status
@@ -79,7 +83,7 @@ actions:
     label: {id: Cari area}
     request:
       method: GET
-      url: https://{auth.api_host}/v3/location
+      url: https://{env.api_host}/v3/location
       headers: {X-API-Key: '{auth.api_key}'}
       query: {keyword: '{input.query}', adm_level: '{input.level}', limit: '{input.limit}'}
     input:
@@ -94,7 +98,7 @@ actions:
     label: {id: Cek ongkir}
     request:
       method: POST
-      url: https://{auth.api_host}/v3/pricing/domestic
+      url: https://{env.api_host}/v3/pricing/domestic
       headers: {X-API-Key: '{auth.api_key}'}
       body:
         origin: {area_id: '{input.origin_area_id}'}
@@ -130,7 +134,7 @@ actions:
     label: {id: Buat pengiriman}
     request:
       method: POST
-      url: https://{auth.api_host}/v3/order
+      url: https://{env.api_host}/v3/order
       headers: {X-API-Key: '{auth.api_key}'}
       body:
         external_id: '{input.reference}'
@@ -199,7 +203,7 @@ actions:
     label: {id: Minta penjemputan}
     request:
       method: POST
-      url: https://{auth.api_host}/v3/pickup
+      url: https://{env.api_host}/v3/pickup
       headers: {X-API-Key: '{auth.api_key}'}
       body:
         data:
@@ -221,7 +225,7 @@ actions:
     label: {id: Ambil data pengiriman}
     request:
       method: GET
-      url: https://{auth.api_host}/v3/order/{input.order_id}
+      url: https://{env.api_host}/v3/order/{input.order_id}
       headers: {X-API-Key: '{auth.api_key}'}
     input:
       - {name: order_id, type: data, required: true, help: {id: 'order_id Shipper (bukan external_id)'}}
@@ -239,7 +243,7 @@ actions:
     label: {id: Ambil pengiriman dari nomor referensi}
     request:
       method: GET
-      url: https://{auth.api_host}/v3/order/external-id/{input.reference}
+      url: https://{env.api_host}/v3/order/external-id/{input.reference}
       headers: {X-API-Key: '{auth.api_key}'}
     input:
       - {name: reference, type: data, required: true}
@@ -255,7 +259,7 @@ actions:
     label: {id: Batalkan pengiriman}
     request:
       method: DELETE
-      url: https://{auth.api_host}/v3/order/{input.order_id}
+      url: https://{env.api_host}/v3/order/{input.order_id}
       headers: {X-API-Key: '{auth.api_key}'}
       body: {reason: '{input.reason}'}
     input:

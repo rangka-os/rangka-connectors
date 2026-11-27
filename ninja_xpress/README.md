@@ -22,7 +22,7 @@ Status: Spec (public API reference; synthetic fixtures in `fixtures/`; no accoun
    account in sandbox and production.
 2. Ninja Dashboard > Settings > IT Settings > REGENERATE CLIENT ID & KEY. Put the Client ID in `client_id` and the Client
    Key in `client_secret`. Sandbox and production have separate pairs.
-3. `api_host` = `api-sandbox.ninjavan.co` (test) or `api.ninjavan.co` (live). `country_code` = `id` for live; the docs say
+3. Choose the environment (sandbox or production). `country_code` = `id` for live; the docs say
    sandbox requests always go through `sg`.
 4. Pass Ninja Van's integration audit (three sandbox test orders sent by the integration) to get the live Order API.
 5. Webhook: subscribe each event you want (at least Pending Pickup and every terminal event) in the Ninja Dashboard, or
@@ -30,6 +30,8 @@ Status: Spec (public API reference; synthetic fixtures in `fixtures/`; no accoun
    `https://<your-rangka-host>/hooks/<org>/ninja_xpress/order_status`. Ninja Van signs each delivery with
    `X-Ninjavan-Hmac-Sha256` (base64 HMAC-SHA256 of the raw body, key = your Client Key), which the kernel checks.
    Answer 200 within 3 seconds; Ninja Van retries for up to 2 days and may deliver out of order.
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `api-sandbox.ninjavan.co`; production uses `api.ninjavan.co`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Flow
 
@@ -44,7 +46,7 @@ idempotent on `tracking_number`. `cash_on_delivery_currency` defaults to `IDR` (
 
 ## Needs from the kernel
 
-- **client_credentials token** (`experimental.token`): `POST https://{api_host}/{country_code}/2.0/oauth/access_token`
+- **client_credentials token** (`experimental.token`): `POST https://{env.api_host}/{country_code}/2.0/oauth/access_token`
   with `{client_id, client_secret, grant_type: client_credentials}`, store `access_token`, refresh five minutes before
   `expires_in` (minimum one hour) or on a 401. The 0.5 `oauth2` type refreshes with a refresh token only.
 

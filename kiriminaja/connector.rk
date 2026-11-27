@@ -37,6 +37,14 @@ version: 0.1.0
 vendor: KiriminAja
 docs: https://developer.kiriminaja.com/docs
 hosts: [client.kiriminaja.com, tdev.kiriminaja.com]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: tdev.kiriminaja.com}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: client.kiriminaja.com}
 auth:
   type: token
   fields:
@@ -45,10 +53,6 @@ auth:
       secret: true
       required: true
       help: {id: 'Dashboard KiriminAja > Integrasi. Kunci sandbox dan produksi berbeda'}
-    - name: api_host
-      label: {id: Server KiriminAja}
-      required: true
-      help: {id: 'tdev.kiriminaja.com untuk uji, client.kiriminaja.com untuk pengiriman nyata'}
     - name: webhook_authorization
       label: {id: Header Authorization callback}
       secret: true
@@ -95,7 +99,7 @@ actions:
     label: {id: Cari area}
     request:
       method: GET
-      url: https://{auth.api_host}/api/mitra/v6.1/addresses
+      url: https://{env.api_host}/api/mitra/v6.1/addresses
       headers: {Authorization: 'Bearer {auth.api_key}', Accept: application/json}
       query: {search: '{input.query}'}
     input:
@@ -109,7 +113,7 @@ actions:
     label: {id: Cek ongkir}
     request:
       method: POST
-      url: https://{auth.api_host}/api/mitra/v6.1/shipping_price
+      url: https://{env.api_host}/api/mitra/v6.1/shipping_price
       headers: {Authorization: 'Bearer {auth.api_key}', Accept: application/json}
       body:
         origin: '{input.origin_district_id}'
@@ -144,7 +148,7 @@ actions:
     label: {id: Jadwal penjemputan}
     request:
       method: POST
-      url: https://{auth.api_host}/api/mitra/v2/schedules
+      url: https://{env.api_host}/api/mitra/v2/schedules
       headers: {Authorization: 'Bearer {auth.api_key}', Accept: application/json}
     # schedules[]: clock (YYYY-MM-DD HH:mm:ss), until (HH:mm), expired (unix), libur
     output: {schedules: schedules}
@@ -154,7 +158,7 @@ actions:
     label: {id: Buat pengiriman}
     request:
       method: POST
-      url: https://{auth.api_host}/api/mitra/v6.2/request_pickup
+      url: https://{env.api_host}/api/mitra/v6.2/request_pickup
       headers: {Authorization: 'Bearer {auth.api_key}', Accept: application/json}
       body:
         name: '{input.sender_name}'
@@ -243,7 +247,7 @@ actions:
     label: {id: Lacak paket}
     request:
       method: POST
-      url: https://{auth.api_host}/api/mitra/tracking
+      url: https://{env.api_host}/api/mitra/tracking
       headers: {Authorization: 'Bearer {auth.api_key}', Accept: application/json}
       body: {order_id: '{input.reference}'}
     input:
@@ -264,7 +268,7 @@ actions:
     label: {id: Batalkan pengiriman}
     request:
       method: POST
-      url: https://{auth.api_host}/api/mitra/v3/cancel_shipment
+      url: https://{env.api_host}/api/mitra/v3/cancel_shipment
       headers: {Authorization: 'Bearer {auth.api_key}', Accept: application/json}
       body: {awb: '{input.waybill}', reason: '{input.reason}'}
     input:
@@ -278,7 +282,7 @@ actions:
     label: {id: Daftarkan URL callback}
     request:
       method: POST
-      url: https://{auth.api_host}/api/mitra/set_callback
+      url: https://{env.api_host}/api/mitra/set_callback
       headers: {Authorization: 'Bearer {auth.api_key}', Accept: application/json}
       body: {url: '{input.url}'}
     input:

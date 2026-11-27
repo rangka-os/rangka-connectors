@@ -9,6 +9,8 @@ types, get a quotation, place an order, read an order, read the driver, cancel. 
    Live keys need a topped-up Lalamove wallet.
 3. Server: `rest.sandbox.lalamove.com` for tests, `rest.lalamove.com` for live.
 
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `rest.sandbox.lalamove.com`; production uses `rest.lalamove.com`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
+
 ## Webhook
 Register one URL (Partner Portal > Developers, Webhook Version 3, or `PATCH /v3/webhook`):
 `/hooks/<org>/lalamove/order_event`. It carries every event type; flows filter on `event` (`ORDER_STATUS_CHANGED`,

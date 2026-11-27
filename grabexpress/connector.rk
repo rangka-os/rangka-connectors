@@ -37,13 +37,17 @@ version: 0.1.0
 vendor: Grab
 docs: https://developer.grab.com/docs/grab-express/
 hosts: [partner-api.grab.com]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_path: grab-express-sandbox}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_path: grab-express}
 auth:
   type: token
   fields:
-    - name: api_host
-      label: {id: Alamat API GrabExpress}
-      required: true
-      help: {id: 'partner-api.grab.com/grab-express-sandbox untuk uji, partner-api.grab.com/grab-express untuk live'}
     - name: client_id
       label: {id: Client ID}
       required: true
@@ -88,7 +92,7 @@ actions:
     label: {id: Cek harga pengiriman}
     request:
       method: POST
-      url: https://{auth.api_host}/v1/deliveries/quotes
+      url: https://partner-api.grab.com/{env.api_path}/v1/deliveries/quotes
       headers: {Authorization: 'Bearer {auth.access_token}'}
       body:
         serviceType: '{input.service_type}'
@@ -116,7 +120,7 @@ actions:
     label: {id: Pesan kurir Grab}
     request:
       method: POST
-      url: https://{auth.api_host}/v1/deliveries
+      url: https://partner-api.grab.com/{env.api_path}/v1/deliveries
       headers: {Authorization: 'Bearer {auth.access_token}'}
       body:
         merchantOrderID: '{input.reference}'
@@ -154,7 +158,7 @@ actions:
     label: {id: Lihat status dan sopir}
     request:
       method: GET
-      url: https://{auth.api_host}/v1/deliveries/{input.shipment_ref}
+      url: https://partner-api.grab.com/{env.api_path}/v1/deliveries/{input.shipment_ref}
       headers: {Authorization: 'Bearer {auth.access_token}'}
     input:
       - {name: shipment_ref, type: data, required: true}
@@ -173,7 +177,7 @@ actions:
     label: {id: Batalkan pengiriman}
     request:
       method: DELETE
-      url: https://{auth.api_host}/v1/deliveries/{input.shipment_ref}
+      url: https://partner-api.grab.com/{env.api_path}/v1/deliveries/{input.shipment_ref}
       headers: {Authorization: 'Bearer {auth.access_token}'}
     input:
       - {name: shipment_ref, type: data, required: true}

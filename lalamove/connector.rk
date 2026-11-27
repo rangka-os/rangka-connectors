@@ -37,6 +37,14 @@ version: 0.1.0
 vendor: Lalamove
 docs: https://developers.lalamove.com/
 hosts: [rest.sandbox.lalamove.com, rest.lalamove.com]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: rest.sandbox.lalamove.com}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: rest.lalamove.com}
 auth:
   type: hmac
   fields:
@@ -49,10 +57,6 @@ auth:
       secret: true
       required: true
       help: {id: 'Pasangan dari API key (sk_test atau sk_prod); dipakai untuk menandatangani setiap permintaan'}
-    - name: api_host
-      label: {id: Server Lalamove}
-      required: true
-      help: {id: 'rest.sandbox.lalamove.com untuk uji, rest.lalamove.com untuk live'}
 triggers:
   # PATCH /v3/webhook or Partner Portal > Developers: https://developers.lalamove.com/ (Webhook)
   - name: order_event
@@ -83,7 +87,7 @@ actions:
     label: {id: Cek kota dan jenis layanan}
     request:
       method: GET
-      url: https://{auth.api_host}/v3/cities
+      url: https://{env.api_host}/v3/cities
       headers: {Market: ID}
     output: {cities: data}
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
@@ -92,7 +96,7 @@ actions:
     label: {id: Cek harga pengiriman}
     request:
       method: POST
-      url: https://{auth.api_host}/v3/quotations
+      url: https://{env.api_host}/v3/quotations
       headers: {Market: ID}
       body:
         data:
@@ -121,7 +125,7 @@ actions:
     label: {id: Pesan kurir}
     request:
       method: POST
-      url: https://{auth.api_host}/v3/orders
+      url: https://{env.api_host}/v3/orders
       headers: {Market: ID}
       body:
         data:
@@ -153,7 +157,7 @@ actions:
     label: {id: Lihat status pesanan}
     request:
       method: GET
-      url: https://{auth.api_host}/v3/orders/{input.shipment_ref}
+      url: https://{env.api_host}/v3/orders/{input.shipment_ref}
       headers: {Market: ID}
     input:
       - {name: shipment_ref, type: data, required: true}
@@ -170,7 +174,7 @@ actions:
     label: {id: Lihat data sopir}
     request:
       method: GET
-      url: https://{auth.api_host}/v3/orders/{input.shipment_ref}/drivers/{input.driver_id}
+      url: https://{env.api_host}/v3/orders/{input.shipment_ref}/drivers/{input.driver_id}
       headers: {Market: ID}
     input:
       - {name: shipment_ref, type: data, required: true}
@@ -186,7 +190,7 @@ actions:
     label: {id: Batalkan pesanan}
     request:
       method: DELETE
-      url: https://{auth.api_host}/v3/orders/{input.shipment_ref}
+      url: https://{env.api_host}/v3/orders/{input.shipment_ref}
       headers: {Market: ID}
     input:
       - {name: shipment_ref, type: data, required: true}

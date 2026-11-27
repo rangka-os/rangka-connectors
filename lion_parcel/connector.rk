@@ -29,6 +29,14 @@ version: 0.1.0
 vendor: Lion Parcel
 docs: https://docs.lionparcel.com/api/api-reference-en/introduction/introduction
 hosts: [api-stg-middleware.thelionparcel.com, api-middleware.lionparcel.com]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: api-stg-middleware.thelionparcel.com}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: api-middleware.lionparcel.com}
 auth:
   type: token
   fields:
@@ -47,10 +55,6 @@ auth:
       secret: true
       required: true
       help: {id: 'Token Bearer untuk tracking STT'}
-    - name: api_host
-      label: {id: Server API}
-      required: true
-      help: {id: 'api-stg-middleware.thelionparcel.com untuk uji, api-middleware.lionparcel.com untuk live'}
 triggers:
   # https://docs.lionparcel.com/api/api-reference-en/api-reference/webhook-collection (and its Sample Webhook page): a created
   # shipment has shipment_id and current_status/status_code with an empty stt_no and external_no; an STT has stt_no, external_id,
@@ -90,7 +94,7 @@ actions:
     label: {id: Cek tarif}
     request:
       method: GET
-      url: https://{auth.api_host}/v3/tariff
+      url: https://{env.api_host}/v3/tariff
       headers: {Authorization: 'Bearer {auth.rate_token}'}
       query:
         origin: '{input.origin}'
@@ -120,7 +124,7 @@ actions:
     label: {id: Buat pengiriman (STT)}
     request:
       method: POST
-      url: https://{auth.api_host}/client/booking
+      url: https://{env.api_host}/client/booking
       headers: {Authorization: 'Bearer {auth.booking_token}'}
       body:
         stt:
@@ -175,7 +179,7 @@ actions:
     label: {id: Lacak paket}
     request:
       method: GET
-      url: https://{auth.api_host}/v3/stt/track
+      url: https://{env.api_host}/v3/stt/track
       headers: {Authorization: 'Bearer {auth.tracking_token}'}
       query: {q: '{input.q}'}
     input:

@@ -34,6 +34,14 @@ version: 0.1.0
 vendor: Ninja Xpress (Ninja Van)
 docs: https://api-docs.ninjavan.co/en
 hosts: [api-sandbox.ninjavan.co, api.ninjavan.co]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: api-sandbox.ninjavan.co}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: api.ninjavan.co}
 auth:
   type: oauth2
   fields:
@@ -50,10 +58,6 @@ auth:
       label: {id: Access token}
       secret: true
       help: {id: 'Diisi kernel dari grant client_credentials (lihat README, belum didukung kernel 0.5)'}
-    - name: api_host
-      label: {id: Server API}
-      required: true
-      help: {id: 'api-sandbox.ninjavan.co untuk uji, api.ninjavan.co untuk production'}
     - name: country_code
       label: {id: Kode negara di URL}
       required: true
@@ -98,7 +102,7 @@ actions:
     label: {id: Estimasi ongkir}
     request:
       method: POST
-      url: https://{auth.api_host}/{auth.country_code}/1.0/public/price
+      url: https://{env.api_host}/{auth.country_code}/1.0/public/price
       body:
         weight: '{input.weight}'
         service_level: '{input.service_level}'
@@ -125,7 +129,7 @@ actions:
     label: {id: Buat pengiriman}
     request:
       method: POST
-      url: https://{auth.api_host}/{auth.country_code}/4.2/orders
+      url: https://{env.api_host}/{auth.country_code}/4.2/orders
       headers: {Authorization: 'Bearer {auth.access_token}'}
       body:
         service_type: '{input.service_type}'
@@ -248,7 +252,7 @@ actions:
     label: {id: Batalkan pengiriman}
     request:
       method: DELETE
-      url: https://{auth.api_host}/{auth.country_code}/2.2/orders/{input.shipment_ref}
+      url: https://{env.api_host}/{auth.country_code}/2.2/orders/{input.shipment_ref}
       headers: {Authorization: 'Bearer {auth.access_token}'}
     input:
       - {name: shipment_ref, type: data, required: true, help: {id: 'tracking_number dari Buat pengiriman'}}
@@ -263,7 +267,7 @@ experimental:
   token:
     grant: client_credentials
     method: POST
-    url: https://{auth.api_host}/{auth.country_code}/2.0/oauth/access_token
+    url: https://{env.api_host}/{auth.country_code}/2.0/oauth/access_token
     headers: {Content-Type: application/json}
     body: {client_id: '{auth.client_id}', client_secret: '{auth.client_secret}', grant_type: client_credentials}
     store: {access_token: access_token, expires_in: expires_in}

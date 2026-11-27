@@ -11,6 +11,8 @@ driver, tracking URL), cancel. One trigger, `delivery_status`.
    `grant_type=client_credentials`, `scope=grab_express.partner_deliveries`. Paste the `access_token` into Access
    token. It lasts about 7 days (`expires_in` 604799): renew it by hand until the kernel does.
 
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `grab-express-sandbox`; production uses `grab-express`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
+
 ## Webhook
 Give Grab this merchant notification URL: `/hooks/<org>/grabexpress/delivery_status`. Grab posts on every state change.
 `delivered`, `failed`, `picked_up` and `status` come from a re-read of the delivery (`confirm: get_delivery`), since the

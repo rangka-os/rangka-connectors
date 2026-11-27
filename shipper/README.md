@@ -14,6 +14,8 @@ Trigger: `order_status` (flags `delivered`, `failed`, `on_the_way`; `shipment_re
 3. Dashboard > API > Set Webhook: type JSON, URL `/hooks/<org>/shipper/order_status`.
 4. An order stays inactive until `request_pickup` is called for it. A cancelled order id cannot be reused.
 
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `merchant-api-sandbox.shipper.id`; production uses `merchant-api.shipper.id`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
+
 ## Status flags
 
 `failed` covers 999, 1340, 1370, 1380, 1410 and 1420. Codes 1410 and 1420 (return in transit, arrived at the sender's city) count as `failed` by our choice: the parcel is coming back. `request_pickup` also takes the documented optional `address_id`, `agent_id` and `pickup_time`.

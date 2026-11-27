@@ -20,8 +20,10 @@ Status: Spec (public API reference at docs.lionparcel.com; synthetic fixtures in
 1. Contact the Lion Parcel Sales/Integration team (docs.lionparcel.com, "Contact Sales"). They issue a staging token, and
    after UAT the live tokens by email: one per purpose (rate check, create order, tracking) and per 3LC area. Each branch or
    fulfilment centre needs its own booking credential. Fill `rate_token`, `booking_token`, `tracking_token` (all Bearer).
-2. `api_host` = `api-stg-middleware.thelionparcel.com` (test) or `api-middleware.lionparcel.com` (live).
+2. Choose the environment (sandbox or production).
 3. Give Lion Parcel the webhook URL: `https://<your-rangka-host>/hooks/<org>/lion_parcel/status_updated`.
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `api-stg-middleware.thelionparcel.com`; production uses `api-middleware.lionparcel.com`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Flow
 

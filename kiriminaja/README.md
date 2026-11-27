@@ -15,6 +15,8 @@ Trigger: `shipment_event` (one callback URL per account, so one trigger with `ty
    The docs say the callback header is `Authorization: Bearer {your_token}`. Which token that is (the API key, assumed here) is to be confirmed on a sandbox callback; until the value you entered matches it exactly, every callback is answered 401.
 4. Ask for the complete callback format (the short one has no timestamps or payment).
 
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `tdev.kiriminaja.com`; production uses `client.kiriminaja.com`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
+
 ## Events
 
 Source: `docs/6.webhook/1.event.md` of https://github.com/kiriminaja/docs (commit 4d19ac2).
