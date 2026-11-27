@@ -9,9 +9,9 @@
 # GCS has no real folders: a "folder" is a name prefix ending in "/". There is no create-folder action.
 # Object names go in the URL path as ONE segment, so the renderer percent-encodes "/" as %2F, which is what the API wants
 # ("The object name must be URL-encoded to be path safe").
-# Upload: uploadType=media takes the raw bytes as the body and the Content-Type of the object. The kernel sends JSON only
-# and forces application/json, so put_json_object stores a JSON document (export, receipt data) as an application/json
-# object; a PDF or image needs a binary body (experimental.upload). A repeat to the same name overwrites it (idempotent);
+# Upload: uploadType=media takes the raw bytes as the body and the Content-Type of the object. put_json_object stores a JSON
+# document (export, receipt data) as an application/json object; upload_object stores any file (a PDF or image) from an
+# attachment id as a raw body (rangka-os contract 0083, the release carrying it is required). A repeat to the same name overwrites it (idempotent);
 # ifGenerationMatch=0 makes it create-only (412 if the object exists).
 # Share links: a public object is readable at https://storage.googleapis.com/<bucket>/<object>. A signed URL (V4) needs an
 # RSA-SHA256 signature of a canonical request with a service account key: signed URLs are out of scope of contract 0077, experimental.signed_url.
@@ -29,7 +29,7 @@ summary:
   en: Store JSON documents, list a bucket and watch for new objects in Google Cloud Storage.
 category: other
 icon: cloud-line
-version: 0.1.0
+version: 0.2.0
 vendor: Google
 docs: https://docs.cloud.google.com/storage/docs/json_api/v1
 hosts: [storage.googleapis.com, oauth2.googleapis.com]
@@ -159,14 +159,39 @@ actions:
       items: "'items' in response ? items : []"
       next_page_token: "'nextPageToken' in response ? nextPageToken : null"
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://docs.cloud.google.com/storage/docs/json_api/v1/objects/insert (uploadType=media, name as a query parameter).
+  # IAM: storage.objects.create (+ storage.objects.delete to overwrite). The body is the attachment's bytes (request.encoding:
+  # raw, rangka-os contract 0083) and the object takes the attachment's Content-Type (sniffed when it was uploaded). The same
+  # name and the same file again is the same object, so a retry after a 5xx is safe; if_generation_match 0 = create only.
+  # Up to 50 MB per request (the kernel's limit); resumable uploads (Location header) are not covered.
+  - name: upload_object
+    label: {id: Unggah objek dari lampiran}
+    request:
+      method: POST
+      url: https://storage.googleapis.com/upload/storage/v1/b/{auth.bucket}/o
+      query:
+        uploadType: media
+        name: '{input.name}'
+        ifGenerationMatch: '{input.if_generation_match}'
+        fields: 'bucket,name,generation,contentType,size,updated'
+      encoding: raw
+      body: '{input.file}'
+    input:
+      - {name: file, type: file, required: true, help: {id: 'ID lampiran (att_...) yang diunggah. Maksimal 50 MB'}}
+      - {name: name, type: data, required: true, help: {id: 'Nama objek, boleh berisi / sebagai folder, mis. faktur/2026/INV-001.pdf'}}
+      - {name: if_generation_match, type: data, help: {id: 'Isi 0 agar objek yang sudah ada tidak ditimpa (412)'}}
+    output:
+      name: name
+      generation: generation
+      content_type: "'contentType' in response ? contentType : null"
+      size: size
+      updated: updated
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
 experimental:
-  # Not read by the kernel. https://docs.cloud.google.com/storage/docs/json_api/v1/objects/insert (uploadType=media|multipart|resumable)
-  upload:
-    url: POST https://storage.googleapis.com/upload/storage/v1/b/<bucket>/o?uploadType=media&name=<object>
-    headers: {Content-Type: application/pdf}
-    body: the file bytes
-    note: multipart (metadata + bytes in multipart/related) and resumable (session URI in the Location response header) also exist
-    needs: a binary request body with the file's own Content-Type (and a readable Location header for resumable)
+  # Not read by the kernel. https://docs.cloud.google.com/storage/docs/json_api/v1/objects/insert (uploadType=resumable)
+  resumable_upload:
+    note: multipart/related (metadata + bytes) and resumable (session URI in the Location response header) also exist
+    needs: a readable Location response header for resumable uploads, and chunked bodies over 50 MB
   # Not read by the kernel. https://docs.cloud.google.com/storage/docs/access-control/signing-urls-manually
   signed_url:
     algorithm: GOOG4-RSA-SHA256 over a canonical request, signed with a service account private key

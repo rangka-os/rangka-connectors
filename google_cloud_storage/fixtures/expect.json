@@ -34,5 +34,12 @@
     "name": "masuk/INV-001.pdf",
     "content_type": "application/pdf",
     "size": "20480"
+  },
+  "upload_object.json": {
+    "name": "faktur/2026/INV-2026-00007.pdf",
+    "generation": "1764230400000001",
+    "content_type": "application/pdf",
+    "size": "48213",
+    "updated": "2026-11-27T03:00:00.000Z"
   }
 }

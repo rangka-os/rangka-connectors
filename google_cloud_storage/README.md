@@ -1,6 +1,6 @@
 # google_cloud_storage
 
-Google Cloud Storage JSON API: list objects, read an object's metadata, store a JSON document, watch a prefix for new objects.
+Google Cloud Storage JSON API: list objects, read an object's metadata, store a JSON document, upload a file, watch a prefix for new objects.
 Category `other`. Docs: https://docs.cloud.google.com/storage/docs/json_api/v1
 
 ## Setup (owner)
@@ -9,14 +9,15 @@ Category `other`. Docs: https://docs.cloud.google.com/storage/docs/json_api/v1
    access token is stored or a stored `expires_at` is near; it never refreshes on a 401. A pasted access token (1 hour) has no stored expiry, so it is
    used until Google refuses it; that call fails, and the owner reconnects by pasting a fresh pair.
 3. `bucket`: bucket name without `gs://`. `watch_prefix`: the prefix to watch, e.g. `masuk/` (empty: the whole bucket).
-4. Scopes: `list_objects`, `get_object`, `object_listed`: `https://www.googleapis.com/auth/devstorage.read_only`. `put_json_object`:
+4. Scopes: `list_objects`, `get_object`, `object_listed`: `https://www.googleapis.com/auth/devstorage.read_only`. `put_json_object`, `upload_object`:
    `https://www.googleapis.com/auth/devstorage.read_write` (or `cloud-platform`). The user also needs IAM `storage.objects.list`, `.get`, `.create`
    (and `.delete` to overwrite an object).
 
 ## What it does
 - GCS has no folders: a folder is a name prefix ending in `/`. `list_objects` with `delimiter: /` lists one level and returns the sub-folders in `prefixes`.
-- `put_json_object` stores a JSON document (an export, receipt data) as an `application/json` object. A PDF or image needs a binary body (see below).
+- `put_json_object` stores a JSON document (an export, receipt data) as an `application/json` object. A PDF or image goes through `upload_object`.
   `if_generation_match: 0` makes it create-only.
+- `upload_object` stores any file from an attachment id (a PDF or image) with `uploadType=media`: the attachment's bytes are the raw request body and the object takes the attachment's Content-Type. It **requires the rangka-os release carrying contract 0083**. Up to 50 MB per request; `if_generation_match: 0` makes it create-only. The same name and file again gives the same object, so a 5xx is retried.
 - `get_object` returns metadata and `media_link` (Google's own URL-encoded download link; it needs an `Authorization` header, so it is not a link to hand out; a link for others needs a signed URL, see below). There is no `public_url` field: the kernel's CEL has no URL-encoding, so a link built from the object name would break on spaces or special characters.
 
 ## Watching a prefix
@@ -31,7 +32,7 @@ None. Cloud Storage notifications go through Pub/Sub; a push subscription authen
 
 ## Needs from the kernel
 - OAuth consent flow so the owner does not paste tokens.
-- Binary request body with the file's own Content-Type for uploads (`uploadType=media`), and a readable `Location` header for resumable uploads.
+- A readable `Location` response header for resumable uploads, for files over 50 MB (`experimental.resumable_upload`).
 - RSA signing for V4 signed URLs and for the service account JWT (jwt-bearer token request): `experimental.signed_url`, `experimental.service_account`.
 - RS256 JWT verification of the Pub/Sub push token.
 
