@@ -1,6 +1,8 @@
 # box
 
-Box Platform API: make folders, list a folder, read a file, create a shared link, and watch the user's file events.
+Box Platform API: make folders, upload a file, list a folder, read a file, create a shared link, and watch the user's file events.
+
+`upload_file` posts multipart form data to `upload.box.com` (an `attributes` JSON part, then the `file` part taken from an attachment id) and **requires the rangka-os release carrying contract 0083**. Up to 50 MB; chunked upload sessions are not covered. Box answers 409 when the name exists in the folder, so only a 429 is retried.
 Category `other`. Docs: https://developer.box.com/reference/
 
 ## Setup (owner)
@@ -11,7 +13,7 @@ Category `other`. Docs: https://developer.box.com/reference/
    reconnects by pasting a fresh pair. After the kernel has refreshed once it stores an expiry and refreshes on time. **Unverified:** Box refresh tokens
    are believed to be single use (every refresh returns a new one, which the kernel saves), but the refresh page I read does not say so. If the connector sits idle so long that the refresh token
    lapses (Box expires unused refresh tokens), repeat step 2.
-3. Scopes per action: `create_folder`, `create_shared_link`: read and write all files and folders. `list_items`, `get_file`, `list_events`: read all files and folders.
+3. Scopes per action: `create_folder`, `upload_file`, `create_shared_link`: read and write all files and folders. `list_items`, `get_file`, `list_events`: read all files and folders.
 
 ## Watching events
 Enable the poll trigger `event_occurred` (every 5 minutes, `GET /events?stream_type=changes`). The first poll sends `stream_position=now`, so no backlog is
@@ -28,7 +30,7 @@ Not enabled. When the kernel supports it the URL would be `/hooks/<org>/box/<tri
 - OAuth consent flow so the owner does not paste tokens.
 - Webhook v2 signature: HMAC-SHA256 over the body bytes followed by the `BOX-DELIVERY-TIMESTAMP` bytes (base64), two keys (primary or secondary may
   match) and a 10 minute freshness check. Signature `lines` join with a newline, so this message cannot be written (`experimental.webhook`).
-- Multipart/form-data request body on `upload.box.com` for file upload (`experimental.upload`).
+- Chunked upload sessions for files over 50 MB (not covered by contract 0083).
 - JWT app auth and client credentials (service account) are not supported by the kernel.
 
 ## Sources

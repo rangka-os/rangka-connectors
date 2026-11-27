@@ -44,5 +44,12 @@
     "item_type": "file",
     "name": "INV-001.pdf",
     "created_by_id": "33333333"
+  },
+  "upload_file.json": {
+    "file_id": "1234500001",
+    "name": "INV-2026-00007.pdf",
+    "size": 48213,
+    "etag": "0",
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
   }
 }

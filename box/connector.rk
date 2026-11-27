@@ -6,7 +6,8 @@
 # single use: every refresh answers a new refresh_token, and oauth.go saves a rotated one, so the owner pastes the pair once.
 # Client credentials grant and JWT app auth (enterprise service accounts) are not supported by the kernel.
 # Uploading file bytes (POST https://upload.box.com/api/2.0/files/content) is multipart/form-data with an "attributes" JSON
-# part and the file: the kernel sends JSON only, so it is under experimental: and not an action.
+# part and the file: upload_file sends it with request.encoding: multipart (rangka-os contract 0083, the release carrying it
+# is required) and the file as an attachment id.
 # Poll: GET /events?stream_type=changes. stream_position=now returns no events and the current next_stream_position, so the
 # first poll starts from now (no backlog) and the cursor is next_stream_position. stream_type=changes covers events that
 # may change the file tree for the authenticated user (new upload, create, move, rename, delete...), the use case "a
@@ -25,10 +26,10 @@ summary:
   en: Create folders, list a folder, create shared links and watch file events in Box.
 category: other
 icon: folder-cloud-line
-version: 0.1.0
+version: 0.2.0
 vendor: Box
 docs: https://developer.box.com/reference/
-hosts: [api.box.com]
+hosts: [api.box.com, upload.box.com]
 auth:
   type: oauth2
   token_url: https://api.box.com/oauth2/token
@@ -165,14 +166,37 @@ actions:
       entries: "'entries' in response ? entries : []"
       next_stream_position: next_stream_position
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developer.box.com/reference/post-files-content/ . Scope: Read and write all files and folders. Request encoding
+  # multipart: the `attributes` part (sent as JSON) comes before the `file` part, as Box requires (400
+  # metadata_after_file_contents otherwise). `file` is an attachment id of the org. Up to 50 MB (the kernel's own limit
+  # for a request); larger files need chunked upload sessions, not covered. 409 when the name exists in that parent
+  # (case-insensitive) and no vendor idempotency: retry on 429 only. The answer is {total_count, entries: [file]}.
+  - name: upload_file
+    label: {id: Unggah file ke folder}
+    request:
+      method: POST
+      url: https://upload.box.com/api/2.0/files/content
+      query: {fields: 'id,name,size,etag,sha1,modified_at,parent'}
+      encoding: multipart
+      json_fields: [attributes]
+      body:
+        attributes:
+          name: '{input.name}'
+          parent:
+            id: '{input.folder_id}'
+        file: '{input.file}'
+    input:
+      - {name: file, type: file, required: true, help: {id: 'ID lampiran (att_...) yang diunggah. Maksimal 50 MB'}}
+      - {name: name, type: data, required: true, help: {id: 'Nama file di Box, 1-255 karakter, harus unik di folder itu (huruf besar kecil dianggap sama)'}}
+      - {name: folder_id, type: data, default: "'0'", help: {id: 'ID folder tujuan, 0 untuk root'}}
+    output:
+      file_id: entries[0].id
+      name: entries[0].name
+      size: entries[0].size
+      etag: entries[0].etag
+      sha1: entries[0].sha1
+    retry: {max: 3, backoff: exponential, on: [429]}
 experimental:
-  # Not read by the kernel. https://developer.box.com/reference/post-files-content/
-  upload:
-    url: POST https://upload.box.com/api/2.0/files/content
-    body: multipart/form-data with an "attributes" part ({"name":"INV-001.pdf","parent":{"id":"0"}}) before the "file" part
-    scope: Read and write all files and folders
-    note: up to 50 MB; larger files use chunked upload sessions
-    needs: a multipart request body and the upload.box.com host
   # Not read by the kernel. https://developer.box.com/guides/webhooks/v2/ and .../signatures-v2/
   webhook:
     via: webhook
