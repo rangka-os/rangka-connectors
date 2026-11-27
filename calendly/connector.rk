@@ -13,15 +13,16 @@
 #
 # Auth: a personal access token as Bearer (Calendly shows it once). Calls go to api.calendly.com only.
 #
-# Webhook verification: Calendly signs a delivery with Calendly-Webhook-Signature: t=<unix>,v1=<hex>, where v1 is
-# HMAC-SHA256(signing key, t + '.' + raw body). The 0.5 kernel cannot check that today: verify.signature takes the whole
-# header value (it would have to split t= and v1=), and its `lines` can hold the body only as {request.digest}, never as the
-# raw text after "t.". So the signature is not checked (experimental.verify). Rule 11 instead: the trigger CONFIRMS each
-# notification by re-reading the scheduled event from Calendly (confirm: get_event, a GET), and the outcome flags
-# (created, canceled) come from Calendly's answer, never from the body. A forged notification for an event that does not exist
-# fails the confirm and starts no flow. The invitee's own fields (name, email, phone, answers) are read from the body and
-# are NOT confirmed: a flow that needs them certain calls get_invitee (it is a GET on payload.uri).
-# No signing key is sent when the subscription is created (the kernel refuses a secret in a request body).
+# Webhook verification (rangka-os contract 0086): Calendly signs a delivery with Calendly-Webhook-Signature:
+# t=<unix>,v1=<hex>, where v1 is HMAC-SHA256(signing key, t + '.' + raw body). verify.signature reads t and v1 with
+# `parse`, signs "{timestamp}.{body.raw}" and refuses a t more than 3 minutes off (Calendly's own advice). The signing
+# key is the one the subscription was created with (signing_key field of the create-subscription call); it is an auth
+# field here, set by the owner. On top of the signature the trigger CONFIRMS each notification by re-reading the
+# scheduled event from Calendly (confirm: get_event, a GET), and the outcome flags (created, canceled) come from
+# Calendly's answer. The invitee's own fields (name, email, phone, answers) are read from the body: the signature
+# covers them, but a flow that needs them certain calls get_invitee (a GET on payload.uri).
+# The create_webhook_subscription action cannot send a signing_key (the kernel refuses a secret in a request body):
+# the owner creates the subscription once with the signing key outside Rangka (README).
 #
 # Webhook routing (rule 12): Calendly takes one URL per subscription for both events, so ONE trigger (booking_notified) emits
 # both shapes; flows filter on kind / created / canceled. Register /hooks/<org>/calendly/booking_notified.
@@ -48,6 +49,10 @@ auth:
       secret: true
       required: true
       help: {id: 'Calendly > Profil > Developer > Personal access tokens. Dilihat sekali saja. Token admin organisasi membaca seluruh organisasi'}
+    - name: signing_key
+      label: {id: Signing key webhook}
+      secret: true
+      help: {id: 'Nilai signing_key yang Anda kirim saat membuat langganan webhook di Calendly (lihat README). Dipakai untuk memeriksa tanda tangan'}
 triggers:
   # https://developer.calendly.com/api-docs/overview/webhooks/webhook-signatures (payload: event, created_at, created_by,
   # payload = the invitee with scheduled_event inside). Confirmed with get_event: GET /scheduled_events/{uuid} where uuid is
@@ -55,6 +60,15 @@ triggers:
   - name: booking_notified
     label: {id: Pemesanan Calendly masuk atau dibatalkan}
     via: webhook
+    verify:
+      signature:
+        header: Calendly-Webhook-Signature
+        parse: {separator: ',', pair: '=', keys: {t: timestamp, v1: signature}}
+        message: '{timestamp}.{body.raw}'
+        alg: hmac-sha256
+        key: signing_key
+        encoding: hex
+        max_age: 3m
     confirm:
       action: get_event
       input:
@@ -289,11 +303,4 @@ limits:
   rate: 500 requests per user per minute on paid plans, 50 on the free plan
   note: {id: 'Calendly mencoba ulang webhook sampai 24 jam, lalu mematikannya: buat ulang dengan create_webhook_subscription'}
 experimental:
-  # https://developer.calendly.com/api-docs/overview/webhooks/webhook-signatures
-  verify:
-    needs: >-
-      A signature check over a composite header. Calendly-Webhook-Signature is `t=<unix>,v1=<hex>`; the signed text is
-      t + '.' + raw body, HMAC-SHA256 with the subscription's signing key, hex, rejecting a t older than 3 minutes. The kernel
-      needs (1) a way to take a named part of a header (t, v1) and (2) the raw body as a line/message part, or a dedicated
-      `scheme: calendly`. Until then the trigger confirms with get_event instead.
   reschedule: Calendly has no reschedule endpoint; the invitee or host follows reschedule_url (get_invitee).

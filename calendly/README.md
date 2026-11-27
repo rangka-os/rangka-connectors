@@ -36,11 +36,17 @@ returns. Calendly then sends two notifications: `invitee.canceled` (old event, `
 
 URL to register: `/hooks/<org>/calendly/booking_notified`. One URL takes both events, so one trigger emits both (rule 12).
 
-**The signature is not checked.** Calendly signs with `Calendly-Webhook-Signature: t=<unix>,v1=<hex>` (HMAC-SHA256 of
-`t + '.' + body`). The kernel's `verify` cannot split a header into parts or put the raw body after `t.`, so the check is
-under `experimental.verify`. Instead the trigger confirms every notification by reading the scheduled event back from
-Calendly (`confirm: get_event`): a forged notification for an event that does not exist starts no flow, and `created` and
-`canceled` are true only when Calendly's own answer says so (`status` active or canceled, same event URI as the body).
+**The signature is checked** (requires the rangka-os release carrying contract 0086). Calendly signs with
+`Calendly-Webhook-Signature: t=<unix>,v1=<hex>` (HMAC-SHA256 of `t + '.' + body`, the signing key you set). The kernel reads
+`t` and `v1`, covers the timestamp in the signed message and refuses a delivery more than 3 minutes off. On top of that the
+trigger confirms every notification by reading the scheduled event back from Calendly (`confirm: get_event`): a forged
+notification for an event that does not exist starts no flow, and `created` and `canceled` are true only when Calendly's
+own answer says so (`status` active or canceled, same event URI as the body).
+
+Setup of the signing key: Calendly has no screen for it. Choose a long random string, create the subscription once yourself
+with `signing_key` in the body of `POST https://api.calendly.com/webhook_subscriptions` (the kernel does not send a secret
+in a request body, so `create_webhook_subscription` cannot do it), and paste the same string into the `signing_key` field.
+Never type it on a shell command line that is kept in history; read it with `read -rs`.
 
 What is confirmed (from Calendly): `status`, `start_at`, `end_at` (UTC), `title`, `event_type`, `location`, `join_url`,
 host, `cancel_reason`, `canceled_by`. What is not (from the body): `invitee_name`, `invitee_email`, `invitee_phone`,
@@ -64,8 +70,7 @@ host, `cancel_reason`, `canceled_by`. What is not (from the body): `invitee_name
 
 ## Needs from the kernel
 
-- A webhook signature check over a composite header (`t=...,v1=...`) and the raw body (`experimental.verify`). Until then the
-  confirm read stands in.
+- Sending `signing_key` in the subscription body (a secret in a request body is refused today).
 - Nothing else: no money flags, the token is plain Bearer.
 
 ## Sources
