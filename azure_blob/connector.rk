@@ -13,7 +13,8 @@
 # contract 0082) and the Entra token host, so the kernel sends the token only to the one storage account the owner entered in
 # the auth field account (rule 13). Changing account deletes the stored keys; they are saved for the account shown. Needs the
 # rangka-os release carrying contract 0082. Storage account names are anyone's under the shared suffix, so the rule that a
-# changed account drops the keys is what keeps a token on the owner's account.
+# changed account drops the keys is what keeps a token on the owner's account. Sovereign and China clouds
+# (blob.core.usgovcloudapi.net, blob.core.chinacloudapi.cn) are not covered.
 #
 # Auth: Microsoft Entra ID OAuth (Microsoft's recommended way): the owner pastes an access and refresh token for the scope
 # https://storage.azure.com/.default (offline_access); the kernel refreshes it at the multi-tenant `organizations`

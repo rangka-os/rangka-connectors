@@ -12,7 +12,7 @@
 # to 3 labels (rangka-os contract 0082): the owner enters orgname-account (one label, with a hyphen: "_" is not a host
 # character) or the legacy locator.region.cloud (three labels) as the auth field account (rule 13), so the kernel sends the
 # token only to that account. Changing account deletes the stored keys; they are saved for the account shown. Needs the
-# rangka-os release carrying contract 0082.
+# rangka-os release carrying contract 0082. Snowflake China (.snowflakecomputing.cn) is not covered.
 #
 # Auth, what the kernel can express: a bearer token sent in the Authorization header with
 # X-Snowflake-Authorization-Token-Type. Two token kinds fit: a programmatic access token (PROGRAMMATIC_ACCESS_TOKEN, made with
@@ -50,7 +50,7 @@ auth:
     - name: account
       label: {id: Account Snowflake, en: Snowflake account}
       required: true
-      help: {id: 'orgname-account (pakai tanda -). Contoh: myorg-myaccount. Mengubahnya menghapus kunci tersimpan.'}
+      help: {id: 'myorg-myaccount (pakai -) atau lama: locator.region.cloud. Mengubahnya menghapus kunci tersimpan.'}
     - name: access_token
       label: {id: Token (PAT atau OAuth)}
       secret: true

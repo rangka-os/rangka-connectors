@@ -14,6 +14,7 @@
 # only to that service; the port in the URL is not part of the host match. Changing service deletes the stored keys; they are
 # saved for the service shown. Needs the rangka-os release carrying contract 0082. A self-hosted server is on a domain the owner
 # owns: that would be a separate variant with an any_domain host (riskier, a warning), not done here.
+# Private-link hosts (<id>.<region>.vpce.<provider>.clickhouse.cloud, 4 labels) are not covered.
 # The ClickHouse Cloud control-plane API (https://api.clickhouse.cloud/v1: organizations, services, API keys) is a fixed host and
 # would be a separate connector; it manages services and does not run SQL, so it is not used here.
 #

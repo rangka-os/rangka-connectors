@@ -20,7 +20,7 @@ reports), so one value follows a message through every trigger. For inbound mess
 ## Setup for the owner
 
 1. Portal Infobip > Developer Tools > API keys: create a key with scope `whatsapp:message:send`. Add scope `sms:message:send` for SMS. Copy the account base URL
-   shown in the portal (looks like `xxxxx.api.infobip.com`); only the `xxxxx` part is entered.
+   shown in the portal (looks like `xxxxx.api.infobip.com`); only the `xxxxx` part is entered. **US-region accounts (`xxxxx.api-us.infobip.com`, shown on Infobip's base-URL page) are not covered yet**: only `xxxxx.api.infobip.com` is accepted, because a host pattern takes one field and a wider pattern would send the key to any `*.infobip.com` name. Such an account needs a separate connector variant.
 2. Fill the connector auth fields `base_subdomain` first (only `xxxxx` of `xxxxx.api.infobip.com`, no `https://`, no `.api.infobip.com`; a key cannot be saved before it is set), then `api_key`, `sender` and, for SMS, `sms_sender` (your registered WhatsApp number, e.g. `6281200000000`).
    Changing `base_subdomain` later deletes the stored keys (they belong to the account they were entered for), so enter them again. Keys are saved for the account shown in the form.
 3. Webhooks (inferred, not stated outright: Infobip subscriptions are per event type with their own notification profile

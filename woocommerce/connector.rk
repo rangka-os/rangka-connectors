@@ -12,6 +12,7 @@
 # through the public egress policy (no loopback, private or link-local address). It is the riskier kind: the keys go to a
 # domain the owner typed, so the validator warns (account_host_any_domain) and the catalogue shows host_risk any_domain. Changing
 # site_host deletes the stored keys; they are saved for the site shown. Needs the rangka-os release carrying contract 0082.
+# A store in a subdirectory (example.com/shop) is not supported: the value takes no path.
 # Sites also need pretty permalinks for /wp-json/ to resolve.
 #
 # AUTH GAP, query keys instead of Basic: auth.type basic uses the first secret field as the user name and an EMPTY password

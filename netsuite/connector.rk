@@ -3,7 +3,7 @@
 # customers, journal entries (daily sales summaries) and invoices by external id, and reads anything with SuiteQL.
 # STATUS: host unblocked, auth still limited. (1) Host: every account has its own host,
 # https://<accountID>.suitetalk.api.netsuite.com. hosts: lists that pattern (rangka-os contract 0082) and the owner enters the
-# account id (lower case, "_" written as "-", for example 1234567-sb1) as the auth field account_id, so the kernel sends the
+# account id (lower case, "_" written as "-", for example 1234567-sb1; this mapping of a sandbox id is the usual convention, unconfirmed in Oracle's docs) as the auth field account_id, so the kernel sends the
 # token only to that account. Changing account_id deletes the stored keys; they are saved for the account shown. Needs the
 # rangka-os release carrying contract 0082. (2) Auth: see below; no unattended NetSuite credential can be produced by the
 # kernel today, so the refresh stays experimental.

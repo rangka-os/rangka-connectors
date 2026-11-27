@@ -22,7 +22,7 @@
 # kernel sends the tokens only to the one environment the owner entered in the auth field environment (for example
 # contoso.crm5), never to another. Changing environment deletes the stored keys; they are saved for the environment shown.
 # Needs the rangka-os release carrying contract 0082. A per-tenant token_url (a tenant field in the path) is not used: the
-# multi-tenant organizations endpoint stays.
+# multi-tenant organizations endpoint stays. Sovereign and China clouds (crm.microsoftdynamics.us, crm.dynamics.cn) are not covered.
 #
 # Upsert: PATCH <set>(<alternate key>='<value>') with If-None-Match: null creates or updates; the key must be an alternate
 # key defined on the table (Power Apps > table > Keys), its columns are not repeated in the body (docs). Prefer:

@@ -18,7 +18,7 @@
 ## Setup for the owner
 
 1. The site must serve `/wp-json/` (pretty permalinks) over HTTPS. WooCommerce > Settings > Advanced > REST API > Add key: permission Read, or Read/Write when stock and status are pushed. Copy `ck_...` and `cs_...` (shown once).
-2. Fill `site_host` first (a key cannot be saved before it is set): the domain only, `toko.contoh.co.id`, without `https://`, port or path. Then `consumer_key`, `consumer_secret` and `webhook_secret` (any text you choose). Changing `site_host` later deletes the stored keys (they belong to the site they were entered for), so paste them again. Keys are saved for the site shown in the form.
+2. Fill `site_host` first (a key cannot be saved before it is set): the domain only, `toko.contoh.co.id`, without `https://`, port or path. A store in a subdirectory (`example.com/shop`) is not supported: the path is refused. Then `consumer_key`, `consumer_secret` and `webhook_secret` (any text you choose). Changing `site_host` later deletes the stored keys (they belong to the site they were entered for), so paste them again. Keys are saved for the site shown in the form.
 3. WooCommerce > Settings > Advanced > Webhooks > Add webhook, Status Active, **Secret = the same text as `webhook_secret`**, API version WP REST API Integration v3:
 
    | Topics | Delivery URL |

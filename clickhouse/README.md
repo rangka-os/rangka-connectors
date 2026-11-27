@@ -38,6 +38,8 @@ Multi-row batches (newline-separated objects) need a raw text body: `experimenta
 The control-plane API (`https://api.clickhouse.cloud/v1`: organizations, services, API keys) is a fixed host that manages services and
 does not run SQL; it is not part of this connector.
 
+Private-link hosts (`<id>.<region>.vpce.<provider>.clickhouse.cloud`, 4 labels) are not covered: the pattern takes at most 3 labels.
+
 ## Needs from the kernel
 - **Self-hosted ClickHouse**: a separate variant with an `any_domain` host (`experimental.self_hosted`).
 - Raw text request bodies (multi-row JSONEachRow, SQL as body) and dynamic query keys (`param_<name>`).

@@ -19,7 +19,9 @@
 # Account host: Infobip documents only the account's own base host (<subdomain>.api.infobip.com, see base URL above), never a
 # shared one. hosts: lists that pattern (rangka-os contract 0082), so the kernel sends the API key only to the one account the
 # owner entered in base_subdomain. Changing base_subdomain deletes the stored keys; they are saved for the account shown. Needs
-# the rangka-os release carrying contract 0082. A base URL on another suffix (for example api-eu.infobip.com) is not covered.
+# the rangka-os release carrying contract 0082. Only xxxxx.api.infobip.com is accepted. The base-URL page also shows xxxxx.api-us.infobip.com (US region):
+# that host is NOT covered yet. A pattern takes exactly one {auth.x} placeholder, so the region cannot be a second field, and a
+# labels: 2 pattern would let the keys go to any *.infobip.com name; a second connector variant would be needed.
 #
 # Webhook verification: Infobip lets the owner attach an authentication setting to the notification profile of a
 # subscription: Basic (username and password), HMAC (secret key + algorithm, signature in X-Hub-Signature by default) or
@@ -55,7 +57,7 @@ auth:
     - name: base_subdomain
       label: {id: Subdomain base URL, en: Base URL subdomain}
       required: true
-      help: {id: 'Hanya xxxxx dari xxxxx.api.infobip.com. Tanpa https://. Mengubahnya menghapus kunci tersimpan.'}
+      help: {id: 'Hanya xxxxx dari xxxxx.api.infobip.com. Akun US (api-us) belum didukung. Mengubahnya menghapus kunci tersimpan.'}
     - name: api_key
       label: {id: API key}
       secret: true

@@ -30,6 +30,8 @@ cannot be stored (see below). `get_json_blob` returns the JSON object itself; a 
 4. Changing `account` later deletes the stored keys (they belong to the account they were entered for), so enter them again.
    Keys are saved for the account shown in the form.
 
+Sovereign and China clouds (`blob.core.usgovcloudapi.net`, `blob.core.chinacloudapi.cn`, and their Entra hosts) are not covered: the host suffix is fixed to `.blob.core.windows.net`.
+
 ## Needs from the kernel
 
 - **Binary request body** (Put Blob of a file) and **binary answer** (Get Blob of a file): the kernel marshals JSON and reads

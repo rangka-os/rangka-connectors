@@ -27,6 +27,7 @@ Permissions (Dataverse security role of the signed-in user): Create/Write/Read o
 
 ## Notes
 
+- Sovereign and China clouds (GCC High and DoD `crm.microsoftdynamics.us`, China `crm.dynamics.cn`) are not covered: the host suffix is fixed to `.dynamics.com` and the token host to `login.microsoftonline.com`.
 - The refresh token is bound to one resource (`https://<environment>.dynamics.com/user_impersonation`); it is not interchangeable with the Business Central one.
 - First poll of a table larger than 50 pages x page size (500 rows each) is cut at MaxPollPages, the cursor does not move and the same window is re-read forever. Pass an initial filter or seed the cursor.
 - A row with null `modifiedon` stalls the cursor.

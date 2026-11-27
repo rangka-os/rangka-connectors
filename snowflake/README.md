@@ -31,6 +31,8 @@ the first is in the answer, read the others with `get_statement partition=n`.
    An OAuth access token also works (`token_type` `OAUTH`) but is not refreshed by the kernel.
 3. Fill `account` first (a key cannot be saved before it is set): `orgname-account` with a hyphen, for example `myorg-myaccount` (Snowsight > Account details; `_` is not accepted in a host, so write `-`), or the legacy `locator.region.cloud`. No `https://`, no `.snowflakecomputing.com`. Changing `account` later deletes the stored keys (they belong to the account they were entered for), so paste the token again. Keys are saved for the account shown in the form. Then optionally `warehouse`, `database`, `schema`, `role` (case-sensitive, as in SHOW output).
 
+Hosts on `.snowflakecomputing.cn` (Snowflake China) are not covered: the suffix is fixed to `.snowflakecomputing.com`.
+
 ## Needs from the kernel
 - **Key-pair JWT** (RS256, `KEYPAIR_JWT`), the usual service-account route: an RSA signer (`experimental.key_pair_jwt`).
 - OAuth token refresh: a per-account token URL is expressible now, but the connector uses a pasted token (`auth.type: token`), not `oauth2`.

@@ -22,7 +22,7 @@ Reading items, business partners and the chart of accounts is `suiteql_query` (`
 
 ## Setup for the owner
 
-Integration record (Setup > Integration > Manage Integrations) with OAuth 2.0 enabled and scope REST Web Services; for the authorization code grant, consent once and keep the refresh token. Fill `account_id` first: the account id in lower case with `_` written as `-` (`1234567`, or `1234567-sb1` for a sandbox), without `.suitetalk.api.netsuite.com`. A key cannot be saved before it is set. Changing `account_id` later deletes the stored keys (they belong to the account they were entered for), so enter them again. Keys are saved for the account shown in the form.
+Integration record (Setup > Integration > Manage Integrations) with OAuth 2.0 enabled and scope REST Web Services; for the authorization code grant, consent once and keep the refresh token. Fill `account_id` first: the account id in lower case with `_` written as `-` (`1234567`, or `1234567-sb1` for a sandbox; the lower case and `_` to `-` mapping of a sandbox id such as `1234567_SB1` follows the usual NetSuite host convention and is unconfirmed, Oracle's pages cited here do not state it, so check the host in your account's REST service URL), without `.suitetalk.api.netsuite.com`. A key cannot be saved before it is set. Changing `account_id` later deletes the stored keys (they belong to the account they were entered for), so enter them again. Keys are saved for the account shown in the form.
 
 ## Sources
 
