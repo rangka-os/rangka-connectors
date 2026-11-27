@@ -104,8 +104,11 @@ experimental:
 triggers:
   # A hint that an order changed or got a tracking number. Shopee posts one callback URL per app with
   # Authorization = hex HMAC-SHA256(partner_key, <callback url> + '|' + <raw body>) and wants an empty 2xx within 3
-  # seconds. The kernel ignores verify.signature.payload today, computes the HMAC over the raw body only, and so refuses
-  # every push with 401: it fails closed (proposal part B). Orders still arrive through order_changed.
+  # seconds (https://open.shopee.com/developer-guide/229). rangka-os contract 0086 signs exactly that with
+  # '{request.url}|{body.raw}': {request.url} is the site's auth.issuer (its PUBLIC https origin, set in system.rk) plus
+  # the hook path, which must equal the callback URL registered in the Shopee app. Shopee sends a `timestamp` field in the
+  # body (covered by the raw-body signature) but no signed header timestamp, so there is no freshness window here. The push
+  # is a hint only (no lines, no money): no flow books from it; orders still arrive through order_changed.
   # Code 3: data{ordersn, status, completed_scenario, update_time}; code 4: data{ordersn, package_number, tracking_no}
   # (no status or update_time: emitted as null). Other codes (1, 2, 12 authorization, 8 reserved stock, ...) emit
   # order_id null.
@@ -118,7 +121,7 @@ triggers:
         alg: hmac-sha256
         key: partner_key
         encoding: hex
-        payload: '{request.url}|{request.body}'
+        message: '{request.url}|{body.raw}'
     emit:
       shop_id: shop_id
       code: code

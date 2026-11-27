@@ -3,9 +3,17 @@
 DANA Open API, Payment Gateway (Gapura) hosted checkout. Status: Spec, no account used, fixtures are synthetic. Covers `create_order`
 (redirect URL), `get_status`, `cancel_order`, `refund_order` and the `payment_notified` webhook (Finish Notify).
 
-Money: whole rupiah in; DANA wants "150000.00" and the spec appends ".00". The webhook is unverifiable today (rule 11): `paid` and
-`cancelled` are the constant `false == true`, the raw `status` and amounts are exposed, and flows take money only from `get_status`
-(`paid` = status 00). The real expressions are under `experimental.emit`.
+Money: whole rupiah in; DANA wants "150000.00" and the spec appends ".00".
+
+## Webhook (requires the rangka-os release carrying contract 0086)
+`payment_notified` verifies DANA's `X-SIGNATURE` (SNAP BI, SHA256withRSA) with DANA's public key (`dana_public_key`, from DANA; not
+a secret): the signed string is `POST:<path of the notify url>:<hex SHA-256 of the body>:<X-TIMESTAMP>`. The path is the path of
+your hook URL as DANA calls it (`/hooks/<org>/dana/payment_notified`), not the full URL, the timestamp is covered, and a
+notification more than 15 minutes off is refused. With the signature verified, `paid` (status 00) and `cancelled` (status 05) are
+real flags and the amount is DANA's. Limits, so you know what fails: the kernel hashes the body bytes exactly as received, while
+DANA's own SDK also tries normalised (minified, un-escaped) forms, so a notification that is not byte-identical to what DANA signed is
+refused (401, and DANA retries); there is no `confirm:` because DANA's status call is a POST. A flow that books money still calls
+`get_status` (idempotent) and books from that answer, using the notification as the trigger.
 
 ## Setup for the owner
 1. Register as a DANA merchant/partner, get Partner ID (X-PARTNER-ID), Merchant ID and DANA's public key; register your RSA public key.
@@ -20,13 +28,12 @@ Money: whole rupiah in; DANA wants "150000.00" and the spec appends ".00". The w
   three facts are unverified: whether DANA needs a B2B access-token step (if it does, the remaining gap is the token fetch and
   store, as for the SNAP banks), the format of `X-EXTERNAL-ID` (a numeric id per request; `{request.id}` is a dashed UUID), and the
   `CHANNEL-ID` value. Settle them with a sandbox call, then write the block.
-- Still missing: RSA verification of DANA's notification (`X-SIGNATURE` over the relative path `/v1.0/debit/notify`,
-  `X-TIMESTAMP`, body; inbound RSA is out of scope of 0077). Until then the kernel answers 401 to every notification (fails closed).
-  `confirm:` cannot stand in: it takes a GET action, DANA's status call is a POST.
+- Done (contract 0086): RSA verification of DANA's notification. `confirm:` cannot stand in for status reads: it takes a GET
+  action, DANA's status call is a POST.
 
 ## UNVERIFIED (could not read the doc pages, which time out; fields are from DANA's SDK docs)
 - sandbox host: doc pages say `gateway-mp-sit.dana.id`; the SDK README says `api.sandbox.dana.id` (not used here);
-- the string to sign, the CHANNEL-ID value, whether an access token is needed;
+- the string to sign of requests (the notification string follows the SDK's WebhookParser), the CHANNEL-ID value, whether an access token is needed;
 - response codes and the full latestTransactionStatus list of a notification (SDK lists 00 and 05; status call: 00, 01, 02, 05, 07);
 - which `additionalInfo.mcc` value to use; refund/cancel on the hosted flow; cancel and refund response codes (assumed 2005700 and 2005800 in fixtures, synthetic).
 

@@ -1,6 +1,6 @@
 {
-  "payment_notified.json": {"gateway_ref":"INV-2026-00031","external_id":"INV-2026-00031","transaction_id":"2026112600000000101","paid_amount":"150000","paid_amount_raw":"150000.00","status":"00","paid":false,"cancelled":false},
-  "payment_notified_cancelled.json": {"gateway_ref":"INV-2026-00032~2","external_id":"INV-2026-00032","status":"05","paid":false,"cancelled":false},
+  "payment_notified.json": {"gateway_ref":"INV-2026-00031","external_id":"INV-2026-00031","transaction_id":"2026112600000000101","paid_amount":"150000","paid_amount_raw":"150000.00","status":"00","paid":true,"cancelled":false},
+  "payment_notified_cancelled.json": {"gateway_ref":"INV-2026-00032~2","external_id":"INV-2026-00032","status":"05","paid":false,"cancelled":true},
   "create_order.json": {"gateway_ref":"INV-2026-00031","transaction_id":"2026112600000000101","payment_url":"https://contoh.dana.example/checkout/abc","response_code":"2005400"},
   "get_status.json": {"gateway_ref":"INV-2026-00031","status":"00","paid":true,"paid_amount":"150000"},
   "get_status_initiated.json": {"status":"01","paid":false,"paid_amount":null,"transaction_id":null},

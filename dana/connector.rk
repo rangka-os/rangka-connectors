@@ -14,18 +14,26 @@
 # Hosts: the doc pages name the sandbox host gateway-mp-sit.dana.id; the SDK README says production https://api.saas.dana.id
 # (and a sandbox http://api.sandbox.dana.id, UNVERIFIED and not listed here). The host comes from the environments: block.
 # Auth (SNAP): DANA's SDK takes the partner id, an RSA private key and an origin, no client secret, so requests are RSA signed;
-# the notification is signed by DANA (X-SIGNATURE, asymmetric, verified with DANA's public key over the relative path
-# /v1.0/debit/notify, X-TIMESTAMP and the raw body). The 0.5 kernel can verify the notification not at all.
+# the notification is signed by DANA (X-SIGNATURE, asymmetric, verified with DANA's public key, see Webhook below). Request
+# signing stays under experimental.sign (below).
 # CONTRACT 0077 (rangka-os): the transaction signature is now expressible as auth.sign rsa-sha256 (lines
 # ['{request.method}:{request.target}:{request.digest_hex}:{request.timestamp}'], encoding base64, timestamp_offset '+07:00'),
 # but it is NOT moved: the DANA pages were unreadable, so whether a B2B access-token step is needed is unverified (the SDK takes
 # only partner id, private key and origin, which suggests none), X-EXTERNAL-ID wants a numeric per-request id while
 # {request.id} is a dashed UUID, and CHANNEL-ID is unknown. Move it after a sandbox call settles those three; if a token step
-# exists the remaining gap is the token fetch and store. Notification verification (inbound RSA) is still missing.
-# Webhook (rule 11): register https://<site>/hooks/<org>/dana/payment_notified as the order's urlParams NOTIFICATION url. DANA
-# only sends it when the order has that url param. The kernel cannot verify the RSA signature and a confirm: needs a GET
-# action while DANA's status call is a POST, so the trigger is unverifiable and its money flags are the constant
-# "false == true"; flows take money from get_status only. The real flag expressions are under experimental.emit.
+# exists the remaining gap is the token fetch and store.
+# Webhook (rangka-os contract 0086): register https://<site>/hooks/<org>/dana/payment_notified as the order's urlParams
+# NOTIFICATION url. DANA only sends it when the order has that url param. DANA signs the notification (SNAP BI, SHA256withRSA,
+# PKCS #1 v1.5) over "POST:<relative path of the registered notify url>:<lower-case hex SHA-256 of the body>:<X-TIMESTAMP>"
+# (the dana-node SDK's WebhookParser builds exactly this string and takes the relative path from the merchant's own route),
+# with DANA's public key (auth.dana_public_key, not a secret). verify.signature uses alg rsa-sha256 and signs
+# '{request.method}:{request.target}:{request.body_sha256_hex}:{header.X-TIMESTAMP}': {request.target} is the PATH of the hook
+# URL as received (not {request.url}: SNAP signs the relative URL), the timestamp is covered, and a delivery more than 15
+# minutes off is refused. RISK: the kernel hashes the body bytes as received; the SDK also tries several normalised forms
+# (minified, un-escaped) of the body, so a delivery that is not byte-identical to what DANA signed fails closed (401).
+# Now that the trigger is verified, paid and cancelled are real flags. Strict, as for every payment trigger: there is no
+# confirm: because DANA's status call (get_status) is a POST and confirm re-reads with a GET only; a flow that books money
+# calls get_status first (it is idempotent) and books from that answer, using the notification only as the trigger.
 # Idempotency: partnerReferenceNo is the order id (DANA: reuse the same one when retrying after a timeout). A second page for
 # the same invoice after the first expired uses <invoice>~<attempt> (2 to 9); external_id drops the ending.
 name: dana
@@ -62,7 +70,7 @@ auth:
     - name: dana_public_key
       label: {id: Kunci publik DANA}
       required: true
-      help: {id: 'Dari DANA, untuk memeriksa notifikasi'}
+      help: {id: 'Dari DANA (kunci publik, bukan rahasia), untuk memeriksa tanda tangan notifikasi'}
     - name: merchant_id
       label: {id: Merchant ID}
       required: true
@@ -88,18 +96,6 @@ experimental:
         X-EXTERNAL-ID: '{request.numeric_id}'
         CHANNEL-ID: UNVERIFIED
         ORIGIN: '{auth.origin}'
-    notification:
-      alg: rsa-sha256
-      public_key: dana_public_key
-      header: X-SIGNATURE
-      relative_path: /v1.0/debit/notify
-      timestamp_header: X-TIMESTAMP
-      # UNVERIFIED: string to sign (SNAP standard)
-      string_to_sign: '{request.method}:{request.target}:{request.body_sha256_hex}:{header.X-TIMESTAMP}'
-  # What payment_notified would emit once the kernel verifies the RSA signature
-  emit:
-    paid: "latestTransactionStatus == '00'"
-    cancelled: "latestTransactionStatus == '05'"
 triggers:
   # Finish Notify: POST /v1.0/debit/notify. Body (SDK FinishNotifyRequest): originalPartnerReferenceNo, originalReferenceNo,
   # originalExternalId, merchantId, amount{value,currency}, latestTransactionStatus (00 paid, 05 cancelled: closed because it
@@ -110,14 +106,15 @@ triggers:
     label: {id: Notifikasi pembayaran DANA}
     via: webhook
     verify:
-      # DANA's X-SIGNATURE is asymmetric: the kernel ignores public_key, has no key, so it answers 401 (fails closed)
-      # until RSA verification lands
       signature:
         header: X-SIGNATURE
         alg: rsa-sha256
-        public_key: dana_public_key
-        timestamp_header: X-TIMESTAMP
-        payload: '{request.method}:{request.url}:{request.body_sha256_hex}:{header.X-TIMESTAMP}'
+        key: dana_public_key
+        encoding: base64
+        message: '{request.method}:{request.target}:{request.body_sha256_hex}:{header.X-TIMESTAMP}'
+        timestamp: '{header.X-TIMESTAMP}'
+        timestamp_format: rfc3339
+        max_age: 15m
     emit:
       gateway_ref: originalPartnerReferenceNo
       external_id: >-
@@ -131,9 +128,9 @@ triggers:
       paid_amount: "amount.value.replace('.00', '')"
       paid_amount_raw: amount.value
       status: latestTransactionStatus
-      # rule 11: unverifiable until the kernel checks DANA's RSA signature, so never a money flag; see experimental.emit
-      paid: "false == true"
-      cancelled: "false == true"
+      # verified by the RSA signature over the body hash: 00 is paid, 05 is closed unpaid
+      paid: "latestTransactionStatus == '00'"
+      cancelled: "latestTransactionStatus == '05'"
       finished_at: finishedTime
 actions:
   # https://dashboard.dana.id/api-docs-v2/api/payment-gateway/create-order-hosted (service 54). Fields: SDK

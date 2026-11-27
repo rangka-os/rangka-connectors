@@ -87,8 +87,10 @@ experimental:
 triggers:
   # A hint only. Registered per shop and topic (Partner Center or PUT /event/202309/webhooks), delivered at least
   # once (dedupe on tts_notification_id), answered with an empty 200 within 3 seconds. Authorization is lower-case hex
-  # HMAC-SHA256(app_secret, app_key + raw body), no prefix. The kernel ignores payload today and computes the HMAC over
-  # the raw body only, so it refuses every push with 401: it fails closed until part B of the proposal lands.
+  # HMAC-SHA256(app_secret, app_key + raw body), no prefix. rangka-os contract 0086 signs exactly that with
+  # '{auth.app_key}{body.raw}'. The push carries a `timestamp` in the body (covered by the raw-body signature) but no
+  # signed header timestamp, so there is no freshness window here; the push is a hint only (no money, no lines) and
+  # dedupes on tts_notification_id.
   # Type 1 (order status change) says CANCEL where the order API says CANCELLED and has no PARTIALLY_SHIPPING, which
   # is why no flag is derived here: a flow listening to this only asks for the next poll.
   - name: webhook_received
@@ -100,7 +102,7 @@ triggers:
         alg: hmac-sha256
         key: app_secret
         encoding: hex
-        payload: '{auth.app_key}{request.body}'
+        message: '{auth.app_key}{body.raw}'
     emit:
       shop_id: shop_id
       # 1 order status change, 11 cancellation status change, 12 return status change, ...
