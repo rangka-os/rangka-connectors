@@ -402,12 +402,30 @@ experimental:
         shift: shift
   actions:
     # POST /v3/live-attendance: the collection says the body is multipart/form-data (latitude, longitude, status
-    # checkin|checkout|startbreak|endbreak, user_id, optional description, file = selfie). Rule 14: JSON bodies only.
+    # checkin|checkout|startbreak|endbreak, user_id, optional description, file = selfie). Declared here with the shape the
+    # kernel reads once it is moved (request.encoding: multipart, rangka-os contract 0083; `file` is an attachment id), but it
+    # stays experimental: the one remaining blocker is Mekari's HMAC Authorization and Date headers (experimental.sign), without
+    # which no Talenta call is accepted. Personal data (a selfie and coordinates): send only with the employee's consent.
     clock_event:
-      method: POST
-      url: https://{env.api_host}/v2/talenta/v3/live-attendance
-      body: multipart/form-data
-      needs: [form/multipart request bodies]
+      request:
+        method: POST
+        url: https://{env.api_host}/v2/talenta/v3/live-attendance
+        encoding: multipart
+        body:
+          user_id: '{input.user_id}'
+          status: '{input.status}'
+          latitude: '{input.latitude}'
+          longitude: '{input.longitude}'
+          description: '{input.description}'
+          file: '{input.file}'
+      input:
+        - {name: user_id, type: data, required: true}
+        - {name: status, type: data, required: true, help: {id: 'checkin, checkout, startbreak atau endbreak'}}
+        - {name: latitude, type: data, required: true}
+        - {name: longitude, type: data, required: true}
+        - {name: description, type: data}
+        - {name: file, type: file, help: {id: 'ID lampiran (att_...) berisi swafoto'}}
+      needs: [Mekari HMAC Authorization and Date headers (experimental.sign)]
     # POST /v2/attendance/import-fingerprint and PUT /v3/attendance/{id}/update exist in the collection (write attendance
     # logs and corrections); their bodies were not read, so they are not specified.
 limits:

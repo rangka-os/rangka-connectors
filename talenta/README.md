@@ -131,8 +131,7 @@ Never type the secret on a command line.
   `s = base64(HMAC-SHA256(secret, "date: <Date>\n<METHOD> <path+query> HTTP/1.1"))` and a matching RFC 7231 `Date` header. Needed: an
   RFC 7231 date placeholder shared by the header and the signed line, and a signature placeholder inside a templated header value
   (`auth.sign.prefix` only goes before). Written under `experimental.sign`.
-- Form/multipart request bodies: `POST /v3/live-attendance` (push a clock event: latitude, longitude, status `checkin`,
-  `checkout`, `startbreak`, `endbreak`, user_id, optional selfie file) is multipart/form-data. Under `experimental.actions.clock_event`.
+- Multipart request body of `POST /v3/live-attendance` (push a clock event: latitude, longitude, status `checkin`, `checkout`, `startbreak`, `endbreak`, user_id, optional selfie file): covered by rangka-os contract 0083 (`request.encoding: multipart`, `file` as an attachment id), declared under `experimental.actions.clock_event`. It stays experimental only because of the Mekari HMAC header above, the one remaining blocker.
 - Not specified (bodies not read): `POST /v2/attendance/import-fingerprint`, `PUT /v3/attendance/{id}/update`, time-off submit and
   approval, payroll component updates, reimbursements, employee transfer and resign.
 
