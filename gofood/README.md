@@ -31,7 +31,7 @@ Hosts: `api.partner-sandbox.gobiz.co.id` (sandbox) and `api.gobiz.co.id`, set by
 4. Push the menu with `update_catalog` using each item's SKU as `external_id`; an order item without a mapping raises
    `gofood.order.webhook_error` (`mapping_not_found`).
 
-**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `api.partner-sandbox.gobiz.co.id`; production uses `api.gobiz.co.id`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `api.partner-sandbox.gobiz.co.id`; production uses `api.gobiz.co.id`. The token URL stays the production one in both environments until the kernel allows `{env.x}` in `token_url` (contract 0079 phase 2), so sandbox token refreshes are refused for now. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Events and flags
 

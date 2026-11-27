@@ -32,7 +32,7 @@ check with BRI before sending the same transfer again (no status action yet).
 
 1. Create an application on developers.bri.co.id and request SNAP BI products: client ID, client secret, `X-PARTNER-ID`.
 2. Generate an RSA key pair, give BRI the public key, keep the private key (PEM) for `private_key`.
-3. Get the 5-character `CHANNEL-ID` and the production host from BRI. Sandbox host `sandbox.partner.api.bri.co.id`.
+3. Get the 5-character `CHANNEL-ID` from BRI, and confirm with BRI that the production host in `environments:` is the one for your account.
 4. Until the kernel fetches the B2B token, paste a fresh `access_token` for tests.
 
 **Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `sandbox.partner.api.bri.co.id`; production uses `partner.api.bri.co.id`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
