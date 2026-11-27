@@ -8,8 +8,10 @@ form bodies yet.
 
 ## Setup (owner)
 1. Get `comm_code` and the signature key from the Espay team; register the Payment URL in the Espay Sandbox Portal: `/hooks/<org>/espay/payment_notified`.
-2. Fill `comm_code`, `signature_key`, `api_host` (`sandbox-api.espay.id` or `api-merchant.espay.id`) and `status_host` (the legacy status page names `sandbox-api.espay.id` and `api.espay.id`; confirm with Espay).
+2. Fill `comm_code`, and `signature_key`. The environment sets `api_host` and `status_host` (the legacy status page names `sandbox-api.espay.id` and `api.espay.id`; confirm the production status host with Espay).
 3. Invoice numbers sent as `external_id` must be alphanumeric (A-Z, 0-9, at most 20).
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `sandbox-api.espay.id`, `sandbox-api.espay.id`; production uses `api-merchant.espay.id`, `api.espay.id`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Money semantics
 `gateway_ref` and `external_id` are Espay's `order_id`. The notification signature is not checkable in 0.5 and the status check is a POST, so `paid`/`refunded` are `false == true` (rule 11). Amounts are whole rupiah (`paid_amount`; raw text in `paid_amount_raw`). Flows would take money from `get_status` (experimental, not runnable yet) (`paid` when `tx_status` is `S`), which is UNVERIFIED against the current docs (below). From attempt 2 `create_va` sends `update=Y` for the same order.
@@ -103,7 +105,7 @@ get_status_expired (response):
 
 ## Notes
 - docs.espay.id was down (HTTP 522) during research; pages were read from web.archive.org copies: the 2026 captures (11 Aug 2026 for the virtual account, QRIS and host-to-host pages) and, for the legacy kit pages (signature, check status), the capture of 17 Nov 2025.
-- `get_status` is UNVERIFIED against current docs. It rests on the legacy kit page (`sandbox-kit.espay.id/.../checkps.php`), whose production host is `api.espay.id` (path `/rest/merchant/status`) while send invoice is on `api-merchant.espay.id`, hence the separate `status_host`. That page sends the request id as `uuid`, while every other Espay call (and the response) uses `rq_uuid`: check it in the sandbox before trusting `paid`. The current docs list a SNAP "Inquiry Status" page (`api-opsional/snap/inquiry-status`) that could not be read.
+- `get_status` is UNVERIFIED against current docs. It rests on the legacy kit page (`sandbox-kit.espay.id/.../checkps.php`), whose production host is `api.espay.id` (path `/rest/merchant/status`) while send invoice is on `api-merchant.espay.id`, hence the separate `status_host` environment value. That page sends the request id as `uuid`, while every other Espay call (and the response) uses `rq_uuid`: check it in the sandbox before trusting `paid`. The current docs list a SNAP "Inquiry Status" page (`api-opsional/snap/inquiry-status`) that could not be read.
 - QRIS payments: the QRIS page says the merchant must provide Inquiry and Payment callbacks; the generic Payment Notification page is the only payment callback page read, so QRIS payments are assumed to arrive there (not confirmed). `get_status` by order id is likewise not confirmed to cover SNAP QRIS.
 - `create_payment_page`: the archived request table is flat, so the nesting of `payOptionDetails` follows the sample names only (UNVERIFIED).
 - Two Espay pages disagree on the notification content type (JSON header, form samples).

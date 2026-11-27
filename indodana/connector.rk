@@ -38,6 +38,14 @@ version: 0.1.0
 vendor: Indodana
 docs: https://dev.indodana.id/indodana-paylater/api-reference/api-reference
 hosts: [sandbox01-api.indodanafinance.co.id, api.indodanafinance.co.id]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: sandbox01-api.indodanafinance.co.id}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: api.indodanafinance.co.id}
 auth:
   type: hmac
   fields:
@@ -50,10 +58,6 @@ auth:
       secret: true
       required: true
       help: {id: 'Pasangan dari Merchant API key. Dipakai menandatangani setiap permintaan'}
-    - name: api_host
-      label: {id: Server Indodana}
-      required: true
-      help: {id: 'sandbox01-api.indodanafinance.co.id untuk uji, api.indodanafinance.co.id untuk transaksi nyata'}
 experimental:
   # Not read by the kernel yet. Outgoing: one header, an epoch-seconds nonce, a hex HMAC-SHA256 over api_key:nonce.
   sign:
@@ -116,7 +120,7 @@ actions:
     label: {id: Buat halaman bayar Indodana}
     request:
       method: POST
-      url: https://{auth.api_host}/chermes/merchant/v2/checkout_url
+      url: https://{env.api_host}/chermes/merchant/v2/checkout_url
       body:
         transactionDetails:
           merchantOrderId: '{input.order_id}'
@@ -164,7 +168,7 @@ actions:
     label: {id: Cek status pembayaran Indodana}
     request:
       method: GET
-      url: https://{auth.api_host}/chermes/merchant/v1/transactions/check_status
+      url: https://{env.api_host}/chermes/merchant/v1/transactions/check_status
       query:
         merchantOrderId: '{input.merchant_order_id}'
     input:
@@ -184,7 +188,7 @@ actions:
     label: {id: Batalkan atau refund transaksi Indodana}
     request:
       method: POST
-      url: https://{auth.api_host}/chermes/merchant/v3/order_cancellation
+      url: https://{env.api_host}/chermes/merchant/v3/order_cancellation
       body:
         merchantOrderId: '{input.merchant_order_id}'
         refundId: '{input.refund_id}'

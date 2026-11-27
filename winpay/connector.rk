@@ -39,6 +39,14 @@ version: 0.1.0
 vendor: Winpay
 docs: https://docs.winpay.id/en/payments/snap-api/overview
 hosts: [sandbox-snap.winpay.id, snap.winpay.id]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: sandbox-snap.winpay.id}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: snap.winpay.id}
 auth:
   type: token
   fields:
@@ -58,10 +66,6 @@ auth:
       label: {id: Channel ID}
       required: true
       help: {id: 'Bebas diisi, mis. WEB'}
-    - name: api_host
-      label: {id: Server Winpay}
-      required: true
-      help: {id: 'sandbox-snap.winpay.id untuk uji, snap.winpay.id untuk transaksi nyata'}
 experimental:
   # Not read by the kernel yet. SNAP BI asymmetric signature of a request (no token).
   sign:
@@ -155,7 +159,7 @@ actions:
     label: {id: Buat virtual account}
     request:
       method: POST
-      url: https://{auth.api_host}/v1.0/transfer-va/create-va
+      url: https://{env.api_host}/v1.0/transfer-va/create-va
       headers:
         Content-Type: application/json
         X-PARTNER-ID: '{auth.partner_id}'
@@ -198,7 +202,7 @@ actions:
     label: {id: Cek status virtual account}
     request:
       method: POST
-      url: https://{auth.api_host}/v1.0/transfer-va/status
+      url: https://{env.api_host}/v1.0/transfer-va/status
       headers:
         Content-Type: application/json
         X-PARTNER-ID: '{auth.partner_id}'
@@ -231,7 +235,7 @@ actions:
     label: {id: Buat QRIS dinamis}
     request:
       method: POST
-      url: https://{auth.api_host}/v1.0/qr/qr-mpm-generate
+      url: https://{env.api_host}/v1.0/qr/qr-mpm-generate
       headers:
         Content-Type: application/json
         X-PARTNER-ID: '{auth.partner_id}'
@@ -266,7 +270,7 @@ actions:
     label: {id: Cek status QRIS}
     request:
       method: POST
-      url: https://{auth.api_host}/v1.0/qr/qr-mpm-query
+      url: https://{env.api_host}/v1.0/qr/qr-mpm-query
       headers:
         Content-Type: application/json
         X-PARTNER-ID: '{auth.partner_id}'
@@ -294,7 +298,7 @@ actions:
     label: {id: Buat pembayaran e-wallet}
     request:
       method: POST
-      url: https://{auth.api_host}/v1.0/debit/payment-host-to-host
+      url: https://{env.api_host}/v1.0/debit/payment-host-to-host
       headers:
         Content-Type: application/json
         X-PARTNER-ID: '{auth.partner_id}'
@@ -339,7 +343,7 @@ actions:
     label: {id: Cek status e-wallet}
     request:
       method: POST
-      url: https://{auth.api_host}/v1.0/debit/status
+      url: https://{env.api_host}/v1.0/debit/status
       headers:
         Content-Type: application/json
         X-PARTNER-ID: '{auth.partner_id}'

@@ -7,7 +7,7 @@
 # https://developer.paypal.com/docs/api/webhooks/v1/, auth https://developer.paypal.com/api/rest/authentication/,
 # currencies https://developer.paypal.com/docs/api/reference/currency-codes/.
 #
-# Hosts: api-m.paypal.com (live) and api-m.sandbox.paypal.com (sandbox), chosen in the auth field api_host.
+# Hosts: api-m.paypal.com (live) and api-m.sandbox.paypal.com (sandbox), chosen by the environment.
 # Auth: OAuth 2.0 client credentials. POST /v1/oauth2/token with Basic auth client_id:client_secret and the form body
 # grant_type=client_credentials answers a short-lived Bearer access_token (expires_in seconds). The 0.5 oauth2 type
 # refreshes with a refresh token, not with this grant, so the token fetch is described under experimental.token (see
@@ -48,6 +48,14 @@ vendor: PayPal
 docs: https://developer.paypal.com/api/rest/
 money: true
 hosts: [api-m.paypal.com, api-m.sandbox.paypal.com]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: api-m.sandbox.paypal.com}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: api-m.paypal.com}
 auth:
   type: oauth2
   fields:
@@ -63,10 +71,6 @@ auth:
       label: {id: Access token}
       secret: true
       help: {id: 'Diisi kernel dari grant client_credentials (lihat README, belum didukung kernel 0.5)'}
-    - name: api_host
-      label: {id: Server API}
-      required: true
-      help: {id: 'api-m.sandbox.paypal.com untuk uji, api-m.paypal.com untuk transaksi nyata'}
     - name: webhook_id
       label: {id: ID webhook}
       help: {id: 'Dashboard developer PayPal > aplikasi > Webhooks > ID webhook. Dipakai verify-webhook-signature (belum dibaca kernel)'}
@@ -106,7 +110,7 @@ actions:
     label: {id: Buat order PayPal}
     request:
       method: POST
-      url: https://{auth.api_host}/v2/checkout/orders
+      url: https://{env.api_host}/v2/checkout/orders
       headers:
         Authorization: 'Bearer {auth.access_token}'
         Content-Type: application/json
@@ -150,7 +154,7 @@ actions:
     label: {id: Capture order PayPal}
     request:
       method: POST
-      url: https://{auth.api_host}/v2/checkout/orders/{input.order_id}/capture
+      url: https://{env.api_host}/v2/checkout/orders/{input.order_id}/capture
       headers:
         Authorization: 'Bearer {auth.access_token}'
         Content-Type: application/json
@@ -172,7 +176,7 @@ actions:
     label: {id: Cek order PayPal}
     request:
       method: GET
-      url: https://{auth.api_host}/v2/checkout/orders/{input.order_id}
+      url: https://{env.api_host}/v2/checkout/orders/{input.order_id}
       headers:
         Authorization: 'Bearer {auth.access_token}'
     input:
@@ -190,7 +194,7 @@ actions:
     label: {id: Buat refund PayPal}
     request:
       method: POST
-      url: https://{auth.api_host}/v2/payments/captures/{input.capture_id}/refund
+      url: https://{env.api_host}/v2/payments/captures/{input.capture_id}/refund
       headers:
         Authorization: 'Bearer {auth.access_token}'
         Content-Type: application/json
@@ -223,7 +227,7 @@ actions:
     label: {id: Ambil kejadian PayPal}
     request:
       method: GET
-      url: https://{auth.api_host}/v1/notifications/webhooks-events/{input.event_id}
+      url: https://{env.api_host}/v1/notifications/webhooks-events/{input.event_id}
       headers:
         Authorization: 'Bearer {auth.access_token}'
     input:
@@ -250,7 +254,7 @@ experimental:
     # https://developer.paypal.com/api/rest/authentication/
     grant: client_credentials
     method: POST
-    url: https://{auth.api_host}/v1/oauth2/token
+    url: https://{env.api_host}/v1/oauth2/token
     auth: {type: basic, user: client_id, password: client_secret}
     headers: {Content-Type: application/x-www-form-urlencoded}
     body: grant_type=client_credentials
@@ -261,7 +265,7 @@ experimental:
   # verification_status is SUCCESS.
   webhook_verify:
     method: POST
-    url: https://{auth.api_host}/v1/notifications/verify-webhook-signature
+    url: https://{env.api_host}/v1/notifications/verify-webhook-signature
     headers: {Authorization: 'Bearer {auth.access_token}'}
     body:
       auth_algo: '{header.PAYPAL-AUTH-ALGO}'

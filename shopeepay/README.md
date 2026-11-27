@@ -13,6 +13,8 @@ Midtrans also offers ShopeePay; use `midtrans/` if the business is already on Mi
 4. Fill the connector fields. Use `api.snap.uat.airpay.co.id` first, `api.snap.airpay.co.id` after go-live.
 5. Webhook: register `https://<site>/hooks/<org>/shopeepay/payment_notified` as the notify URL. The path is signed, so a proxy must not rewrite it.
 
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `api.snap.uat.airpay.co.id`; production uses `api.snap.airpay.co.id`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
+
 ## Needs from the kernel
 The 0.5 kernel cannot yet do any of the three ShopeePay signatures; `experimental:` in `connector.rk` describes them:
 - access token: `POST /v1.0/access-token/b2b`, X-SIGNATURE = SHA256withRSA over `client_id|timestamp` with the merchant private key (RSA signing), token lives 15 minutes;

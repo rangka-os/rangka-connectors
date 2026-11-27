@@ -12,6 +12,8 @@ Money: whole rupiah in; DANA wants "150000.00" and the spec appends ".00". The w
 2. Fill the connector fields. Sandbox host `gateway-mp-sit.dana.id`, production `api.saas.dana.id`.
 3. Send `notify_url` = `https://<site>/hooks/<org>/dana/payment_notified` in every create_order (DANA only notifies when the order has it).
 
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `gateway-mp-sit.dana.id`; production uses `api.saas.dana.id`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
+
 ## Needs from the kernel
 RSA signing of every request (and, UNVERIFIED, any access token) and RSA verification of DANA's notification (`X-SIGNATURE` over the
 relative path `/v1.0/debit/notify`, `X-TIMESTAMP`, body). Until then the kernel answers 401 to every notification (fails closed).

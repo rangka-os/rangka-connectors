@@ -3,7 +3,7 @@
 # pay code TriPay returns, a detail call for the status, and a payment_status callback.
 # Docs: https://tripay.co.id/developer (API Developer Guide: Request Transaksi, Detail Transaksi, Callback), read 26 Nov 2026.
 # Every call carries the merchant's API key as Authorization: Bearer <api_key>. Sandbox base https://tripay.co.id/api-sandbox,
-# production https://tripay.co.id/api (auth.api_base holds the last path part).
+# production https://tripay.co.id/api (the environment's api_path holds the last path part).
 # Callbacks are signed on the whole body: header X-Callback-Signature = hex(HMAC-SHA256(raw JSON body, private key)), and
 # X-Callback-Event is payment_status. The kernel checks the signature (verify.signature, raw body) before any flow runs. As
 # the whole body is signed, no confirm call is needed: status, amount and merchant_ref are all covered.
@@ -27,6 +27,14 @@ version: 0.1.0
 vendor: TriPay (PT Trijaya Digital Grup)
 docs: https://tripay.co.id/developer
 hosts: [tripay.co.id]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_path: api-sandbox}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_path: api}
 auth:
   type: token
   fields:
@@ -44,10 +52,6 @@ auth:
       label: {id: Kode merchant}
       required: true
       help: {id: 'Kode merchant (diawali T) di halaman Merchant TriPay'}
-    - name: api_base
-      label: {id: Bagian alamat API}
-      required: true
-      help: {id: 'api-sandbox untuk uji, api untuk transaksi nyata (tripay.co.id/<nilai ini>/...)'}
 triggers:
   - name: payment_status
     label: {id: Status pembayaran TriPay berubah}
@@ -85,7 +89,7 @@ actions:
     # https://tripay.co.id/developer (Closed Payment > Request Transaksi): POST /transaction/create
     request:
       method: POST
-      url: https://tripay.co.id/{auth.api_base}/transaction/create
+      url: https://tripay.co.id/{env.api_path}/transaction/create
       headers: {Authorization: 'Bearer {auth.api_key}'}
       body:
         method: '{input.channel}'
@@ -129,7 +133,7 @@ actions:
     # https://tripay.co.id/developer (Closed Payment > Detail Transaksi): GET /transaction/detail?reference=
     request:
       method: GET
-      url: https://tripay.co.id/{auth.api_base}/transaction/detail
+      url: https://tripay.co.id/{env.api_path}/transaction/detail
       headers: {Authorization: 'Bearer {auth.api_key}'}
       query: {reference: '{input.gateway_ref}'}
     input:

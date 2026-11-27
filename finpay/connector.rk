@@ -32,6 +32,14 @@ version: 0.1.0
 vendor: Finpay (Finnet)
 docs: https://docs.finpay.id/finpay-pg/hosted-payment
 hosts: [devo.finnet.co.id, live.finnet.co.id]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: devo.finnet.co.id}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: live.finnet.co.id}
 auth:
   type: token
   fields:
@@ -44,10 +52,6 @@ auth:
       label: {id: Merchant key}
       secret: true
       help: {id: 'Kunci yang sama; dipakai nanti untuk memeriksa tanda tangan callback'}
-    - name: api_host
-      label: {id: Server Finpay}
-      required: true
-      help: {id: 'devo.finnet.co.id untuk uji, live.finnet.co.id untuk transaksi nyata'}
 experimental:
   # Not read by the kernel yet: callback signature, an HMAC over the body without its signature field.
   verify:
@@ -85,7 +89,7 @@ actions:
     label: {id: Buat halaman bayar Finpay}
     request:
       method: POST
-      url: https://{auth.api_host}/pg/payment/card/initiate
+      url: https://{env.api_host}/pg/payment/card/initiate
       headers:
         Authorization: 'Basic {auth.basic_token}'
         Content-Type: application/json
@@ -133,7 +137,7 @@ actions:
     label: {id: Cek status pembayaran}
     request:
       method: GET
-      url: https://{auth.api_host}/pg/payment/card/check/{input.order_id}
+      url: https://{env.api_host}/pg/payment/card/check/{input.order_id}
       headers:
         Authorization: 'Basic {auth.basic_token}'
         Accept: application/json

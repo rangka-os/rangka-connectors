@@ -33,6 +33,14 @@ vendor: Midtrans
 docs: https://docs.midtrans.com/reference/payout-api-overview
 money: true
 hosts: [app.sandbox.midtrans.com, app.midtrans.com]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: app.sandbox.midtrans.com}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: app.midtrans.com}
 auth:
   type: basic
   fields:
@@ -45,10 +53,6 @@ auth:
       label: {id: API key approver}
       secret: true
       help: {id: 'Iris Portal > sidebar > API Key (peran Approver). Belum dipakai konektor ini: approve lewat Iris Portal'}
-    - name: api_host
-      label: {id: Server Iris}
-      required: true
-      help: {id: 'app.sandbox.midtrans.com untuk uji, app.midtrans.com untuk transaksi nyata'}
 triggers:
   # Iris Portal > Settings > Endpoint URL: the URL of this trigger. Midtrans posts one JSON body per status change of one
   # payout and expects HTTP 200. error_code and error_message are present for failed.
@@ -79,7 +83,7 @@ actions:
     label: {id: Buat payout}
     request:
       method: POST
-      url: https://{auth.api_host}/iris/api/v1/payouts
+      url: https://{env.api_host}/iris/api/v1/payouts
       headers: {Content-Type: application/json, Accept: application/json, X-Idempotency-Key: '{input.payout_ref}'}
       body:
         payouts:
@@ -108,7 +112,7 @@ actions:
     label: {id: Buat banyak payout sekaligus}
     request:
       method: POST
-      url: https://{auth.api_host}/iris/api/v1/payouts
+      url: https://{env.api_host}/iris/api/v1/payouts
       headers: {Content-Type: application/json, Accept: application/json, X-Idempotency-Key: '{input.batch_ref}'}
       body:
         payouts: '{input.payouts}'
@@ -124,7 +128,7 @@ actions:
     label: {id: Cek status payout}
     request:
       method: GET
-      url: https://{auth.api_host}/iris/api/v1/payouts/{input.reference_no}
+      url: https://{env.api_host}/iris/api/v1/payouts/{input.reference_no}
       headers: {Accept: application/json}
     input:
       - {name: reference_no, type: data, required: true, help: {id: 'payout_ref: reference_no dari Midtrans'}}
@@ -147,7 +151,7 @@ actions:
     label: {id: Cek saldo Iris}
     request:
       method: GET
-      url: https://{auth.api_host}/iris/api/v1/balance
+      url: https://{env.api_host}/iris/api/v1/balance
       headers: {Accept: application/json}
     output:
       balance_raw: balance
@@ -158,7 +162,7 @@ actions:
     label: {id: Cek nama pemilik rekening}
     request:
       method: GET
-      url: https://{auth.api_host}/iris/api/v1/account_validation
+      url: https://{env.api_host}/iris/api/v1/account_validation
       headers: {Accept: application/json}
       query:
         bank: '{input.bank}'

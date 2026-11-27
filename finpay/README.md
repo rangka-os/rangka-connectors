@@ -5,8 +5,10 @@ Payment Gateway Hosted Payment: `create_payment_page` returns the Finpay page UR
 
 ## Setup (owner)
 1. Dashboard Finpay > Access Keys: take the Merchant Id and Merchant Key (sandbox keys for tests).
-2. Store `basic_token` = base64 of `MerchantId:MerchantKey` (`echo -n ID:KEY | base64`), `merchant_key`, and `api_host` (`devo.finnet.co.id` or `live.finnet.co.id`).
+2. Store `basic_token` = base64 of `MerchantId:MerchantKey` (`echo -n ID:KEY | base64`), and `merchant_key`.
 3. Pass `/hooks/<org>/finpay/payment_notified` as `notify_url` (callbackUrl) when creating a page.
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `devo.finnet.co.id`; production uses `live.finnet.co.id`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Money semantics
 `gateway_ref` is the order id (`<invoice>_<attempt>` from the second page); `external_id` is the invoice. `paid` needs Finpay's own status answer to say PAID or CAPTURED for the same order id and amount; `refunded` for REFUNDED or PARTIALLY_REFUNDED.

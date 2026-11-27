@@ -32,6 +32,14 @@ version: 0.1.0
 vendor: Atome
 docs: https://doc.apaylater.com/v2/
 hosts: [api.apaylater.net, api.apaylater.com]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: api.apaylater.net}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: api.apaylater.com}
 auth:
   type: token
   fields:
@@ -45,10 +53,6 @@ auth:
       secret: true
       required: true
       help: {id: 'Secret HMAC untuk header X-Signature callback. Minta ke Account Manager Atome'}
-    - name: api_host
-      label: {id: Server Atome}
-      required: true
-      help: {id: 'api.apaylater.net untuk uji, api.apaylater.com untuk transaksi nyata'}
 triggers:
   - name: payment_notified
     label: {id: Notifikasi pembayaran Atome}
@@ -83,7 +87,7 @@ actions:
     label: {id: Buat pembayaran Atome}
     request:
       method: POST
-      url: https://{auth.api_host}/v2/payments
+      url: https://{env.api_host}/v2/payments
       headers: {Authorization: 'Basic {auth.credentials}'}
       body:
         referenceId: '{input.reference_id}'
@@ -127,7 +131,7 @@ actions:
     label: {id: Cek status pembayaran Atome}
     request:
       method: GET
-      url: https://{auth.api_host}/v2/payments/{input.reference_id}
+      url: https://{env.api_host}/v2/payments/{input.reference_id}
       headers: {Authorization: 'Basic {auth.credentials}'}
     input:
       - {name: reference_id, type: data, required: true, help: {id: 'referenceId Atome (gateway_ref pembayaran)'}}
@@ -147,7 +151,7 @@ actions:
     label: {id: Batalkan pembayaran Atome}
     request:
       method: POST
-      url: https://{auth.api_host}/v2/payments/{input.reference_id}/cancel
+      url: https://{env.api_host}/v2/payments/{input.reference_id}/cancel
       headers: {Authorization: 'Basic {auth.credentials}'}
     input:
       - {name: reference_id, type: data, required: true, help: {id: 'referenceId Atome. Hanya bisa sebelum pelanggan membayar'}}
@@ -161,7 +165,7 @@ actions:
     label: {id: Refund pembayaran Atome}
     request:
       method: POST
-      url: https://{auth.api_host}/v2/payments/{input.reference_id}/refund
+      url: https://{env.api_host}/v2/payments/{input.reference_id}/refund
       headers: {Authorization: 'Basic {auth.credentials}'}
       body:
         refundId: '{input.refund_id}'

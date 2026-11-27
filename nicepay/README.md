@@ -6,8 +6,10 @@ Checkout API (redirect flow): `create_checkout` registers an order and returns t
 
 ## Setup (owner)
 1. Register at NICEPAY and get your `iMid` and `merchantKey` (Merchant Back Office > Profile > Merchant Data > tab Other). Sandbox: iMid `IONPAYTEST`, payments are paid automatically.
-2. Fill `imid`, `merchant_key` and `api_host` (`dev-services.nicepay.co.id` or `services.nicepay.co.id`).
+2. Fill `imid` and `merchant_key`.
 3. Webhook URL to register as `dbProcessUrl` (pass it as `notify_url`): `/hooks/<org>/nicepay/payment_notified`. NICEPAY pushes from 103.20.51.33, 103.20.51.34 and 18.98.96.50 (production).
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `dev-services.nicepay.co.id`; production uses `services.nicepay.co.id`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Money semantics
 `gateway_ref` is `tXid`; `external_id` is the invoice number (`<number>_<attempt>` from the second registration). The kernel checks `merchantToken` (SHA-256 of iMid + tXid + amt + merchantKey), but only tXid and amt are signed. The status (0 deposit, 1 reversal) is not, and the inquiry is a POST that `confirm:` cannot call, so the trigger emits `paid` and `refunded` as `false == true` (rule 11). Flows take money from `get_status` (`paid`) using `gateway_ref`, the order reference and the amount.

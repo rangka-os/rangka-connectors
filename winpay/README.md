@@ -6,8 +6,10 @@ SC/OVO/DANA/SPAY (`create_ewallet`, `get_ewallet_status`), with triggers `paymen
 
 ## Setup (owner)
 1. In the Winpay dashboard get your client key (`X-PARTNER-ID`), create an RSA key pair, register the public key with Winpay, and ask Winpay for its public key (sent by e-mail; needed to verify callbacks).
-2. Fill `partner_id`, `private_key`, `winpay_public_key`, `channel_id`, `api_host` (`sandbox-snap.winpay.id` or `snap.winpay.id`).
+2. Fill `partner_id`, `private_key`, `winpay_public_key`, and `channel_id`.
 3. Register the callback URLs `/hooks/<org>/winpay/payment_notified` (VA), `/qris_notified` and `/ewallet_notified` with Winpay. Winpay posts to `{url}/v1.0/transfer-va/payment` (QRIS `/v1.0/qr/qr-mpm-notify`, e-wallet `/v1.0/debit/notify`) and expects `{"responseCode":"2002500","responseMessage":"Successful"}`.
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `sandbox-snap.winpay.id`; production uses `snap.winpay.id`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Money semantics
 `gateway_ref` is `trxId` (our number, `<invoice>_<attempt>` from the second VA); `external_id` is the invoice. The callback cannot be verified by the 0.5 kernel, so `paid` and `refunded` are `false == true` (rule 11); amounts are whole rupiah (`paid_amount`, raw text in `paid_amount_raw`). Flows take money from `get_status` (`paid` when `paymentFlagStatus` is `00`).

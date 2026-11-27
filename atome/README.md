@@ -13,7 +13,7 @@ Rp50,000 per payment).
 1. Ask your Atome account manager for a test and a live account: Atome issues a user name and password (HTTP Basic),
    a callback signing secret, and turns on your country.
 2. Make the credential: `echo -n 'username:password' | base64`. Put the result in `credentials`, the signing secret in
-   `callback_secret`, and `api.apaylater.net` (test) or `api.apaylater.com` (live) in `api_host`.
+   `callback_secret`.
 3. Give Atome the callback address (also sent as `callback_url` of every `create_payment`):
    `https://<your host>/hooks/<org>/atome/payment_notified`. Atome's outbound IPs are listed on
    https://doc.apaylater.com/v2/ for your firewall.
@@ -21,6 +21,8 @@ Rp50,000 per payment).
 
 A payment expires after 12 hours. For a new page after an expired or cancelled one, call `create_payment` again with
 `attempt` 2 to 9 (the reference id becomes `<invoice>_<attempt>`).
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `api.apaylater.net`; production uses `api.apaylater.com`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Needs from the kernel
 

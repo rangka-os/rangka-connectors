@@ -35,6 +35,14 @@ version: 0.1.0
 vendor: ShopeePay Indonesia
 docs: https://product.shopeepay.co.id/integration/api/checkout-with-shopeepay/
 hosts: [api.snap.uat.airpay.co.id, api.snap.airpay.co.id]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: api.snap.uat.airpay.co.id}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: api.snap.airpay.co.id}
 auth:
   type: hmac
   fields:
@@ -63,15 +71,11 @@ auth:
       label: {id: External store ID}
       required: true
       help: {id: 'ID toko di sistem merchant, terdaftar di ShopeePay'}
-    - name: api_host
-      label: {id: Server ShopeePay}
-      required: true
-      help: {id: 'api.snap.uat.airpay.co.id untuk uji, api.snap.airpay.co.id untuk transaksi nyata'}
 experimental:
   # Not read by the kernel. What it must do for ShopeePay (all from product.shopeepay.co.id/integration/get-started/go/).
   sign:
     token:
-      request: {method: POST, url: 'https://{auth.api_host}/v1.0/access-token/b2b', body: {grantType: client_credentials}}
+      request: {method: POST, url: 'https://{env.api_host}/v1.0/access-token/b2b', body: {grantType: client_credentials}}
       alg: rsa-sha256
       key: private_key
       string_to_sign: '{auth.client_id}|{request.timestamp}'
@@ -145,7 +149,7 @@ actions:
     label: {id: Buat pesanan ShopeePay}
     request:
       method: POST
-      url: https://{auth.api_host}/v1.1/debit/payment-host-to-host
+      url: https://{env.api_host}/v1.1/debit/payment-host-to-host
       headers: {CHANNEL-ID: '{input.channel_id}', ORIGIN: '{input.origin}'}
       body:
         partnerReferenceNo: '{input.order_id}'
@@ -189,7 +193,7 @@ actions:
     label: {id: Cek status pembayaran}
     request:
       method: POST
-      url: https://{auth.api_host}/v1.0/debit/status
+      url: https://{env.api_host}/v1.0/debit/status
       headers: {CHANNEL-ID: '{input.channel_id}'}
       body:
         originalPartnerReferenceNo: '{input.gateway_ref}'
@@ -220,7 +224,7 @@ actions:
     label: {id: Batalkan pesanan ShopeePay}
     request:
       method: POST
-      url: https://{auth.api_host}/v1.0/debit/cancel
+      url: https://{env.api_host}/v1.0/debit/cancel
       headers: {CHANNEL-ID: '{input.channel_id}'}
       body:
         originalPartnerReferenceNo: '{input.gateway_ref}'
@@ -239,7 +243,7 @@ actions:
     label: {id: Refund pembayaran ShopeePay}
     request:
       method: POST
-      url: https://{auth.api_host}/v1.0/debit/refund
+      url: https://{env.api_host}/v1.0/debit/refund
       headers: {CHANNEL-ID: '{input.channel_id}'}
       body:
         originalPartnerReferenceNo: '{input.gateway_ref}'

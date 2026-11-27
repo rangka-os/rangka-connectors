@@ -12,7 +12,7 @@
 #   https://github.com/dana-id/dana-node/blob/main/docs/payment_gateway/v1/Apis/PaymentGatewayApi.md  (paths, models)
 # Anything not read in those places is marked UNVERIFIED below and in README.
 # Hosts: the doc pages name the sandbox host gateway-mp-sit.dana.id; the SDK README says production https://api.saas.dana.id
-# (and a sandbox http://api.sandbox.dana.id, UNVERIFIED and not listed here). api_host is an auth field.
+# (and a sandbox http://api.sandbox.dana.id, UNVERIFIED and not listed here). The host comes from the environments: block.
 # Auth (SNAP): DANA's SDK takes the partner id, an RSA private key and an origin, no client secret, so requests are RSA signed;
 # the notification is signed by DANA (X-SIGNATURE, asymmetric, verified with DANA's public key over the relative path
 # /v1.0/debit/notify, X-TIMESTAMP and the raw body). The 0.5 kernel can sign or verify neither: experimental.sign below.
@@ -33,6 +33,14 @@ version: 0.1.0
 vendor: DANA Indonesia
 docs: https://dashboard.dana.id/api-docs-v2/
 hosts: [gateway-mp-sit.dana.id, api.saas.dana.id]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: gateway-mp-sit.dana.id}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: api.saas.dana.id}
 auth:
   type: hmac
   fields:
@@ -59,10 +67,6 @@ auth:
       label: {id: Origin}
       required: true
       help: {id: 'Domain merchant yang didaftarkan ke DANA'}
-    - name: api_host
-      label: {id: Server DANA}
-      required: true
-      help: {id: 'gateway-mp-sit.dana.id untuk uji, api.saas.dana.id untuk transaksi nyata'}
 experimental:
   sign:
     # UNVERIFIED: the string to sign is the SNAP standard (the DANA pages were not readable); to confirm in the sandbox
@@ -133,7 +137,7 @@ actions:
     label: {id: Buat pesanan DANA}
     request:
       method: POST
-      url: https://{auth.api_host}/payment-gateway/v1.0/debit/payment-host-to-host.htm
+      url: https://{env.api_host}/payment-gateway/v1.0/debit/payment-host-to-host.htm
       body:
         partnerReferenceNo: '{input.order_id}'
         merchantId: '{auth.merchant_id}'
@@ -179,7 +183,7 @@ actions:
     label: {id: Cek status pembayaran}
     request:
       method: POST
-      url: https://{auth.api_host}/payment-gateway/v1.0/debit/status.htm
+      url: https://{env.api_host}/payment-gateway/v1.0/debit/status.htm
       body:
         originalPartnerReferenceNo: '{input.gateway_ref}'
         serviceCode: '{input.service_code}'
@@ -206,7 +210,7 @@ actions:
     label: {id: Batalkan pesanan DANA}
     request:
       method: POST
-      url: https://{auth.api_host}/payment-gateway/v1.0/debit/cancel.htm
+      url: https://{env.api_host}/payment-gateway/v1.0/debit/cancel.htm
       body:
         originalPartnerReferenceNo: '{input.gateway_ref}'
         merchantId: '{auth.merchant_id}'
@@ -223,7 +227,7 @@ actions:
     label: {id: Refund pembayaran DANA}
     request:
       method: POST
-      url: https://{auth.api_host}/payment-gateway/v1.0/debit/refund.htm
+      url: https://{env.api_host}/payment-gateway/v1.0/debit/refund.htm
       body:
         originalPartnerReferenceNo: '{input.gateway_ref}'
         merchantId: '{auth.merchant_id}'

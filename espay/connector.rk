@@ -44,6 +44,14 @@ version: 0.1.0
 vendor: Espay
 docs: https://docs.espay.id/pembayaran/direct-api/non-snap/virtual-account/en/
 hosts: [sandbox-api.espay.id, api-merchant.espay.id, api.espay.id]  # status_host is one of sandbox-api.espay.id or api.espay.id
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: sandbox-api.espay.id, status_host: sandbox-api.espay.id}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: api-merchant.espay.id, status_host: api.espay.id}
 auth:
   type: token
   fields:
@@ -56,14 +64,6 @@ auth:
       secret: true
       required: true
       help: {id: 'Dari tim Espay. Dipakai menandatangani permintaan dan memeriksa notifikasi'}
-    - name: api_host
-      label: {id: Server Espay}
-      required: true
-      help: {id: 'sandbox-api.espay.id untuk uji, api-merchant.espay.id untuk transaksi nyata'}
-    - name: status_host
-      label: {id: Server cek status Espay}
-      required: true
-      help: {id: 'Uji: sandbox-api.espay.id; produksi: api.espay.id (halaman lama). Pastikan ke tim Espay'}
 experimental:
   # Not read by the kernel yet. Fields added to every request body before sending.
   request_signature:
@@ -109,7 +109,7 @@ experimental:
       label: {id: Buat virtual account}
       request:
         method: POST
-        url: https://{auth.api_host}/rest/merchantpg/sendinvoice
+        url: https://{env.api_host}/rest/merchantpg/sendinvoice
         headers: {Content-Type: application/x-www-form-urlencoded}
         body:
           order_id: '{input.external_id}'
@@ -154,7 +154,7 @@ experimental:
       label: {id: Cek status pembayaran}
       request:
         method: POST
-        url: https://{auth.status_host}/rest/merchant/status
+        url: https://{env.status_host}/rest/merchant/status
         headers: {Content-Type: application/x-www-form-urlencoded}
         body:
           order_id: '{input.order_id}'
@@ -197,7 +197,7 @@ actions:
     label: {id: Buat QRIS dinamis}
     request:
       method: POST
-      url: https://{auth.api_host}/api/v1.0/qr/qr-mpm-generate
+      url: https://{env.api_host}/api/v1.0/qr/qr-mpm-generate
       headers:
         Content-Type: application/json
         X-PARTNER-ID: '{auth.comm_code}'
@@ -234,7 +234,7 @@ actions:
     label: {id: Buat halaman bayar Espay (e-wallet dan lainnya)}
     request:
       method: POST
-      url: https://{auth.api_host}/apimerchant/v1.0/debit/payment-host-to-host
+      url: https://{env.api_host}/apimerchant/v1.0/debit/payment-host-to-host
       headers:
         Content-Type: application/json
         X-PARTNER-ID: '{auth.comm_code}'

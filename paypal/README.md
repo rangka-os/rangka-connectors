@@ -20,9 +20,11 @@ Status: Spec (public API reference; synthetic fixtures in `fixtures/`; no accoun
 ## Setup (owner)
 
 1. developer.paypal.com > Apps & Credentials: create a REST app (Sandbox first). Put `client_id` and `client_secret` in the
-   fields, and `api_host` = `api-m.sandbox.paypal.com` (test) or `api-m.paypal.com` (live).
+   fields.
 2. App > Webhooks > Add webhook. URL: `https://<your-rangka-host>/hooks/<org>/paypal/payment_event`. Subscribe to the
    events above. Copy the webhook id into `webhook_id`.
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `api-m.sandbox.paypal.com`; production uses `api-m.paypal.com`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Amounts and rupiah
 

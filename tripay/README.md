@@ -12,7 +12,7 @@ check, and the `payment_status` callback.
 ## Setup (owner)
 
 1. Daftar di tripay.co.id, buat merchant, lalu buka Merchant > Opsi > API. Salin **API key**, **Private key** dan **kode merchant**.
-   Sandbox punya kredensial sendiri (Simulator). Isi `api_base`: `api-sandbox` untuk uji, `api` untuk transaksi nyata.
+   Sandbox punya kredensial sendiri (Simulator).
 2. Di halaman Merchant TriPay isi URL callback: `https://<situs>/hooks/<org>/tripay/payment_status`.
    Whitelist IP TriPay `95.111.200.230` bila situs memakai daftar IP.
 3. Callback diperiksa kernel: header `X-Callback-Signature` = HMAC-SHA256 dari body mentah dengan Private key.
@@ -20,6 +20,8 @@ check, and the `payment_status` callback.
 
 Flow yang mencatat uang dimulai dengan `if: event.paid`, memakai `gateway_ref` (reference TriPay) sebagai kunci idempotensi
 dan `external_id` (nomor faktur). Percobaan kedua untuk faktur yang sama memakai `attempt: 2` dan menjadi `<nomor>~2`.
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `api-sandbox`; production uses `api`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Needs from the kernel
 

@@ -42,6 +42,14 @@ version: 0.1.0
 vendor: NICEPAY
 docs: https://docs.nicepay.co.id/en/nicepay-api-checkout
 hosts: [dev-services.nicepay.co.id, services.nicepay.co.id, dev.nicepay.co.id, www.nicepay.co.id]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: dev-services.nicepay.co.id}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: services.nicepay.co.id}
 auth:
   type: token
   fields:
@@ -54,10 +62,6 @@ auth:
       secret: true
       required: true
       help: {id: 'Merchant Back Office > Profile > Merchant Data > tab Other'}
-    - name: api_host
-      label: {id: Server NICEPAY}
-      required: true
-      help: {id: 'dev-services.nicepay.co.id untuk uji, services.nicepay.co.id untuk transaksi nyata'}
 experimental:
   # Not read by the kernel yet. Every action below is POST JSON; add two fields to the body before sending.
   request_token:
@@ -114,7 +118,7 @@ actions:
     label: {id: Buat halaman bayar NICEPAY}
     request:
       method: POST
-      url: https://{auth.api_host}/nicepay/redirect/v2/registration
+      url: https://{env.api_host}/nicepay/redirect/v2/registration
       headers: {Content-Type: application/json}
       body:
         payMethod: '{input.pay_method}'
@@ -178,7 +182,7 @@ actions:
     label: {id: Cek status pembayaran}
     request:
       method: POST
-      url: https://{auth.api_host}/nicepay/direct/v2/inquiry
+      url: https://{env.api_host}/nicepay/direct/v2/inquiry
       headers: {Content-Type: application/json}
       body:
         tXid: '{input.tx_id}'

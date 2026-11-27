@@ -12,13 +12,15 @@ channels; a status check; and the payment callback.
 ## Setup (owner)
 
 1. Di dashboard Duitku buat proyek; salin **kode merchant** (diawali D) dan **API key**. Sandbox dan produksi berbeda.
-   Isi `api_host`: `sandbox.duitku.com` untuk uji, `passport.duitku.com` untuk transaksi nyata.
+  
 2. `callback_url` dikirim di setiap `create_invoice`: `https://<situs>/hooks/<org>/duitku/payment_notified`.
    Duitku mengirim POST berformat form dan mengulang sampai 5 kali bila tidak dijawab HTTP 200. IP pengirim ada di dokumentasi Duitku.
 3. `resultCode` di callback tidak ditandatangani (hanya `merchantCode`, `amount`, `merchantOrderId`) dan kernel belum bisa
    memeriksa callback, jadi `payment_notified` selalu mengirim `paid` dan `refunded` = false (aturan 11). Flow memanggil
    `get_status` dan hanya mencatat uang bila `paid` dan `paid_amount` cocok. Ekspresi asli ada di `experimental.flags`. Jangan
    memanggil `get_status` berulang (Duitku memblokir sekitar satu jam).
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `sandbox.duitku.com`; production uses `passport.duitku.com`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Needs from the kernel
 

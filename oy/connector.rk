@@ -29,6 +29,14 @@ vendor: OY! Indonesia
 docs: https://api-docs.oyindonesia.com/
 money: true
 hosts: [partner.oyindonesia.com, api-stg.oyindonesia.com]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: api-stg.oyindonesia.com}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: partner.oyindonesia.com}
 auth:
   type: token
   fields:
@@ -41,10 +49,6 @@ auth:
       secret: true
       required: true
       help: {id: 'OY! Dashboard > Settings > Developer Options > API Key. Dikirim di header X-Api-Key'}
-    - name: api_host
-      label: {id: Server OY!}
-      required: true
-      help: {id: 'api-stg.oyindonesia.com untuk uji, partner.oyindonesia.com untuk transaksi nyata'}
 triggers:
   # Set the URL in OY! Dashboard > Settings > Developer Options > Callback Configuration, field API Disbursement. OY! calls
   # it once the disbursement is final and again when the owner or get_disbursement_status (send_callback) resends it.
@@ -74,7 +78,7 @@ actions:
     label: {id: Kirim uang}
     request:
       method: POST
-      url: https://{auth.api_host}/api/remit
+      url: https://{env.api_host}/api/remit
       headers:
         Content-Type: application/json
         Accept: application/json
@@ -112,7 +116,7 @@ actions:
     label: {id: Cek status disbursement}
     request:
       method: POST
-      url: https://{auth.api_host}/api/remit-status
+      url: https://{env.api_host}/api/remit-status
       headers:
         Content-Type: application/json
         Accept: application/json
@@ -141,7 +145,7 @@ actions:
     label: {id: Cek saldo OY!}
     request:
       method: GET
-      url: https://{auth.api_host}/api/balance
+      url: https://{env.api_host}/api/balance
       headers:
         Content-Type: application/json
         Accept: application/json

@@ -3,7 +3,7 @@
 # returns the VA number, the QR string and the Duitku payment page; a status call checks one order; a callback tells
 # the merchant when the payment settled.
 # Docs: https://docs.duitku.com/api/en/ (Request Transaction, Callback, Check Transaction, Payment Method), read 26 Nov 2026.
-# Hosts: sandbox.duitku.com and passport.duitku.com (production), both under /webapi/api/merchant/ (auth.api_host).
+# Hosts: sandbox.duitku.com and passport.duitku.com (production), both under /webapi/api/merchant/ (environments:).
 # Signatures (HMAC-SHA256 with the project's API key, lower-case hex; Duitku says the older MD5 and SHA-256 forms are obsolete):
 #   create (inquiry):   signature in the JSON body = HMAC(merchantCode + merchantOrderId + paymentAmount)
 #   status:             signature in the JSON body = HMAC(merchantCode + merchantOrderId)
@@ -31,6 +31,14 @@ version: 0.1.0
 vendor: Duitku
 docs: https://docs.duitku.com/api/en/
 hosts: [sandbox.duitku.com, passport.duitku.com]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: sandbox.duitku.com}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: passport.duitku.com}
 auth:
   type: hmac
   fields:
@@ -43,10 +51,6 @@ auth:
       secret: true
       required: true
       help: {id: 'Dashboard Duitku > Proyek > API Key. Kunci sandbox dan produksi berbeda'}
-    - name: api_host
-      label: {id: Server Duitku}
-      required: true
-      help: {id: 'sandbox.duitku.com untuk uji, passport.duitku.com untuk transaksi nyata'}
 triggers:
   - name: payment_notified
     label: {id: Notifikasi pembayaran Duitku}
@@ -80,7 +84,7 @@ actions:
     # https://docs.duitku.com/api/en/ (Request Transaction): POST https://<host>/webapi/api/merchant/v2/inquiry
     request:
       method: POST
-      url: https://{auth.api_host}/webapi/api/merchant/v2/inquiry
+      url: https://{env.api_host}/webapi/api/merchant/v2/inquiry
       body:
         merchantCode: '{auth.merchant_code}'
         paymentAmount: '{input.amount}'
@@ -125,7 +129,7 @@ actions:
     # Duitku asks not to poll this call (a rate limit blocks the caller for about an hour): use it to confirm a callback.
     request:
       method: POST
-      url: https://{auth.api_host}/webapi/api/merchant/transactionStatus
+      url: https://{env.api_host}/webapi/api/merchant/transactionStatus
       body:
         merchantCode: '{auth.merchant_code}'
         merchantOrderId: '{input.order_id}'

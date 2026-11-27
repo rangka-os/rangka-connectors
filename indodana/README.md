@@ -12,14 +12,15 @@ no refund notification: `refunded` is true only when `check_status` already says
 
 1. Get a Merchant API key and secret from the Indodana merchant dashboard (sandbox first), and have Indodana whitelist
    your server's IP (their IP list is under go-live preparation).
-2. Put the key in `api_key`, the secret in `secret_key`, and `sandbox01-api.indodanafinance.co.id` (test) or
-   `api.indodanafinance.co.id` (live) in `api_host`.
+2. Put the key in `api_key` and the secret in `secret_key`.
 3. Notification address, also sent as `notify_url` of every `create_checkout` (all callback URLs must be https):
    `https://<your host>/hooks/<org>/indodana/payment_notified`.
 4. `amount` must equal the sum of `items`; each item needs a `category` from Indodana's list, `parentType: SELLER` and
    the seller's id as `parentId`.
 5. `merchantOrderId` is at most 32 characters: keep invoice numbers to 28 or fewer so `_R<attempt>` fits.
 6. A flow that records money starts with `if: event.paid` and holds `gateway_ref` in `gateway_ref_claim`.
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `sandbox01-api.indodanafinance.co.id`; production uses `api.indodanafinance.co.id`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Needs from the kernel
 
