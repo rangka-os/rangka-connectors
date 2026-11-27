@@ -1,0 +1,1 @@
+{"item": {"eventId": 100, "subscriptionId": 12345, "portalId": 62515, "appId": 54321, "occurredAt": 1752613922216, "subscriptionType": "contact.propertyChange", "attemptNumber": 0, "objectId": 123, "changeSource": "CRM", "propertyName": "lifecyclestage", "propertyValue": "customer"}}

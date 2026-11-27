@@ -9,11 +9,16 @@
 #
 # Auth: a private app access token, sent as `Authorization: Bearer <token>` (type token applies nothing by itself, so each
 # action puts it in its headers). All calls go to api.hubapi.com.
-# Why polling and not webhooks: a private app has no CRM webhook subscription (those need a public/developer app), and
-# HubSpot's X-HubSpot-Signature-v3 cannot be checked by the 0.5 kernel: it is base64 HMAC-SHA256 over
-# method + full URI (scheme and host included, some percent-escapes decoded) + body + X-HubSpot-Request-Timestamp joined with
-# NO separator, while verify.signature.lines joins with newlines and {request.target} is the path only. v1 is a plain
-# SHA-256 of client secret + body (not an HMAC) compared in a header, also not expressible. See experimental.webhook.
+# Polling and webhooks: a private app has no CRM webhook subscription (those need a public/developer app), so the
+# object_modified triggers are polls. For an owner who has a public app, object_changed is a webhook trigger (rangka-os
+# contract 0086): HubSpot POSTs a JSON ARRAY of events (for_each: '[]') signed with X-HubSpot-Signature-v3, base64
+# HMAC-SHA256(client secret, method + request URI + raw body + X-HubSpot-Request-Timestamp) with no separator. The
+# message uses {request.url}, which is auth.issuer (the site's public https origin) plus the path as received, so the
+# site's system.rk must set auth.issuer, and the target URL set in HubSpot must be exactly the hook URL with no query
+# (HubSpot percent-decodes some characters of the URI before signing; a Rangka hook URL has none). The timestamp is
+# milliseconds, signed in the message, and a delivery more than 5 minutes off is refused. HubSpot's older v1 (plain
+# SHA-256 of secret + body) and v2 are not used. The workflow action "Send a webhook" posts one object, not a list of
+# events, and is not declared: it stays under experimental.webhook.
 # So object_modified triggers are polls: the search filters `lastmodifieddate` (contacts) or `hs_lastmodifieddate`
 # (companies, deals) >= the cursor in epoch milliseconds, oldest first, 100 per poll; the cursor is the updatedAt of the last
 # record. A record that has not changed since the last poll is returned again (>=), the kernel drops it as a duplicate
@@ -39,7 +44,37 @@ auth:
       secret: true
       required: true
       help: {id: 'Settings > Integrations > Private Apps; scope crm.objects.contacts, companies, deals (read, write)'}
+    - name: client_secret
+      label: {id: Client secret aplikasi publik}
+      secret: true
+      help: {id: 'Hanya untuk webhook: Client secret aplikasi publik HubSpot (Developer > Apps > Auth). Situs harus mengisi auth.issuer dengan alamat https publik'}
 triggers:
+  # Public app webhook subscriptions: a list of events, each one signed as part of the body. Register
+  # /hooks/<org>/hubspot/object_changed as the target URL (no query string). https://developers.hubspot.com/docs/api/webhooks
+  - name: object_changed
+    label: {id: Perubahan objek HubSpot (webhook)}
+    via: webhook
+    for_each: '[]'
+    verify:
+      signature:
+        header: X-HubSpot-Signature-v3
+        message: '{request.method}{request.url}{body.raw}{header.X-HubSpot-Request-Timestamp}'
+        alg: hmac-sha256
+        key: client_secret
+        encoding: base64
+        timestamp: '{header.X-HubSpot-Request-Timestamp}'
+        timestamp_format: unix_ms
+        max_age: 5m
+    emit:
+      # HubSpot's eventId is unique per event and the dedupe key
+      event_ref: item.eventId
+      subscription_type: item.subscriptionType
+      object_id: item.objectId
+      portal_id: item.portalId
+      property_name: item.propertyName
+      property_value: item.propertyValue
+      occurred_at: item.occurredAt
+      attempt: item.attemptNumber
   # https://developers.hubspot.com/docs/api-reference/search/guide (POST /crm/v3/objects/contacts/search)
   - name: contact_modified
     label: {id: Kontak HubSpot baru atau berubah}
@@ -242,19 +277,6 @@ limits:
   rate: 'search 5 requests per second per account, 10,000 results per query; batch 100 records per call'
   note: {id: 'Batas panggilan lain mengikuti paket HubSpot (lihat halaman Usage di akun)'}
 experimental:
-  # Not read by the kernel. HubSpot webhooks (public app subscriptions, or a workflow "Send a webhook" action) with the
-  # signature check the kernel would need first.
+  # Not read by the kernel. The workflow action "Send a webhook" (one object instead of a list; no signature this connector relies on).
   webhook:
-    trigger: 'object_changed: one URL for every subscribed event type (a list of events with subscriptionType, objectId, propertyName, propertyValue, eventId, occurredAt)'
-    verify:
-      header: X-HubSpot-Signature-v3
-      timestamp_header: 'X-HubSpot-Request-Timestamp (reject when older than 5 minutes)'
-      alg: hmac-sha256
-      encoding: base64
-      key: client secret of the app
-      message: 'method + decoded request URI (https://host/path?query with %3A %2F %3F %40 %21 %24 %27 %28 %29 %2A %2C %3B decoded) + raw body + timestamp, no separator'
-    needs:
-      - a request URI placeholder with the public scheme and host
-      - concatenation without a separator
-      - percent-decoding of the URI
-      - a timestamp age check
+    trigger: 'workflow_webhook: one JSON object per call; its authenticity is not checked here, so it is not declared'

@@ -52,15 +52,24 @@ Ready-made mapping file (contract 0081): `rangka-apps/modules/pipeline/mappings/
 
 ## Webhooks
 
-No webhook trigger is declared. A private app cannot subscribe to CRM webhooks (that needs a public app or a workflow "Send a
-webhook" action), and `X-HubSpot-Signature-v3` cannot be verified by the 0.5 kernel (see below). The poll triggers are the
-supported route; the usual delay is up to 5 minutes.
+`object_changed` is a webhook trigger for a HubSpot **public app** (developer app) with webhook subscriptions; a private
+app cannot subscribe to CRM webhooks, and the poll triggers above remain the route for it. Requires the rangka-os release
+carrying contract 0086.
+
+- URL to register as the app's target URL: `https://<your site>/hooks/<org>/hubspot/object_changed` (no query string).
+- HubSpot sends a list of events; each becomes one event (`event_ref` is HubSpot's `eventId`).
+- The `X-HubSpot-Signature-v3` header is checked: base64 HMAC-SHA256 of `method + URL + body + X-HubSpot-Request-Timestamp`
+  with the app's **client secret** (Developer account > Apps > the app > Auth), a delivery more than 5 minutes off is
+  refused. Put the client secret in the `client_secret` field.
+- **The site's `system.rk` must set `auth.issuer` to its public https origin** (for example `https://erp.example.com`):
+  the signed URL is that origin plus the hook path, and it has to equal the target URL HubSpot calls.
+- The v1 and v2 signatures are not used. The workflow action "Send a webhook" (one object, not a list) is not declared.
+- Emitted values are what the event says (object id, property name and new value); a flow that acts on money or status
+  reads the record again with `get_object` or a search before it books anything.
 
 ## Needs from the kernel
 
-- Webhook signature v3: base64 HMAC-SHA256 over `method + decoded request URI + body + X-HubSpot-Request-Timestamp`, no separator,
-  URI with scheme and host, a 5 minute timestamp check. `verify.signature.lines` joins with newlines and `{request.target}` is the
-  path only. Written under `experimental.webhook`.
+Nothing beyond the release carrying contract 0086 (for `object_changed`).
 
 ## To confirm in a sandbox portal
 

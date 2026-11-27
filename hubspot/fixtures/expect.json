@@ -32,5 +32,6 @@
   "search_objects.json": {"total": 1, "next_after": "1"},
   "search_objects_last_page.json": {"next_after": null},
   "search_modified.json": {"total": 1},
-  "get_object.json": {"hubspot_id": "601001", "updated_at": "2026-11-26T05:00:00.000Z", "archived": false}
+  "get_object.json": {"hubspot_id": "601001", "updated_at": "2026-11-26T05:00:00.000Z", "archived": false},
+  "object_changed.json": {"event_ref": 100, "subscription_type": "contact.propertyChange", "object_id": 123, "property_name": "lifecyclestage", "property_value": "customer"}
 }
