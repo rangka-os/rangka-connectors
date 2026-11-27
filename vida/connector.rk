@@ -49,7 +49,7 @@ summary:
   en: Send PDFs for digital signature and e-Meterai through VIDA.
 category: other
 icon: quill-pen-line
-version: 0.1.0
+version: 0.1.1
 vendor: VIDA
 docs: https://docs.vida.id/identity-stack/sign/digital-signature/vsp-openapi
 auth:
@@ -323,9 +323,12 @@ experimental:
     body: grant_type=client_credentials&client_id={auth.client_id}&client_secret={auth.client_secret}
     store: {access_token: access_token, expires_in: expires_in}
     refresh_before_seconds: 60
-  # Rule 14: upload_document and create_envelope are multipart/form-data (a file part, and envelope_details as a JSON text
-  # part) and the VIDA pages document no JSON variant; the kernel sends JSON only, so they are here, not under actions:.
-  # Unchanged otherwise. Until they run, start_signature and the rest need an envelope made in the VIDA Sign dashboard.
+  # upload_document and create_envelope are multipart/form-data (a file part, and envelope_details as a JSON text part) and
+  # the VIDA pages document no JSON variant. They are declared with request.encoding: multipart (rangka-os contract 0083), which
+  # is no longer the blocker: they stay here, not under actions:, because every call needs the OAuth2 client_credentials
+  # token (experimental.token, which the 0.5 oauth2 type cannot fetch). The PDF must already be an attachment (rendering a
+  # print format into an attachment inside a flow is out of scope of 0083). Until they run, start_signature and the rest need
+  # an envelope made in the VIDA Sign dashboard.
   actions:
     # https://docs.vida.id/identity-stack/sign/digital-signature/vsp-openapi/api-reference/document-upload.md
     - name: upload_document
@@ -333,14 +336,14 @@ experimental:
       request:
         method: POST
         url: https://{auth.environment_url}/document/external-api/rest/v1/document
+        encoding: multipart
         headers:
           Authorization: 'Bearer {auth.access_token}'
-          Content-Type: multipart/form-data
         body:
           file: '{input.file}'
           creator_email: '{auth.creator_email}'
       input:
-        - {name: file, type: data, required: true, help: {id: 'PDF dari print format (maks 50 MB, 500 halaman), dikirim sebagai berkas multipart'}}
+        - {name: file, type: file, required: true, help: {id: 'ID lampiran (att_...) berisi PDF (maks 50 MB, 500 halaman), dikirim sebagai berkas multipart'}}
       output:
         document_id: data.id
       retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
@@ -350,9 +353,12 @@ experimental:
       request:
         method: POST
         url: https://{auth.environment_url}/core/external-api/rest/v1/envelope
+        encoding: multipart
+        # document_ids is `Array` on the VIDA page, which does not say how it is encoded: repeated parts is the guess (to confirm with VIDA)
+        arrays: repeat
+        json_fields: [envelope_details]
         headers:
           Authorization: 'Bearer {auth.access_token}'
-          Content-Type: multipart/form-data
         body:
           document_ids: '{input.document_ids}'
           creator_email: '{auth.creator_email}'

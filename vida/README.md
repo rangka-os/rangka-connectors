@@ -14,8 +14,7 @@ webhook.
 | `get_kyc_status` | Indonesia Verification | Status by `eventId`: verified (200), in progress (440), failed (444, 443) |
 | `emeterai_quota`, `emeterai_doc_types`, `emeterai_upload`, `emeterai_status` | e-Meterai API | Standalone stamping: quota (`data.quota`), types (`/api/v1/emeterai/doctype`), upload with `refNum`, status (`stamped` on "Signing Success") |
 
-Status: `upload_document` and `create_envelope` are multipart and sit under `experimental.actions` (they do not run
-today); the other actions run today, but `start_signature`, `get_status` and `download_signed` need an envelope id made
+Status: `upload_document` and `create_envelope` are multipart (declared with `request.encoding: multipart`, rangka-os contract 0083) and still sit under `experimental.actions`: the precise remaining blocker is the OAuth2 `client_credentials` token (`experimental.token`; the 0.5 oauth2 type refreshes with a refresh token only), so no VIDA call runs without a pasted token. Two smaller points: the PDF must already be an attachment (`upload_document.file` is `type: file`), and VIDA does not say how `document_ids` (an array) is encoded, so `create_envelope` repeats the part (`arrays: repeat`), to confirm with VIDA. The other actions run (given a token), but `start_signature`, `get_status` and `download_signed` need an envelope id made
 in the VIDA Sign dashboard until those two run.
 
 The standalone e-Meterai API and the VSP e-Meterai calls are different products with different paths and answers
@@ -46,8 +45,7 @@ signing (VSP OpenAPI) is polled with `get_status`. OAuth2 client credentials for
 
 - `experimental.token` and `token_sso`: OAuth2 `client_credentials` (the 0.5 oauth2 type refreshes with a refresh token
   only); tokens live 5 minutes in production.
-- Form/multipart request bodies: `upload_document` (a PDF file part) and `create_envelope` (`envelope_details` as a JSON
-  text part) are `multipart/form-data` and the VIDA pages document no JSON variant; they are under `experimental.actions`.
+- Multipart request bodies are covered by contract 0083 (`upload_document`, `create_envelope` declare them); the blocker for both is the token above. Rendering a print format into a PDF attachment inside a flow is a separate follow-up.
 - Binary answer of `download_signed` (PDF/ZIP) stored as an attachment.
 - A non-2xx documented answer (HTTP 440 in progress from `get_kyc_status`) read as an answer, not an error.
 - Webhook OAuth2 client credentials.
