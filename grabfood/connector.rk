@@ -9,9 +9,9 @@
 # path (api_path). Token: https://api.grab.com/grabid/v1/oauth2/token.
 #
 # Auth: OAuth 2.0 client credentials (POST JSON {client_id, client_secret, grant_type: client_credentials, scope:
-# food.partner_api}); the token lives 7 days (expires_in 604799). The kernel's oauth2 only refreshes with
-# grant_type=refresh_token as a form, so it cannot fetch this token: the owner pastes a token and renews it every 7
-# days, and experimental.token says what the kernel would do (README "Needs from the kernel").
+# food.partner_api} to https://api.grab.com/grabid/v1/oauth2/token, same for both environments; openapi.yaml of
+# grab/grabfood-api-sdk-go, read 28 Nov 2026); the token lives 7 days (expires_in 604799). The kernel fetches and renews it
+# (grant: client_credentials, token_body: json, contract 0084); the owner enters no token.
 #
 # Why polling is the supported path for orders: Grab pushes a new order (Submit Order webhook) and each state change
 # (Push Order State webhook) to partner URLs, but before every push Grab calls the partner's own token endpoint
@@ -60,33 +60,34 @@ environments:
     values: {api_path: grabfood}
 auth:
   type: oauth2
+  grant: client_credentials
   token_url: https://api.grab.com/grabid/v1/oauth2/token
+  token_body: json
+  scope: food.partner_api
   fields:
     - name: client_id
       label: {id: Client ID}
-      help: {id: 'Grab Developer Portal > aplikasi GrabFood. Dipakai untuk meminta token (experimental)'}
+      required: true
+      help: {id: 'Grab Developer Portal > aplikasi GrabFood'}
     - name: client_secret
       label: {id: Client secret}
       secret: true
+      required: true
     - name: access_token
       label: {id: Access token}
       secret: true
-      required: true
-      help: {id: 'Token scope food.partner_api, berlaku 7 hari. Tempel token baru sebelum habis (pembaruan otomatis belum didukung kernel)'}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel; jangan diisi'}
+    - name: expires_at
+      label: {id: Berlaku sampai}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel'}
     - name: merchant_id
       label: {id: Merchant ID GrabFood}
       required: true
       help: {id: 'ID toko di database Grab, misalnya 1-CYNGRUNGSBCCC (satu toko per koneksi)'}
 experimental:
-  # Not read by the kernel. Grab's token call is a JSON POST with client credentials, which the kernel's oauth2 does not
-  # do (it refreshes with refresh_token as a form).
-  token:
-    request:
-      method: POST
-      url: https://api.grab.com/grabid/v1/oauth2/token
-      body: {client_id: '{auth.client_id}', client_secret: '{auth.client_secret}', grant_type: client_credentials, scope: food.partner_api}
-    output: {access_token: access_token, expires_in: expires_in}
-    before: 1d
+  # Not read by the kernel.
   # Grab authenticates its own pushes with a token it fetches from the PARTNER (docs: Get partner access token webhook).
   # The kernel needs an endpoint that answers {access_token, token_type: Bearer, expires_in} for client_id and
   # client_secret the owner chose, and then checks that bearer on order_submitted and order_state: only then may those

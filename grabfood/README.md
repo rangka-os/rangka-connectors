@@ -25,11 +25,11 @@ enum here was read from the OpenAPI spec of Grab's official SDKs (`grab/grabfood
 
 1. Ask Grab (your GrabFood account manager or integration team) for a GrabFood Partner API app: you get `client_id` and
    `client_secret`, the scope `food.partner_api`, and your store's `merchantID` (like `1-CYNGRUNGSBCCC`). Start on staging.
-2. Get a token: `POST https://api.grab.com/grabid/v1/oauth2/token` with JSON
-   `{"client_id", "client_secret", "grant_type": "client_credentials", "scope": "food.partner_api"}`. It lives 7 days.
-3. Fill the connector: `access_token`, `merchant_id`, and `client_id` /
-   `client_secret` for later. Paste a new token before the 7 days end (see "Needs from the kernel").
-4. Orders arrive through the poll `order_changed` with no more setup. To get them faster, give Grab these URLs (the
+2. Fill the connector: `client_id`, `client_secret`, and `merchant_id`, and choose the environment (`sandbox` first). Leave
+   `access_token` and `expires_at` empty: the kernel posts the JSON `{client_id, client_secret, grant_type:
+   client_credentials, scope: food.partner_api}` to `https://api.grab.com/grabid/v1/oauth2/token` and renews the 7 day
+   token itself. Requires the rangka-os release carrying contract 0084 (OAuth2 grants).
+3. Orders arrive through the poll `order_changed` with no more setup. To get them faster, give Grab these URLs (the
    integration team registers them): `/hooks/<org>/grabfood/order_submitted` and `/hooks/<org>/grabfood/order_state`.
    Grab does not push before the partner token endpoint below exists.
 
@@ -97,8 +97,6 @@ belong to the staging flow task. A cancelled or refunded order reverses the draf
 
 ## Needs from the kernel
 
-- **Client-credentials token** (JSON body, `food.partner_api`, 7 day life): `experimental.token`. Until then the owner
-  pastes a token every 7 days.
 - **A partner token endpoint** that Grab calls before each push (`client_id`, `client_secret`, `grant_type` in, `access_token`,
   `token_type: Bearer`, `expires_in` out) and a check of that bearer on the two webhooks: `experimental.partner_token_endpoint`.
   Until then the webhooks only work through `confirm` and Grab cannot even call them.
