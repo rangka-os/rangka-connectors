@@ -1,32 +1,36 @@
 {
- "email_event.json": {
-  "event_ref": "contohEvt00000000000001",
-  "message_ref": "INV-2026-00007",
-  "event": "delivered",
-  "severity": null,
-  "recipient": "pelanggan@contoh.id",
-  "smtp_code": 250,
-  "delivered": false,
-  "bounced": false,
-  "complained": false,
-  "opened": false
- },
- "email_event_failed.json": {
-  "event": "failed",
-  "severity": "permanent",
-  "reason": "suppress-bounce",
-  "smtp_code": 550,
-  "bounced": false
- },
- "email_event_opened.json": {
-  "event": "opened",
-  "message_ref": "20261127100000.1.CONTOH0000000001@mg.contoh.id",
-  "reason": null,
-  "smtp_code": null,
-  "opened": false
- },
- "email_event_complained.json": {
-  "event": "complained",
-  "complained": false
- }
+  "email_event.json": {
+    "event_ref": "contohEvt00000000000001",
+    "message_ref": "INV-2026-00007",
+    "event": "delivered",
+    "severity": null,
+    "recipient": "pelanggan@contoh.id",
+    "smtp_code": 250,
+    "delivered": false,
+    "bounced": false,
+    "complained": false,
+    "opened": false
+  },
+  "email_event_failed.json": {
+    "event": "failed",
+    "severity": "permanent",
+    "reason": "suppress-bounce",
+    "smtp_code": 550,
+    "bounced": false
+  },
+  "email_event_opened.json": {
+    "event": "opened",
+    "message_ref": "20261127100000.1.CONTOH0000000001@mg.contoh.id",
+    "reason": null,
+    "smtp_code": null,
+    "opened": false
+  },
+  "email_event_complained.json": {
+    "event": "complained",
+    "complained": false
+  },
+  "send_email.json": {
+    "message_id": "<20261127100000.1.CONTOH0000000001@mg.contoh.id>",
+    "message": "Queued. Thank you."
+  }
 }

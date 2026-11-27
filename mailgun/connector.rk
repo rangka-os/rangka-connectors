@@ -10,10 +10,10 @@
 # actions send `Authorization: Basic {auth.basic_credentials}` (type token applies nothing by itself).
 # Regions: US api.mailgun.net, EU api.eu.mailgun.net, AU api.au.mailgun.net (contract accounts); the owner enters the host in api_host.
 #
-# Status: only the informational email_event trigger runs today. send_email is under experimental.actions because the
-# Messages API takes form data only and the kernel sends JSON bodies only (rule 14).
-# Requests: the Messages API takes multipart/form-data or application/x-www-form-urlencoded, never JSON. The action is
-# declared with the form content type as twilio/stripe do; the kernel sends JSON bodies today (README, "Needs from the kernel").
+# Status: send_email runs (needs the rangka-os release carrying contract 0083) and the informational email_event trigger runs.
+# Requests: the Messages API takes multipart/form-data (required for attachments) or application/x-www-form-urlencoded, never
+# JSON. send_email is request.encoding: multipart with arrays: repeat, so a file input `attachments` (attachment ids of the
+# org) becomes repeated `attachment` file parts and the recipients may also repeat.
 # Idempotency: Mailgun has no idempotency key for sending (the docs describe none). The action carries our own
 # message_ref as the custom variable v:message_ref; it comes back in every event as user-variables.message_ref, and the
 # kernel's `idempotency: input.message_ref` stops the same call being run twice. Retry only on 429.
@@ -33,7 +33,7 @@ summary:
   en: Send email through Mailgun and follow delivered, bounced, complaint and open events.
 category: messaging
 icon: mail-send-line
-version: 0.1.0
+version: 0.2.0
 vendor: Mailgun
 docs: https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/messages/post-v3--domain-name--messages
 hosts: [api.mailgun.net, api.eu.mailgun.net, api.au.mailgun.net]
@@ -81,6 +81,44 @@ triggers:
       bounced: 'false == true'
       complained: 'false == true'
       opened: 'false == true'
+actions:
+  # https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/messages/post-v3--domain-name--messages
+  - name: send_email
+    label: {id: Kirim email}
+    request:
+      method: POST
+      url: https://{auth.api_host}/v3/{auth.domain}/messages
+      encoding: multipart
+      arrays: repeat
+      headers:
+        Authorization: 'Basic {auth.basic_credentials}'
+      body:
+        from: '{input.from}'
+        to: '{input.to}'
+        subject: '{input.subject}'
+        text: '{input.text}'
+        html: '{input.html}'
+        attachment: '{input.attachments}'
+        'o:tag': '{input.tag}'
+        'o:tracking': '{input.tracking}'
+        'o:testmode': '{input.testmode}'
+        'v:message_ref': '{input.message_ref}'
+    input:
+      - {name: from, type: data, required: true, help: {id: 'Pengirim, boleh dengan nama: Toko Contoh <toko@mg.contoh.id>'}}
+      - {name: to, type: data, required: true, help: {id: 'Satu alamat, atau beberapa dipisah koma'}}
+      - {name: subject, type: data, required: true}
+      - {name: text, type: text, help: {id: 'Isi teks. Isi text atau html'}}
+      - {name: html, type: text}
+      - {name: attachments, type: file, help: {id: 'ID lampiran (att_...) atau daftar ID, mis. dari lampiran sebuah dokumen. Dikirim sebagai bagian file attachment'}}
+      - {name: tag, type: data}
+      - {name: tracking, type: data, help: {id: 'yes, no atau htmlonly. Pelacakan buka dan klik'}}
+      - {name: testmode, type: data, help: {id: 'yes: diproses tanpa dikirim'}}
+      - {name: message_ref, type: data, required: true, help: {id: 'ID unik dari kita; kembali di setiap kejadian sebagai message_ref'}}
+    output:
+      message_id: id
+      message: message
+    retry: {max: 2, backoff: exponential, on: [429]}
+    idempotency: input.message_ref
 experimental:
   # Not read by the kernel. Needs: a verify that reads signature.timestamp, signature.token and signature.signature out of
   # the JSON body and checks hex(HMAC-SHA256(webhook_signing_key, timestamp + token)), a freshness window on timestamp and
@@ -103,44 +141,6 @@ experimental:
   basic_user:
     user: api
     password: api_key
-  request_body_encoding: form
-  # send_email is here, not in actions:, because the kernel sends JSON bodies only (rule 14) and Mailgun takes form data only.
-  actions:
-    # https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/messages/post-v3--domain-name--messages
-    - name: send_email
-      label: {id: Kirim email}
-      request:
-        method: POST
-        url: https://{auth.api_host}/v3/{auth.domain}/messages
-        headers:
-          Authorization: 'Basic {auth.basic_credentials}'
-          Content-Type: application/x-www-form-urlencoded
-          Accept: application/json
-        body:
-          from: '{input.from}'
-          to: '{input.to}'
-          subject: '{input.subject}'
-          text: '{input.text}'
-          html: '{input.html}'
-          'o:tag': '{input.tag}'
-          'o:tracking': '{input.tracking}'
-          'o:testmode': '{input.testmode}'
-          'v:message_ref': '{input.message_ref}'
-      input:
-        - {name: from, type: data, required: true, help: {id: 'Pengirim, boleh dengan nama: Toko Contoh <toko@mg.contoh.id>'}}
-        - {name: to, type: data, required: true, help: {id: 'Satu alamat, atau beberapa dipisah koma'}}
-        - {name: subject, type: data, required: true}
-        - {name: text, type: text, help: {id: 'Isi teks. Isi text atau html'}}
-        - {name: html, type: text}
-        - {name: tag, type: data}
-        - {name: tracking, type: data, help: {id: 'yes, no atau htmlonly. Pelacakan buka dan klik'}}
-        - {name: testmode, type: data, help: {id: 'yes: diproses tanpa dikirim'}}
-        - {name: message_ref, type: data, required: true, help: {id: 'ID unik dari kita; kembali di setiap kejadian sebagai message_ref'}}
-      output:
-        message_id: id
-        message: message
-      retry: {max: 2, backoff: exponential, on: [429]}
-      idempotency: input.message_ref
   # Routes forward(): form fields (sender, recipient, subject, body-plain, ..., timestamp, token, signature at the top level)
   inbound_route:
     webhook_body_encoding: form

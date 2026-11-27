@@ -1,13 +1,13 @@
 # Mailgun
 
-Follow delivery, bounce, complaint and open events. Sending is not runnable yet.
+Send email (with attachments) and follow delivery, bounce, complaint and open events.
 
-Status: Spec. Only the informational trigger `email_event` runs today; `send_email` is under `experimental.actions` because the Messages API takes form data only and the kernel sends JSON bodies only (rule 14). Synthetic fixtures; no account used.
+Status: Spec (synthetic fixtures; no account used). `send_email` runs as a `multipart` request (`request.encoding: multipart`, `arrays: repeat`) and **requires the rangka-os release carrying contract 0083**. The informational trigger `email_event` runs. Still experimental: webhook signature check, Basic auth with the fixed user `api`, inbound routes.
 
 ## Covers
 
-- Experimental action `send_email` (`POST /v3/{domain}/messages`, form data). Mailgun has no idempotency key; `message_ref` is sent as `v:message_ref`
-  and returns in every event.
+- Action `send_email` (`POST /v3/{domain}/messages`, multipart form data). Input `attachments` (`type: file`) takes an attachment id of the org or a list of ids and is sent as repeated `attachment` file parts (Mailgun requires multipart for attachments). Mailgun has no idempotency key for sending; `message_ref` is sent as `v:message_ref`
+  and returns in every event, and only a 429 is retried.
 - Trigger `email_event` (webhook). Emits `event_ref`, `message_ref`, `message_id`, `event`, `severity`, `recipient`, `reason`,
   `smtp_code`, `timestamp` and the flags `delivered`, `bounced`, `complained`, `opened`. The flags are constant `false`
   because the webhook cannot be verified yet (rule 11): flows must filter on `event` (`delivered`, `failed` with
@@ -30,15 +30,13 @@ Status: Spec. Only the informational trigger `email_event` runs today; `send_ema
   `signature.signature`, plus freshness and a seen-token check (`experimental.webhook_verify`, flags in
   `experimental.webhook_flags`).
 - **Basic auth with a fixed user name** `api` and the key as password (`experimental.basic_user`).
-- **Form request bodies** (rule 14): the Messages API takes multipart or urlencoded form data only, and the kernel sends JSON bodies
-  only (`experimental.request_body_encoding`), so `send_email` cannot run.
 - **Inbound routes**: Routes `forward()` posts form data (`sender`, `recipient`, `subject`, `body-plain`, `timestamp`, `token`,
   `signature`, ...), which the hook refuses (`experimental.inbound_route`). Not available yet.
 
-## Sample (send_email, once supported)
+## Sample (send_email)
 
 ```
-POST https://api.mailgun.net/v3/mg.contoh.id/messages   (form data, Basic api:KEY)
+POST https://api.mailgun.net/v3/mg.contoh.id/messages   (multipart form data, Basic api:KEY)
 from=Toko Contoh <toko@mg.contoh.id>&to=pelanggan@contoh.id&subject=Faktur&text=Halo&v:message_ref=INV-2026-00007
 -> 200 {"id": "<20261127100000.1.CONTOH0000000001@mg.contoh.id>", "message": "Queued. Thank you."}
 ```
