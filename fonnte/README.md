@@ -3,14 +3,15 @@
 
 # fonnte: WhatsApp through Fonnte (unofficial)
 
-Status: **Spec**, checked against synthetic fixtures only. Only `get_device` and the `event` trigger run today; `send_text` and `send_media` are under `experimental.actions` (rule 14: Fonnte takes form fields or multipart, documents no JSON request body, and the kernel sends JSON only). `certification.tier: unofficial` (the validator prints a `connector_unofficial` warning, expected).
+Status: **Spec**, checked against synthetic fixtures only. `get_device`, `send_text`, `send_media`, `send_file` and the `event` trigger run. The sends post form fields (`send_file`: multipart with the file as an attachment id) and **require the rangka-os release carrying contract 0083**. `certification.tier: unofficial` (the validator prints a `connector_unofficial` warning, expected).
 
 ## What it covers
 
 | | Name | Fonnte API |
 | --- | --- | --- |
-| Experimental action | `send_text {to, text, message_ref}` | `POST https://api.fonnte.com/send` |
-| Experimental action | `send_media {to, file_url, caption, message_ref}` | same, with `url` (needs the super, advanced or ultra package) |
+| Action | `send_text {to, text, message_ref}` | `POST https://api.fonnte.com/send` |
+| Action | `send_media {to, file_url, caption, message_ref}` | same, with `url` (needs the super, advanced or ultra package) |
+| Action | `send_file {to, file, caption, filename, message_ref}` | same, multipart with the `file` part from an attachment (super, advanced or ultra package; 4 MB) |
 | Action | `get_device` (connection status, quota, package) | `POST https://api.fonnte.com/device` (rate-limited: prefer the webhook) |
 | Trigger | `event` (ONE trigger, `kind` = `message`, `status` or `device`) | the device webhook |
 
@@ -43,19 +44,18 @@ Fonnte lists no delivered or read status, and does not list the values of `state
 
 ## Needs from the kernel
 
-- Form/multipart request bodies (for `send_text` and `send_media`; https://docs.fonnte.com/api-send-message/ shows only form/multipart posts).
 - A webhook check Fonnte can satisfy: none exists today (needs a secret header or signature on the Fonnte side).
 - A per-type webhook route, only if Fonnte adds one URL per kind.
 
-## Sample (moved actions, not run by the kernel)
+## Sample
 
-`send_text` and `send_media` answer the same (HTTP 200; `status: false` is a failure):
+`send_text`, `send_media` and `send_file` answer the same (HTTP 200; `status: false` is a failure):
 
 ```json
 {"detail": "success! message in queue", "id": ["80367170"], "process": "pending", "requestid": 2937124, "status": true, "target": ["6281200000002"]}
 ```
 
-Request fields: `target`, `message` (text), plus `url` for media. Mapped output: `{"ok": true, "message_ref": "80367170", "request_ref": 2937124, "process": "pending", "reason": null}`.
+Request fields: `target`, `message` (text), plus `url` for media or the `file` part for `send_file`. A refused send answers `{"reason": "insufficient quota", "requestid": 2937125, "status": false}` (`ok: false`; fixture `send_text_failed.json`). Mapped output: `{"ok": true, "message_ref": "80367170", "request_ref": 2937124, "process": "pending", "reason": null}`.
 
 ## Sources
 
