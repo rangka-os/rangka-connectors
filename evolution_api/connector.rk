@@ -56,10 +56,10 @@ icon: whatsapp-line
 version: 0.1.0
 vendor: Evolution Foundation
 docs: https://docs.evolutionfoundation.com.br/evolution-api/index.md
+certification:
+  tier: unofficial
+  reason: {id: 'API WhatsApp tidak resmi (protokol WhatsApp Web); nomor bisa diblokir WhatsApp', en: 'Unofficial WhatsApp API (WhatsApp Web protocol), not approved by Meta; the number can be banned by WhatsApp'}
 experimental:
-  risk:
-    level: unofficial
-    reason: {id: 'API WhatsApp tidak resmi (protokol WhatsApp Web); nomor bisa diblokir WhatsApp', en: 'Unofficial WhatsApp API (WhatsApp Web protocol), not approved by Meta; the number can be banned by WhatsApp'}
   hosts_needed: "the owner's own server host (a setting) in the allowlist for this connector, https only"
   split:
     note: 'Not read by the kernel. Per-kind triggers once one hook URL may feed several triggers, or the kernel can filter on kind.'

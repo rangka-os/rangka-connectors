@@ -3,7 +3,7 @@
 
 # watzap: WhatsApp through WatZap API numbers (unofficial)
 
-Status: **Spec, not runnable yet** (kernel gap below). `experimental.risk.level: unofficial` (the validator prints a `connector_unofficial` warning, expected).
+Status: **Spec, not runnable yet** (kernel gap below). `certification.tier: unofficial` (the validator prints a `connector_unofficial` warning, expected).
 This covers the WA UNOFFICIAL numbers of the WatZap "API" tab. WatZap also resells the official WABA (endpoints `waba_*`), which is not covered.
 
 ## What it covers

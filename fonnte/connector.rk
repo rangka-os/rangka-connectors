@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
 # Fonnte (Indonesia): an UNOFFICIAL WhatsApp gateway. It drives a WhatsApp session linked to a phone number (QR scan), it
-# is not the Meta WhatsApp Business Platform, and WhatsApp can ban the number. experimental.risk below says so; use
+# is not the Meta WhatsApp Business Platform, and WhatsApp can ban the number. certification below says so; use
 # whatsapp_business or rangka_whatsapp for business-critical messages.
 # Docs (official, read 26 Nov 2026; index https://docs.fonnte.com/):
 #   send message     https://docs.fonnte.com/api-send-message/        (POST https://api.fonnte.com/send)
@@ -98,6 +98,9 @@ limits:
   note:
     id: 'Tidak ada batas resmi: beri jeda antar pesan dan jangan kirim massal ke orang yang belum setuju.'
     en: 'No published limit: space messages out and never blast people who did not opt in.'
+certification:
+  tier: unofficial
+  reason: {id: 'API WhatsApp tidak resmi, bukan dari Meta; nomor bisa diblokir WhatsApp', en: 'Unofficial WhatsApp API, not approved by Meta; the number can be banned by WhatsApp'}
 experimental:
   # Rule 14: send_text and send_media take form fields / multipart (the documented examples are PHP CURLOPT_POSTFIELDS arrays;
   # https://docs.fonnte.com/api-send-message/ documents no JSON request body, only JSON-encoded strings inside the `data`
@@ -159,9 +162,6 @@ experimental:
         reason: reason
       retry: {max: 2, backoff: exponential, on: [429]}
       idempotency: input.message_ref
-  risk:
-    level: unofficial
-    reason: {id: 'API WhatsApp tidak resmi, bukan dari Meta; nomor bisa diblokir WhatsApp', en: 'Unofficial WhatsApp API, not approved by Meta; the number can be banned by WhatsApp'}
   # Not read by the kernel: what the flags would be once a Fonnte webhook can be verified.
   flags:
     failed: "'id' in body && (status == 'invalid' || status == 'failed' || status == 'expired' || status == 'url unreachable')"

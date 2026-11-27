@@ -3,7 +3,7 @@
 
 # fonnte: WhatsApp through Fonnte (unofficial)
 
-Status: **Spec**, checked against synthetic fixtures only. Only `get_device` and the `event` trigger run today; `send_text` and `send_media` are under `experimental.actions` (rule 14: Fonnte takes form fields or multipart, documents no JSON request body, and the kernel sends JSON only). `experimental.risk.level: unofficial` (the validator prints a `connector_unofficial` warning, expected).
+Status: **Spec**, checked against synthetic fixtures only. Only `get_device` and the `event` trigger run today; `send_text` and `send_media` are under `experimental.actions` (rule 14: Fonnte takes form fields or multipart, documents no JSON request body, and the kernel sends JSON only). `certification.tier: unofficial` (the validator prints a `connector_unofficial` warning, expected).
 
 ## What it covers
 

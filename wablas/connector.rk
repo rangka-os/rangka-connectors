@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
 # Wablas (Indonesia): an UNOFFICIAL WhatsApp gateway. It drives a WhatsApp session linked to a phone number (QR scan), it
-# is not the Meta WhatsApp Business Platform, and WhatsApp can ban the number. experimental.risk below says so; use
+# is not the Meta WhatsApp Business Platform, and WhatsApp can ban the number. certification below says so; use
 # whatsapp_business or rangka_whatsapp for business-critical messages.
 # Docs (official, read 26 Nov 2026): https://deu.wablas.com/documentation/api (the same page is served by every Wablas
 # server host, e.g. https://pati.wablas.com/documentation/api). Sections used:
@@ -234,10 +234,10 @@ limits:
   note:
     id: 'Wablas membatasi 200 request/menit; jeda 10 dtk antar pesan lebih aman. Jangan kirim massal ke orang yang belum setuju.'
     en: 'Wablas caps 200 requests a minute; one message every 10 s is safer. Never blast people who did not opt in.'
+certification:
+  tier: unofficial
+  reason: {id: 'API WhatsApp tidak resmi, bukan dari Meta; nomor bisa diblokir WhatsApp', en: 'Unofficial WhatsApp API, not approved by Meta; the number can be banned by WhatsApp'}
 experimental:
-  risk:
-    level: unofficial
-    reason: {id: 'API WhatsApp tidak resmi, bukan dari Meta; nomor bisa diblokir WhatsApp', en: 'Unofficial WhatsApp API, not approved by Meta; the number can be banned by WhatsApp'}
   # Not read by the kernel: what the message_status flags would be once a Wablas webhook can be verified.
   flags:
     delivered: "status == 'delivered' || status == 'read'"

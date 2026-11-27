@@ -24,7 +24,7 @@ documentation of the product in use. The Key (Eco) is shown in the dashboard.
 
 ## What the connector would do
 
-Category `messaging`, icon `whatsapp-line`, `experimental.risk.level: unofficial`: send text, send media, an inbound message webhook (one
+Category `messaging`, icon `whatsapp-line`, `certification.tier: unofficial`: send text, send media, an inbound message webhook (one
 trigger, no documented signature, so no delivered/read/failed flags under rule 11), device status, and a conservative `limits.rate` of about 6
 messages a minute. Add it once Woowa publishes (or support supplies) the reference, with the endpoints and payloads quoted from it.
 

@@ -3,7 +3,7 @@
 
 # wablas: WhatsApp through Wablas (unofficial)
 
-Status: **Spec**, checked against synthetic fixtures only. `experimental.risk.level: unofficial` (the validator prints a `connector_unofficial` warning, expected).
+Status: **Spec**, checked against synthetic fixtures only. `certification.tier: unofficial` (the validator prints a `connector_unofficial` warning, expected).
 
 ## What it covers
 
