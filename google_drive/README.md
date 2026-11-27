@@ -1,6 +1,6 @@
 # google_drive
 
-Google Drive API v3: make folders and empty files, list a folder, read metadata, share a file, and watch changes.
+Google Drive API v3: make folders and empty files, upload a file, list a folder, read metadata, share a file, and watch changes.
 Category `other`. Docs: https://developers.google.com/drive/api/reference/rest/v3
 
 ## Setup (owner)
@@ -9,10 +9,17 @@ Category `other`. Docs: https://developers.google.com/drive/api/reference/rest/v
 2. Get a refresh token once (OAuth Playground or a one-off script) with `access_type=offline` and `prompt=consent`, and
    paste `access_token` and `refresh_token`. The kernel refreshes the access token itself.
 3. Scopes, per action:
-   - `create_folder`, `create_file`, `share_file`: `https://www.googleapis.com/auth/drive.file`
+   - `create_folder`, `create_file`, `upload_file`, `update_file_metadata`, `share_file`: `https://www.googleapis.com/auth/drive.file`
    - `list_files`, `get_file`, `list_changes`, `get_start_page_token`, `watch_changes`: `drive.file` sees only files this app
      created or the owner opened with it; `https://www.googleapis.com/auth/drive.readonly` (or `drive`) to see other files.
    Prefer `drive.file`; `drive` and `drive.readonly` are restricted scopes (Google may require a security review).
+
+## Uploading a file
+`upload_file` sends the bytes of an attachment (`type: file`, an `att_...` id) as a raw body with `uploadType=media`, up to 5 MB, and
+the file takes the attachment's Content-Type. It **requires the rangka-os release carrying contract 0083**. A simple upload carries no
+metadata, so the file arrives named `Untitled` in My Drive; the flow then calls `update_file_metadata` with the returned `file_id`
+(`name`, `add_parents` = the target folder id, `remove_parents: root`). Drive has no idempotency key and each call creates a
+file, so `upload_file` is retried on 429 only.
 
 ## Keeping a folder in sync
 Enable the poll trigger `files_modified` (every 5 minutes, `files.list` ordered by `modifiedTime`). Nothing needs seeding:
@@ -32,9 +39,7 @@ there is no live webhook trigger (see below). Use the poll. When the kernel supp
 
 ## Needs from the kernel
 - OAuth consent flow (authorization code) so the owner does not paste tokens; the kernel only refreshes.
-- Binary / `multipart/related` request bodies for file upload (`uploadType=multipart`, up to 5 MB) and, for
-  `uploadType=resumable`, reading the `Location` response header and a binary PUT. Until then `create_file` makes an empty
-  file or native Google Doc/Sheet, and uploads are under `experimental.upload`.
+- `multipart/related` request bodies (`uploadType=multipart`), and for `uploadType=resumable` reading the `Location` response header and chunked bodies. Uploads up to 5 MB go through `upload_file` plus `update_file_metadata`; the rest is under `experimental.upload`.
 - Request headers available to `emit` (`X-Goog-Message-Number`, `X-Goog-Resource-State`, `X-Goog-Changed`). The channel
   token check (`verify: header X-Goog-Channel-Token equals auth.channel_token`) already works, but without header emit every
   push would look identical and be dropped as a duplicate. Declared in `experimental.push_received`.

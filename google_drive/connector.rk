@@ -4,8 +4,10 @@
 # The kernel stores an owner-pasted access and refresh token and refreshes at auth.token_url with grant_type=
 # refresh_token; it does not run the consent screen (see README "Needs from the kernel"). Scope: drive.file where
 # possible (files this app created or the owner opened with it); drive or drive.readonly only to see other files.
-# Uploading file content (uploadType=multipart or resumable) needs a multipart/related or binary body: the kernel sends
-# JSON only, so it is under experimental: and not an action. Metadata-only create (folder, empty Google Doc/Sheet) is
+# Uploading file content: upload_file sends the bytes of an attachment with uploadType=media (request.encoding: raw, rangka-os
+# contract 0083, the release carrying it is required; the file arrives untitled) and update_file_metadata then names and
+# moves it with a JSON PATCH. uploadType=multipart (multipart/related) and resumable uploads are not covered and stay under
+# experimental.upload. Metadata-only create (folder, empty Google Doc/Sheet) is
 # plain JSON and is an action.
 # Changes: the files.watch / changes.watch push (https://developers.google.com/drive/api/guides/push) carries NO body,
 # only headers (X-Goog-Channel-Token, X-Goog-Message-Number, X-Goog-Resource-State). The kernel can compare the token
@@ -25,7 +27,7 @@ summary:
   en: Create folders, list a folder, share files and watch changes in Google Drive.
 category: other
 icon: google-drive-line
-version: 0.1.0
+version: 0.2.0
 vendor: Google
 docs: https://developers.google.com/drive/api/reference/rest/v3
 hosts: [www.googleapis.com, oauth2.googleapis.com]
@@ -92,7 +94,7 @@ actions:
       web_view_link: webViewLink
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
   # Same endpoint: an empty file or a native Google Doc/Sheet (mimeType application/vnd.google-apps.document,
-  # application/vnd.google-apps.spreadsheet). File content is NOT sent: see experimental.upload.
+  # application/vnd.google-apps.spreadsheet). File content is NOT sent: use upload_file.
   - name: create_file
     label: {id: Buat file kosong}
     request:
@@ -272,6 +274,57 @@ actions:
       - {name: channel_id, type: data, required: true}
       - {name: resource_id, type: data, required: true}
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://developers.google.com/drive/api/guides/manage-uploads (simple upload, uploadType=media, up to 5 MB) . Scope:
+  # drive.file. The body is the attachment's bytes (request.encoding: raw, rangka-os contract 0083) and the file takes the
+  # attachment's Content-Type. A simple upload carries no metadata, so the file arrives named "Untitled" in My Drive: follow
+  # with update_file_metadata to set the name and move it into a folder. Drive has no idempotency key and every call makes a
+  # new file: retry on 429 only. multipart/related (uploadType=multipart) and resumable uploads are not covered.
+  - name: upload_file
+    label: {id: Unggah isi file}
+    request:
+      method: POST
+      url: https://www.googleapis.com/upload/drive/v3/files
+      query: {uploadType: media, fields: 'id,name,mimeType,size,webViewLink', supportsAllDrives: 'true'}
+      encoding: raw
+      body: '{input.file}'
+    input:
+      - {name: file, type: file, required: true, help: {id: 'ID lampiran (att_...) yang diunggah. Maksimal 5 MB untuk unggahan sederhana'}}
+    output:
+      file_id: id
+      name: name
+      mime_type: mimeType
+      size: "'size' in response ? size : null"
+      web_view_link: "'webViewLink' in response ? webViewLink : null"
+    retry: {max: 2, backoff: exponential, on: [429]}
+  # https://developers.google.com/drive/api/reference/rest/v3/files/update (PATCH, JSON metadata). Scope: drive.file. Sets the
+  # name of a file made by upload_file and moves it: addParents / removeParents are query parameters (comma-separated ids).
+  # The same call again gives the same state, so a 5xx is retried.
+  - name: update_file_metadata
+    label: {id: Ubah nama atau folder file}
+    request:
+      method: PATCH
+      url: https://www.googleapis.com/drive/v3/files/{input.file_id}
+      query:
+        addParents: '{input.add_parents}'
+        removeParents: '{input.remove_parents}'
+        fields: 'id,name,mimeType,parents,webViewLink'
+        supportsAllDrives: 'true'
+      body:
+        name: '{input.name}'
+        description: '{input.description}'
+    input:
+      - {name: file_id, type: data, required: true}
+      - {name: name, type: data, help: {id: 'Nama baru, mis. INV-2026-00007.pdf'}}
+      - {name: description, type: data}
+      - {name: add_parents, type: data, help: {id: 'ID folder tujuan (pisahkan dengan koma untuk beberapa)'}}
+      - {name: remove_parents, type: data, help: {id: 'ID folder yang ditinggalkan, mis. root untuk keluar dari My Drive'}}
+    output:
+      file_id: id
+      name: name
+      mime_type: mimeType
+      parents: "'parents' in response ? parents : []"
+      web_view_link: "'webViewLink' in response ? webViewLink : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
 experimental:
   # NOT enabled: needs the kernel to seed the first cursor (call get_start_page_token when cursor is null, or a poll
   # input that can read an owner value). Do not declare it as a trigger until then: with no start token the first call
@@ -291,17 +344,17 @@ experimental:
       change_type: item.changeType
       removed: item.removed
     needs: seeding the first cursor
-  # Not read by the kernel. Content upload: https://developers.google.com/drive/api/guides/manage-uploads
+  # Not read by the kernel. https://developers.google.com/drive/api/guides/manage-uploads : uploads other than uploadType=media.
   upload:
     multipart:
       url: https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart
       content_type: multipart/related; boundary=<b>
       parts: [application/json metadata (name, parents, mimeType), the file bytes with its own Content-Type]
-      note: up to 5 MB
+      note: up to 5 MB; upload_file plus update_file_metadata reaches the same result
     resumable:
       start: POST https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable with the JSON metadata; the session URI is in the Location response header (the kernel cannot read response headers)
       send: PUT the bytes (binary body) to the session URI, in chunks for large files
-    needs: a binary or multipart request body, and access to a response header
+    needs: multipart/related bodies, access to a response header and chunked bodies (contract 0083 covers neither)
   # The push notification. Header-only (empty body), so the trigger needs the kernel to expose request headers to emit.
   push_received:
     via: webhook

@@ -48,5 +48,18 @@
   },
   "list_modified_empty.json": {
     "files": []
+  },
+  "upload_file.json": {
+    "file_id": "1contohUpload01",
+    "name": "Untitled",
+    "mime_type": "application/pdf",
+    "size": "48213"
+  },
+  "update_file_metadata.json": {
+    "file_id": "1contohUpload01",
+    "name": "INV-2026-00007.pdf",
+    "parents": [
+      "1contohFolder01"
+    ]
   }
 }
