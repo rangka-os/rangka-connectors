@@ -7,7 +7,7 @@ Spec only (Status: Spec): not run against a real or sandbox company yet.
 
 ## Covers
 Actions: `create_journal_entry`, `create_invoice`, `get_invoice`, `create_bill`, `upsert_customer`, `upsert_vendor`,
-`upsert_item`, `list_accounts`, `list_tax_codes`, `list_tax_rates`. Triggers: `invoice_changed`, `bill_changed`, `customer_changed` (CDC polls, every 5 minutes) and `qbo_event` (webhook, may be non-functional). Action `cdc_changes` serves the polls.
+`upsert_item`, `list_accounts`, `list_tax_codes`, `list_tax_rates`. Triggers: `invoice_changed`, `bill_changed`, `customer_changed` (CDC polls, every 5 minutes) and `qbo_event` (legacy webhook) and `qbo_cloudevent` (CloudEvents webhook). Action `cdc_changes` serves the polls.
 
 ## Setup for the owner
 1. developer.intuit.com > Dashboard > create an app with scope `com.intuit.quickbooks.accounting` (the only scope all
@@ -21,18 +21,19 @@ Actions: `create_journal_entry`, `create_invoice`, `get_invoice`, `create_bill`,
    (00:00 UTC of the kernel server's local date, `today()`): earlier changes are not replayed. CDC returns at most 1000
    entities per type per answer (from memory); the cursor still moves to the answer's `time`, so changes past the cap are
    lost. Keep the poll interval short (5 minutes in the spec).
-6. Webhook (optional, may not work, see below): app > Webhooks: copy the **Verifier token** into `verifier_token`, register
-   `https://<your-kernel>/hooks/<org>/quickbooks/qbo_event`, tick the entities.
+6. Webhook (optional, requires the rangka-os release carrying contract 0086): app > Webhooks: copy the **Verifier token** into `verifier_token`, register
+   `https://<your-kernel>/hooks/<org>/quickbooks/qbo_cloudevent` (CloudEvents, the format after 15 May 2026) or `.../qbo_event` (legacy), tick the entities.
 
 **Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `sandbox-quickbooks.api.intuit.com`; production uses `quickbooks.api.intuit.com`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
-## Webhook status: may be non-functional
+## Webhook status
 Intuit announced 15 May 2026 as the cutoff for moving webhooks to CloudEvents, and either format may arrive during the
 migration. A CloudEvents delivery is a bare JSON array (content-type `application/cloudevents-batch+json`,
-`intuit-notification-schema-version: 2.0`). The kernel verifies the signature, answers 200 (so Intuit stops retrying), and
-`for_each` cannot read a top-level array, so it emits nothing: events are dropped silently. The kernel does not check the
-content-type, so the array is parsed, but no emit runs. The legacy `eventNotifications` body that `qbo_event` reads may
-already be gone, so do not rely on it. Use the CDC polls (`GET /v3/company/{realmId}/cdc?entities=...&changedSince=...`),
+`intuit-notification-schema-version: 2.0`) and is read by `qbo_cloudevent` (one event per element); `qbo_event` reads the legacy
+`eventNotifications` body. Both check `intuit-signature` (base64 HMAC-SHA256 of the raw body with the Verifier token). Intuit signs no
+timestamp, so there is no freshness window or replay check. The CloudEvents field names (`type`, `id`, `time`, `intuitentityid`,
+`intuitaccountid`) could not be confirmed against Intuit's script-rendered pages: check one real delivery. Notifications are thin: read
+the document before acting. Use the CDC polls (`GET /v3/company/{realmId}/cdc?entities=...&changedSince=...`),
 whose cursor is the `time` of each answer. CDC answers carry `status: Deleted` for removed entities and the CDC answer
 shape was not sampled in Intuit's collection: try it once in the API Explorer.
 
@@ -50,9 +51,6 @@ duplicate. Webhooks are thin (entity, id, operation): read the document with `ge
 is emitted.
 
 ## Needs from the kernel
-- Top-level array webhook bodies in `for_each`: Intuit's CloudEvents format (schema version 2.0) is a bare JSON array.
-  Today `qbo_event` would answer 200 and emit nothing. Once supported, CloudEvents entries map to entity
-  (`type` segment), `intuitentityid` and `intuitaccountid` (experimental.cloudevents).
 - Consent flow (experimental.consent).
 - Verify before use: the Intuit reference pages are script-rendered and could not be read; bodies come from Intuit's
   official Postman collection of the Accounting API and should be tried once in the API Explorer. The `requestid` and

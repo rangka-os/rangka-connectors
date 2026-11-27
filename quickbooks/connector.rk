@@ -35,16 +35,18 @@
 # changes only the fields sent). upsert_* take id and sync_token for that; read the SyncToken with list_* first.
 #
 # Webhooks: Intuit signs the raw body with HMAC-SHA256 keyed by the app's Verifier Token, base64, header intuit-signature.
-# A wrong or missing signature is 401 (webhook.go verify). Intuit wants HTTP 200 within 3 seconds and retries later.
+# A wrong or missing signature is 401. Intuit wants HTTP 200 within 3 seconds and retries later.
 # Notifications are thin (entity name, id, operation, lastUpdated) so they carry no money flag: a flow reads the document
 # with get_invoice.
-# WEBHOOK MAY BE NON-FUNCTIONAL: Intuit announced 15 May 2026 as the cutoff for moving webhooks to CloudEvents (a top-level
-# JSON array, content-type application/cloudevents-batch+json, intuit-notification-schema-version 2.0), and either format may
-# arrive during the migration, so the legacy eventNotifications body this trigger reads may already be gone. The kernel's
-# for_each cannot read a top-level array (webhook.go forEach reads body keys only): such a delivery passes the signature
-# check, answers 200 (Intuit stops retrying) and emits NOTHING, so events are dropped silently. The kernel does not look at the
-# content-type, so the array is parsed, but no emit runs. Until the kernel reads top-level arrays treat qbo_event as
-# unreliable and use the poll triggers below (invoice_changed, bill_changed, customer_changed), which read the Change Data
+# WEBHOOK FORMATS: Intuit announced 15 May 2026 as the cutoff for moving webhooks to CloudEvents (a top-level JSON array,
+# content-type application/cloudevents-batch+json, intuit-notification-schema-version 2.0), and either format may arrive
+# during the migration. Two triggers read them (rangka-os contract 0086, for_each over a top-level array): qbo_event reads
+# the legacy eventNotifications body, qbo_cloudevent the CloudEvents array; register the URL of the one the app is set to.
+# Both check the same intuit-signature (base64 HMAC-SHA256 of the raw body, keyed by the Verifier Token). The field names of
+# a CloudEvents entry (type, id, time, intuitentityid, intuitaccountid) are the ones this connector was written from and
+# could not be confirmed (Intuit's pages are script-rendered): check one real delivery. Intuit signs no timestamp, so
+# there is no freshness window and no replay check; the notification is thin and a flow reads the document. The poll
+# triggers below (invoice_changed, bill_changed, customer_changed) remain the safe route; they read the Change Data
 # Capture endpoint GET /v3/company/{realmId}/cdc?entities=...&changedSince=... (listed with those two parameters in Intuit's
 # official Postman collection of the Accounting API).
 # CDC polls: the cursor is the `time` of the CDC answer (Intuit's server time) and becomes changedSince of the next poll
@@ -130,6 +132,24 @@ triggers:
       operation: item.operation
       deleted_id: item.deletedId
       last_updated: item.lastUpdated
+  # CloudEvents (schema version 2.0): a top-level array, one event per element. Register /hooks/<org>/quickbooks/qbo_cloudevent.
+  # https://developer.intuit.com/app/developer/qbo/docs/develop/webhooks (the pages are script-rendered; field names to confirm)
+  - name: qbo_cloudevent
+    label: {id: Kabar CloudEvents dari QuickBooks, en: QuickBooks CloudEvents event}
+    via: webhook
+    verify:
+      signature:
+        header: intuit-signature
+        alg: hmac-sha256
+        key: verifier_token
+        encoding: base64
+    for_each: '[]'
+    emit:
+      event_ref: item.id
+      event_type: item.type
+      realm_id: item.intuitaccountid
+      entity_id: item.intuitentityid
+      event_time: item.time
   # Change Data Capture polls (see the header): one trigger per entity, each calls cdc_changes with a fixed entity.
   - name: invoice_changed
     label: {id: Faktur baru atau berubah, en: Invoice created or changed}
@@ -472,7 +492,3 @@ experimental:
     token_url: https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer
     scopes: [com.intuit.quickbooks.accounting]
     note: the kernel does not run the consent flow; the owner makes the first refresh token once (README)
-  cloudevents:
-    note: "Intuit's CloudEvents webhook body (cutoff announced 15 May 2026; content-type application/cloudevents-batch+json) is a top-level JSON array (type qbo.invoice.created.v1, intuitentityid, intuitaccountid, data {}); qbo_event reads the legacy eventNotifications body, which may already be gone. A CloudEvents delivery is verified, answered 200 and emits nothing."
-    needs: [for_each over a top-level array body]
-    emit_when_supported: {entity: "item.type.split('.')[1]", entity_id: item.intuitentityid, realm_id: item.intuitaccountid}

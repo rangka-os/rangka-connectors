@@ -72,5 +72,6 @@
   "display_name": "Pelanggan Contoh",
   "active": true,
   "status": null
- }
+ },
+  "qbo_cloudevent.json": {"event_ref": "b1e5d1f0-0000-4000-8000-000000000001", "event_type": "qbo.invoice.created.v1", "realm_id": "9130000000000001", "entity_id": "147"}
 }
