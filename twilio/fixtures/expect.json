@@ -1,10 +1,26 @@
 {
- "get_message.json": {
-  "status": "read",
-  "direction": "outbound-api"
- },
- "get_call.json": {
-  "status": "completed",
-  "duration": "12"
- }
+  "get_message.json": {
+    "status": "read",
+    "direction": "outbound-api"
+  },
+  "get_call.json": {
+    "status": "completed",
+    "duration": "12"
+  },
+  "sms_send.json": {
+    "message_ref": "SMcontoh0000000000000000000000003",
+    "status": "queued"
+  },
+  "voice_call.json": {
+    "call_ref": "CAcontoh0000000000000000000000005",
+    "status": "queued"
+  },
+  "whatsapp_send_template.json": {
+    "message_ref": "SMcontoh0000000000000000000000002",
+    "status": "queued"
+  },
+  "whatsapp_send_text.json": {
+    "message_ref": "SMcontoh0000000000000000000000002",
+    "status": "queued"
+  }
 }

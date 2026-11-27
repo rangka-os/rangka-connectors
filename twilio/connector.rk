@@ -14,7 +14,7 @@
 #
 # Auth: HTTP Basic, Account SID as the user name and the Auth Token as the password (an API key SID and secret work
 # too, but the Account SID is also part of every URL, so the account_sid field is used for both here).
-# Requests are form-encoded (application/x-www-form-urlencoded); responses are JSON. Sends and triggers are experimental (rules 13-14); get_message and get_call run today.
+# Requests are form-encoded (encoding: form, rangka-os contract 0083; the release carrying it is required); responses are JSON. The sends run through form bodies; the inbound triggers stay experimental (Twilio posts form webhooks).
 #
 # Webhooks: Twilio posts application/x-www-form-urlencoded and signs with X-Twilio-Signature = base64(HMAC-SHA1(auth
 # token, full URL + every POST parameter name and value, sorted by name)). The 0.5 verify block signs the raw body or
@@ -33,7 +33,7 @@ summary:
   en: Send WhatsApp template and 24-hour session messages, SMS and voice calls through Twilio, receive customer messages and follow delivery.
 category: messaging
 icon: whatsapp-line
-version: 0.1.0
+version: 0.2.0
 vendor: Twilio
 docs: https://www.twilio.com/docs/whatsapp/api
 hosts: [api.twilio.com]
@@ -90,133 +90,141 @@ actions:
       from: from
       to: to
       duration: duration
+  # https://www.twilio.com/docs/content/send-templates-created-with-the-content-template-builder
+  - name: whatsapp_send_template
+    label: {id: Kirim pesan template WhatsApp}
+    request:
+      method: POST
+      url: https://api.twilio.com/2010-04-01/Accounts/{auth.account_sid}/Messages.json
+      encoding: form
+      json_fields: [ContentVariables]
+      body:
+        From: 'whatsapp:{auth.whatsapp_from}'
+        To: 'whatsapp:{input.to}'
+        ContentSid: '{input.content_sid}'
+        ContentVariables: '{input.content_variables}'
+        StatusCallback: '{input.status_callback}'
+    input:
+      - {name: to, type: phone, required: true, help: {id: 'Nomor tujuan E.164, tanpa awalan whatsapp:'}}
+      - {name: content_sid, type: data, required: true, help: {id: 'SID template dari Content Template Builder, diawali HX'}}
+      - {name: content_variables, type: json, help: {id: 'Objek JSON, kunci = nama variabel template, misalnya {"1":"Budi"}; dikirim sebagai satu teks JSON (ContentVariables)'}}
+      - {name: idempotency_key, type: data}
+      - {name: status_callback, type: data, help: {id: 'URL /hooks/<org>/twilio/whatsapp_message_status; kosong memakai URL status di pengaturan sender'}}
+    output:
+      message_ref: sid
+      status: status
+      to: to
+      error_code: error_code
+    retry:
+      max: 3
+      backoff: exponential
+      # Twilio has no idempotency key on Messages.json or Calls.json, so only a 429 (nothing was created) is retried
+      on: [429]
+    idempotency: input.idempotency_key
+  # Free-form text is only accepted inside the 24-hour window after the customer's last message.
+  # https://www.twilio.com/docs/whatsapp/api
+  - name: whatsapp_send_text
+    label: {id: Kirim pesan teks WhatsApp (jendela 24 jam)}
+    request:
+      method: POST
+      url: https://api.twilio.com/2010-04-01/Accounts/{auth.account_sid}/Messages.json
+      encoding: form
+      arrays: repeat
+      body:
+        From: 'whatsapp:{auth.whatsapp_from}'
+        To: 'whatsapp:{input.to}'
+        Body: '{input.text}'
+        MediaUrl: '{input.media_urls}'
+        StatusCallback: '{input.status_callback}'
+    input:
+      - {name: to, type: phone, required: true}
+      - {name: text, type: text, required: true}
+      - {name: media_urls, type: json, help: {id: 'Daftar URL https media, misalnya ["https://contoh.id/struk.png"]; WhatsApp menerima satu per pesan. Dikirim sebagai MediaUrl berulang'}}
+      - {name: idempotency_key, type: data}
+      - {name: status_callback, type: data}
+    output:
+      message_ref: sid
+      status: status
+      to: to
+      error_code: error_code
+    retry:
+      max: 3
+      backoff: exponential
+      # Twilio has no idempotency key on Messages.json or Calls.json, so only a 429 (nothing was created) is retried
+      on: [429]
+    idempotency: input.idempotency_key
+  # https://www.twilio.com/docs/messaging/api/message-resource#create-a-message-resource
+  # From is the SMS sender number (auth.sms_from) or, when the account uses a Messaging Service, the service SID.
+  - name: sms_send
+    label: {id: Kirim SMS}
+    request:
+      method: POST
+      url: https://api.twilio.com/2010-04-01/Accounts/{auth.account_sid}/Messages.json
+      encoding: form
+      arrays: repeat
+      body:
+        From: '{auth.sms_from}'
+        MessagingServiceSid: '{input.messaging_service_sid}'
+        To: '{input.to}'
+        Body: '{input.text}'
+        MediaUrl: '{input.media_urls}'
+        StatusCallback: '{input.status_callback}'
+    input:
+      - {name: to, type: phone, required: true, help: {id: 'Nomor tujuan E.164, misalnya +6281200000001'}}
+      - {name: text, type: text, required: true}
+      - {name: media_urls, type: json, help: {id: 'Daftar URL media untuk MMS (hanya nomor AS dan Kanada), maksimal 10. Dikirim sebagai MediaUrl berulang'}}
+      - {name: messaging_service_sid, type: data, help: {id: 'SID Messaging Service (MG...) bila tidak memakai nomor pengirim tetap'}}
+      - {name: idempotency_key, type: data}
+      - {name: status_callback, type: data, help: {id: 'URL /hooks/<org>/twilio/sms_message_status'}}
+    output:
+      message_ref: sid
+      status: status
+      to: to
+      error_code: error_code
+    retry:
+      max: 3
+      backoff: exponential
+      # Twilio has no idempotency key on Messages.json or Calls.json, so only a 429 (nothing was created) is retried
+      on: [429]
+    idempotency: input.idempotency_key
+  # https://www.twilio.com/docs/voice/api/call-resource#create-a-call-resource
+  # Either Twiml (inline, up to 4000 characters) or Url (TwiML fetched from there); Twiml is ignored when both are given.
+  - name: voice_call
+    label: {id: Buat panggilan suara}
+    request:
+      method: POST
+      url: https://api.twilio.com/2010-04-01/Accounts/{auth.account_sid}/Calls.json
+      encoding: form
+      body:
+        From: '{auth.voice_from}'
+        To: '{input.to}'
+        Twiml: '{input.twiml}'
+        Url: '{input.twiml_url}'
+        Timeout: '{input.timeout}'
+        StatusCallback: '{input.status_callback}'
+        StatusCallbackEvent: '{input.status_callback_event}'
+    input:
+      - {name: to, type: phone, required: true}
+      - {name: twiml, type: text, help: {id: 'TwiML langsung, misalnya <Response><Say>Halo</Say></Response>'}}
+      - {name: twiml_url, type: data, help: {id: 'URL yang mengembalikan TwiML; dipakai bila twiml kosong'}}
+      - {name: timeout, type: data, help: {id: 'Detik dering sebelum dianggap tidak diangkat (default 60, maks 600)'}}
+      - {name: status_callback, type: data, help: {id: 'URL /hooks/<org>/twilio/voice_call_status'}}
+      - {name: status_callback_event, type: data, help: {id: 'initiated, ringing, answered, completed (kosong: hanya completed)'}}
+      - {name: idempotency_key, type: data}
+    output:
+      call_ref: sid
+      status: status
+      to: to
+    retry:
+      max: 3
+      backoff: exponential
+      # Twilio has no idempotency key on Messages.json or Calls.json, so only a 429 (nothing was created) is retried
+      on: [429]
+    idempotency: input.idempotency_key
 limits:
   note: {id: 'Pesan di luar jendela 24 jam wajib memakai template yang disetujui Meta. Tarif per pesan dari Twilio dan Meta.'}
 experimental:
-  # Rule 14: Twilio takes form-urlencoded bodies only (no JSON variant on Messages.json or Calls.json), and the kernel
-  # sends JSON only, so these four actions cannot run. Unchanged otherwise.
-  actions:
-    # https://www.twilio.com/docs/content/send-templates-created-with-the-content-template-builder
-    - name: whatsapp_send_template
-      label: {id: Kirim pesan template WhatsApp}
-      request:
-        method: POST
-        url: https://api.twilio.com/2010-04-01/Accounts/{auth.account_sid}/Messages.json
-        headers: {Content-Type: application/x-www-form-urlencoded}
-        body:
-          From: 'whatsapp:{auth.whatsapp_from}'
-          To: 'whatsapp:{input.to}'
-          ContentSid: '{input.content_sid}'
-          ContentVariables: '{input.content_variables}'
-          StatusCallback: '{input.status_callback}'
-      input:
-        - {name: to, type: phone, required: true, help: {id: 'Nomor tujuan E.164, tanpa awalan whatsapp:'}}
-        - {name: content_sid, type: data, required: true, help: {id: 'SID template dari Content Template Builder, diawali HX'}}
-        - {name: content_variables, type: data, help: {id: 'Teks JSON, kunci = nama variabel template, misalnya {"1":"Budi"}'}}
-        - {name: idempotency_key, type: data}
-        - {name: status_callback, type: data, help: {id: 'URL /hooks/<org>/twilio/whatsapp_message_status; kosong memakai URL status di pengaturan sender'}}
-      output:
-        message_ref: sid
-        status: status
-        to: to
-        error_code: error_code
-      retry:
-        max: 3
-        backoff: exponential
-        on: [429, 500, 502, 503]
-      idempotency: input.idempotency_key
-    # Free-form text is only accepted inside the 24-hour window after the customer's last message.
-    # https://www.twilio.com/docs/whatsapp/api
-    - name: whatsapp_send_text
-      label: {id: Kirim pesan teks WhatsApp (jendela 24 jam)}
-      request:
-        method: POST
-        url: https://api.twilio.com/2010-04-01/Accounts/{auth.account_sid}/Messages.json
-        headers: {Content-Type: application/x-www-form-urlencoded}
-        body:
-          From: 'whatsapp:{auth.whatsapp_from}'
-          To: 'whatsapp:{input.to}'
-          Body: '{input.text}'
-          StatusCallback: '{input.status_callback}'
-      input:
-        - {name: to, type: phone, required: true}
-        - {name: text, type: text, required: true}
-        - {name: idempotency_key, type: data}
-        - {name: status_callback, type: data}
-      output:
-        message_ref: sid
-        status: status
-        to: to
-        error_code: error_code
-      retry:
-        max: 3
-        backoff: exponential
-        on: [429, 500, 502, 503]
-      idempotency: input.idempotency_key
-    # https://www.twilio.com/docs/messaging/api/message-resource#create-a-message-resource
-    # From is the SMS sender number (auth.sms_from) or, when the account uses a Messaging Service, the service SID.
-    - name: sms_send
-      label: {id: Kirim SMS}
-      request:
-        method: POST
-        url: https://api.twilio.com/2010-04-01/Accounts/{auth.account_sid}/Messages.json
-        headers: {Content-Type: application/x-www-form-urlencoded}
-        body:
-          From: '{auth.sms_from}'
-          MessagingServiceSid: '{input.messaging_service_sid}'
-          To: '{input.to}'
-          Body: '{input.text}'
-          StatusCallback: '{input.status_callback}'
-      input:
-        - {name: to, type: phone, required: true, help: {id: 'Nomor tujuan E.164, misalnya +6281200000001'}}
-        - {name: text, type: text, required: true}
-        - {name: messaging_service_sid, type: data, help: {id: 'SID Messaging Service (MG...) bila tidak memakai nomor pengirim tetap'}}
-        - {name: idempotency_key, type: data}
-        - {name: status_callback, type: data, help: {id: 'URL /hooks/<org>/twilio/sms_message_status'}}
-      output:
-        message_ref: sid
-        status: status
-        to: to
-        error_code: error_code
-      retry:
-        max: 3
-        backoff: exponential
-        on: [429, 500, 502, 503]
-      idempotency: input.idempotency_key
-    # https://www.twilio.com/docs/voice/api/call-resource#create-a-call-resource
-    # Either Twiml (inline, up to 4000 characters) or Url (TwiML fetched from there); Twiml is ignored when both are given.
-    - name: voice_call
-      label: {id: Buat panggilan suara}
-      request:
-        method: POST
-        url: https://api.twilio.com/2010-04-01/Accounts/{auth.account_sid}/Calls.json
-        headers: {Content-Type: application/x-www-form-urlencoded}
-        body:
-          From: '{auth.voice_from}'
-          To: '{input.to}'
-          Twiml: '{input.twiml}'
-          Url: '{input.twiml_url}'
-          Timeout: '{input.timeout}'
-          StatusCallback: '{input.status_callback}'
-          StatusCallbackEvent: '{input.status_callback_event}'
-      input:
-        - {name: to, type: phone, required: true}
-        - {name: twiml, type: text, help: {id: 'TwiML langsung, misalnya <Response><Say>Halo</Say></Response>'}}
-        - {name: twiml_url, type: data, help: {id: 'URL yang mengembalikan TwiML; dipakai bila twiml kosong'}}
-        - {name: timeout, type: data, help: {id: 'Detik dering sebelum dianggap tidak diangkat (default 60, maks 600)'}}
-        - {name: status_callback, type: data, help: {id: 'URL /hooks/<org>/twilio/voice_call_status'}}
-        - {name: status_callback_event, type: data, help: {id: 'initiated, ringing, answered, completed (kosong: hanya completed)'}}
-        - {name: idempotency_key, type: data}
-      output:
-        call_ref: sid
-        status: status
-        to: to
-      retry:
-        max: 3
-        backoff: exponential
-        on: [429, 500, 502, 503]
-      idempotency: input.idempotency_key
-  # Rule 14 and webhook reading: Twilio posts every inbound and status webhook as application/x-www-form-urlencoded,
+  # Webhook reading: Twilio posts every inbound and status webhook as application/x-www-form-urlencoded,
   # and the kernel hook reader refuses non-JSON bodies, so none of these triggers can receive an event today. Unchanged
   # otherwise; they become supported once the kernel reads form webhook bodies.
   triggers:
@@ -312,7 +320,6 @@ experimental:
         completed: "confirmed.status == 'completed'"
         failed: "confirmed.status == 'busy' || confirmed.status == 'failed' || confirmed.status == 'no-answer' || confirmed.status == 'canceled'"
   # Not read by the kernel (see README, Needs from the kernel).
-  request_body_encoding: form
   webhook_body_encoding: form
   webhook_verify:
     header: X-Twilio-Signature

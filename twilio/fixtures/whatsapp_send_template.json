@@ -1,0 +1,11 @@
+{
+ "sid": "SMcontoh0000000000000000000000002",
+ "account_sid": "ACcontoh0000000000000000000000001",
+ "status": "queued",
+ "direction": "outbound-api",
+ "from": "whatsapp:+6281200000000",
+ "to": "whatsapp:+6281200000001",
+ "body": null,
+ "error_code": null,
+ "error_message": null
+}

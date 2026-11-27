@@ -1,11 +1,15 @@
 # twilio: WhatsApp, SMS and voice through Twilio
 
-Status: only `get_message` and `get_call` (both GET) run today. `whatsapp_send_template`, `whatsapp_send_text`, `sms_send` and
-`voice_call` are under `experimental.actions` (Twilio's REST API takes form-encoded bodies only; the kernel sends JSON). All five
-triggers are under `experimental.triggers`: Twilio posts form-encoded webhooks and the kernel hook reader refuses non-JSON
-bodies, so they can never fire today.
+Status: the actions run: `get_message`, `get_call` and the four sends `whatsapp_send_template`, `whatsapp_send_text`,
+`sms_send`, `voice_call`, which post form bodies (`request.encoding: form`) and **require the rangka-os release carrying contract
+0083**. All five triggers stay under `experimental.triggers`: Twilio posts form-encoded webhooks and the kernel hook reader
+refuses non-JSON bodies, so they cannot fire until inbound form bodies are read.
 
-Covers (the sends and triggers are experimental, see Status): `whatsapp_send_template` (ContentSid + ContentVariables), `whatsapp_send_text`
+Sends: `ContentVariables` is a `type: json` input sent as one JSON text (`json_fields`); `media_urls` (a JSON list of https
+URLs, WhatsApp takes one, MMS up to 10 in the US and Canada) is sent as repeated `MediaUrl` (`arrays: repeat`). Twilio has no
+idempotency key on Messages.json or Calls.json, so a send is retried on 429 only (nothing was created); a 5xx is not retried.
+
+Covers (the triggers are experimental, see Status): `whatsapp_send_template` (ContentSid + ContentVariables), `whatsapp_send_text`
 (24-hour session), `get_message`, and the triggers `whatsapp_message_received` and `whatsapp_message_status`
 (flags `delivered`, `read`, `failed`, stable `message_ref` = MessageSid).
 
@@ -36,9 +40,7 @@ that answer (SMS the same; voice fetches the Call with `get_call`, which is even
 
 ## Needs from the kernel
 
-- Form/multipart request bodies (rule 14): needed by the four send/call actions; Twilio has no JSON variant.
 - Form-encoded webhook bodies, without which no trigger here can receive anything (`experimental.webhook_body_encoding: form`): Twilio posts `application/x-www-form-urlencoded`; the hook handler today reads JSON only.
-- Form-encoded request bodies (`experimental.request_body_encoding: form`).
 - X-Twilio-Signature check (`experimental.webhook_verify`), after which `confirm` could be dropped.
 - Basic auth with the first auth field as user and the secret one as password is assumed, as in `stripe/`.
 
@@ -49,9 +51,9 @@ https://www.twilio.com/docs/messaging/api/message-resource, https://www.twilio.c
 https://www.twilio.com/docs/messaging/guides/track-outbound-message-status, https://www.twilio.com/docs/usage/webhooks/webhooks-security
 https://www.twilio.com/docs/voice/api/call-resource, https://www.twilio.com/docs/voice/twiml
 
-## Sample (experimental actions and triggers)
+## Sample (experimental triggers)
 
-Fixtures of the experimental actions (API answers) and triggers (posted form fields plus the `confirmed` get_message / get_call answer), with the values the flags take.
+Fixtures of the triggers (posted form fields plus the `confirmed` get_message / get_call answer), with the values the flags take.
 
 ### sms_message_received
 
@@ -151,38 +153,6 @@ Expected emit/output: `{"status": "undelivered", "delivered": false, "failed": t
 ```
 
 Expected emit/output: `{"status": "sent", "delivered": false, "failed": false}`
-
-### sms_send
-
-```json
-{
- "sid": "SMcontoh0000000000000000000000003",
- "status": "queued",
- "to": "+6281200000001",
- "from": "+6281200000000",
- "body": "Kode contoh 123456",
- "error_code": null,
- "error_message": null,
- "direction": "outbound-api"
-}
-```
-
-Expected emit/output: `{"message_ref": "SMcontoh0000000000000000000000003", "status": "queued"}`
-
-### voice_call
-
-```json
-{
- "sid": "CAcontoh0000000000000000000000005",
- "status": "queued",
- "to": "+6281200000001",
- "from": "+6281200000000",
- "direction": "outbound-api",
- "duration": null
-}
-```
-
-Expected emit/output: `{"call_ref": "CAcontoh0000000000000000000000005", "status": "queued"}`
 
 ### voice_call_status
 
@@ -359,18 +329,3 @@ Expected emit/output: `{"status": "read", "delivered": true, "read": true, "fail
 
 Expected emit/output: `{"status": "sent", "delivered": false, "read": false, "failed": false}`
 
-### whatsapp_send_template
-
-```json
-{"sid": "SMcontoh0000000000000000000000002", "account_sid": "ACcontoh0000000000000000000000001", "status": "queued", "direction": "outbound-api", "from": "whatsapp:+6281200000000", "to": "whatsapp:+6281200000001", "body": null, "error_code": null, "error_message": null}
-```
-
-Expected emit/output: `{"message_ref": "SMcontoh0000000000000000000000002", "status": "queued"}`
-
-### whatsapp_send_text
-
-```json
-{"sid": "SMcontoh0000000000000000000000002", "account_sid": "ACcontoh0000000000000000000000001", "status": "queued", "direction": "outbound-api", "from": "whatsapp:+6281200000000", "to": "whatsapp:+6281200000001", "body": "Halo", "error_code": null, "error_message": null}
-```
-
-Expected emit/output: `{"message_ref": "SMcontoh0000000000000000000000002", "status": "queued"}`

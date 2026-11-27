@@ -1,0 +1,10 @@
+{
+ "sid": "SMcontoh0000000000000000000000003",
+ "status": "queued",
+ "to": "+6281200000001",
+ "from": "+6281200000000",
+ "body": "Kode contoh 123456",
+ "error_code": null,
+ "error_message": null,
+ "direction": "outbound-api"
+}

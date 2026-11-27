@@ -3,14 +3,14 @@
 International card and wallet payments. A PaymentIntent is created on the server, the customer pays in your own front end
 with the `client_secret`, and Stripe sends events. Refunds go through the API.
 
-Status: Spec (public API reference; synthetic fixtures in `fixtures/`; no account used). Runs today: trigger `payment_event`, `get_payment_intent`, `get_event`. `create_payment_intent` and `create_refund` are experimental (form bodies).
+Status: Spec (public API reference; synthetic fixtures in `fixtures/`; no account used). Runs: trigger `payment_event`, `get_payment_intent`, `get_event`, `create_payment_intent`, `create_refund` (the last two send form bodies and require the rangka-os release carrying contract 0083). Still experimental: the Stripe-Signature check.
 
 ## Covers
 
 - Trigger `payment_event` (webhook): `payment_intent.succeeded`, `payment_intent.payment_failed`,
   `payment_intent.canceled`, `charge.refunded`. Emits `event_ref`, `gateway_ref` (the PaymentIntent id), `external_id`,
   `amount`, `currency`, and the flags `paid`, `failed`, `canceled`, `refunded`, `fully_refunded`.
-- Actions: `get_payment_intent`, `get_event` (the confirm action). Experimental, not run by the kernel yet: `create_payment_intent`, `create_refund` (Stripe takes form bodies only).
+- Actions: `get_payment_intent`, `get_event` (the confirm action), `create_payment_intent`, `create_refund` (`encoding: form`, Idempotency-Key header, retried on 429 and 5xx because the key makes a repeat safe).
 
 ## Setup (owner)
 
@@ -40,10 +40,10 @@ block cannot read that header, so the trigger confirms every event with Stripe i
 - **Stripe-Signature check** (`experimental.webhook_verify`): parse `t` and every `v1` out of one header, HMAC-SHA256
   over `<t>.<raw body>` with the `webhook_secret` (every accepted version), accept if any `v1` matches, reject outside a
   300 second tolerance. Ignore `v0`, `secret`, `destination` and `payload` entries.
-- **form/multipart request bodies** (`experimental.request_body_encoding: form`): the v1 API reads
-  `application/x-www-form-urlencoded` only; the bodies of the experimental actions use Stripe's bracket keys and must not be sent as JSON.
 
-## Sample (experimental actions)
+The form bodies need the rangka-os release carrying contract 0083 (`request.encoding: form`); nothing else is missing for the two create actions.
+
+## Sample answers
 
 `create_payment_intent` answer (`POST /v1/payment_intents`, amount 2500 usd, `metadata[external_id]=INV-2026-00007`):
 
