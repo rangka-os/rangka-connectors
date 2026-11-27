@@ -20,6 +20,8 @@ No trigger: Digital ID's server callback payload is not on the pages read, and i
 2. Fill the auth fields. Hosts: staging `stg-b2b-api.privy.id` / `stg-api-digitalid.privy.id`, production
    `b2b-api.privy.id` / `api-digitalid.privy.id`. For Digital ID the web origin must be on Privy's allowlist.
 
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `stg-b2b-api.privy.id`, `stg-api-digitalid.privy.id`; production uses `b2b-api.privy.id`, `api-digitalid.privy.id`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
+
 ## E-signature: leads tried (27 Nov 2026)
 
 The PrivyID document-signing API (upload, request signatures, signing webhook, download) was not found:

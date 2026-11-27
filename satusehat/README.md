@@ -7,15 +7,17 @@ Kemenkes national health data exchange (FHIR R4). Status: Spec (synthetic fixtur
 - No triggers: SATUSEHAT does not push events.
 - Actions: `find_patient_by_nik`, `find_practitioner_by_nik` (return `ihs_number`, `found`, `total` only: no name, birth date or address),
   `create_encounter`, `create_observation` (vital signs: LOINC code, UCUM unit), `get_organization`, `get_location`.
-- Hosts: staging `api-satusehat-stg.dto.kemkes.go.id`, production `api-satusehat.kemkes.go.id` (field `api_host`).
+- Hosts: staging `api-satusehat-stg.dto.kemkes.go.id`, production `api-satusehat.kemkes.go.id` (set by the environment).
 
 ## Setup (owner)
 
 1. Register the clinic as a fasyankes in SATUSEHAT and create integration credentials in the developer portal. Staging first.
-2. Fill `client_id`, `client_secret`, `api_host` and `organization_id` (the clinic's Organization IHS number).
+2. Fill `client_id`, `client_secret` and `organization_id` (the clinic's Organization IHS number).
 3. Register the clinic's Locations (poli/ruang) in SATUSEHAT; `create_encounter` needs a `location_id`.
 4. Flow order for a visit: `find_patient_by_nik` -> `find_practitioner_by_nik` -> `create_encounter` -> `create_observation`
    (one call per vital sign: heart rate LOINC 8867-4 `/min`, body temperature 8310-5 `Cel`).
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `api-satusehat-stg.dto.kemkes.go.id`; production uses `api-satusehat.kemkes.go.id`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Consent, UU PDP and the Kemenkes rules (read before going live)
 

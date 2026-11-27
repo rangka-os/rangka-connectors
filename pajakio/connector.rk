@@ -5,7 +5,7 @@
 # PJAP STATUS UNCONFIRMED: Pajak.io's docs call it "one of the official partners of the directorate general of tax",
 # but it is not on the list of PJAPs we could read (see ../coretax/README.md). Confirm on the DJP register first.
 # Docs: https://openapi-pajakio.readme.io (index: /llms.txt). Hosts: sandbox https://sandbox-openapi.pajak.io,
-# production https://openapi.pajak.io (same paths; the owner picks the environment with auth.api_host).
+# production https://openapi.pajak.io (same paths; the owner picks the environment).
 # Auth: the user token (from the Pajak.io dashboard or support) is base64-encoded by the owner and sent as the
 # Authorization header (docs: reference/authentication). The kernel cannot base64-encode a field, so the owner stores
 # the ALREADY ENCODED value in auth.token. (A /get-token?clientId= action exists in the docs but its answer is not
@@ -30,13 +30,17 @@ money: true
 hosts:
   - sandbox-openapi.pajak.io
   - openapi.pajak.io
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: sandbox-openapi.pajak.io}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: openapi.pajak.io}
 auth:
   type: token
   fields:
-    - name: api_host
-      label: {id: Host API}
-      required: true
-      help: {id: 'sandbox-openapi.pajak.io untuk uji coba atau openapi.pajak.io untuk produksi'}
     - name: token
       label: {id: User token (sudah di-base64)}
       secret: true
@@ -47,7 +51,7 @@ actions:
     label: {id: Buat faktur pajak keluaran}
     request:
       method: POST
-      url: https://{auth.api_host}/efaktur/penjualan
+      url: https://{env.api_host}/efaktur/penjualan
       headers: {Authorization: '{auth.token}'}
       body:
         kdJenisTransaksi: '{input.transaction_type}'
@@ -88,7 +92,7 @@ actions:
     label: {id: Daftar faktur pajak keluaran}
     request:
       method: GET
-      url: https://{auth.api_host}/efaktur/penjualan/list
+      url: https://{env.api_host}/efaktur/penjualan/list
       headers: {Authorization: '{auth.token}'}
       query: {masa: '{input.tax_month}', tahun: '{input.tax_year}', nofa: '{input.nofa}', nofaPrefix: '{input.nofa_prefix}'}
     input:
@@ -105,7 +109,7 @@ actions:
     label: {id: Ambil faktur pajak keluaran}
     request:
       method: GET
-      url: https://{auth.api_host}/efaktur/penjualan/{input.transaction_id}
+      url: https://{env.api_host}/efaktur/penjualan/{input.transaction_id}
       headers: {Authorization: '{auth.token}'}
     input:
       - {name: transaction_id, type: data, required: true}
@@ -126,7 +130,7 @@ actions:
     label: {id: Ambil PDF faktur (base64)}
     request:
       method: POST
-      url: https://{auth.api_host}/efaktur/penjualan/get-pdf
+      url: https://{env.api_host}/efaktur/penjualan/get-pdf
       headers: {Authorization: '{auth.token}'}
       body: '{input.transaction_ids}'
     input:
@@ -139,7 +143,7 @@ actions:
     label: {id: Ubah faktur pajak keluaran}
     request:
       method: PUT
-      url: https://{auth.api_host}/efaktur/penjualan
+      url: https://{env.api_host}/efaktur/penjualan
       headers: {Authorization: '{auth.token}'}
       body:
         transactionId: '{input.transaction_id}'
@@ -177,7 +181,7 @@ actions:
     label: {id: Batalkan faktur pajak keluaran}
     request:
       method: POST
-      url: https://{auth.api_host}/efaktur/penjualan/batal
+      url: https://{env.api_host}/efaktur/penjualan/batal
       headers: {Authorization: '{auth.token}'}
       body: {transactionId: '{input.transaction_id}'}
     input:
@@ -189,7 +193,7 @@ actions:
     label: {id: Hapus draft faktur pajak keluaran}
     request:
       method: POST
-      url: https://{auth.api_host}/efaktur/penjualan/hapus
+      url: https://{env.api_host}/efaktur/penjualan/hapus
       headers: {Authorization: '{auth.token}'}
       body: {transactionId: '{input.transaction_id}'}
     input:
@@ -202,7 +206,7 @@ actions:
     label: {id: Cek status bukti potong}
     request:
       method: GET
-      url: https://{auth.api_host}/ebupot/bupot/cek-status
+      url: https://{env.api_host}/ebupot/bupot/cek-status
       headers: {Authorization: '{auth.token}'}
       query: {id: '{input.id}'}
     input:

@@ -10,7 +10,7 @@
 # see README for every lead tried. No e-sign action is written.
 # Hosts: User Verification v2 staging https://stg-b2b-api.privy.id, production https://b2b-api.privy.id. Digital ID
 # staging https://stg-api-digitalid.privy.id, production https://api-digitalid.privy.id (the page's labels are
-# misaligned, so the host is an auth field per API).
+# misaligned, so the environment holds one host per API).
 # Auth: User Verification v2 sends Merchant-Key, Privy-Version (a constant Privy gives you) and Authorization: Basic
 # <credentials> (shown only in the cURL example). Digital ID sends X-API-Key. Credentials are issued by Privy.
 # Webhooks: Digital ID's server callback carries a Privy-signed EdDSA JWT (verify with GET /.well-known/jwks.json), but
@@ -29,13 +29,17 @@ version: 0.1.0
 vendor: PrivyID
 docs: https://docs.privy.id/
 hosts: [b2b-api.privy.id, stg-b2b-api.privy.id, api-digitalid.privy.id, stg-api-digitalid.privy.id]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {b2b_host: stg-b2b-api.privy.id, digitalid_host: stg-api-digitalid.privy.id}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {b2b_host: b2b-api.privy.id, digitalid_host: api-digitalid.privy.id}
 auth:
   type: token
   fields:
-    - name: b2b_host
-      label: {id: Server User Verification}
-      required: true
-      help: {id: 'stg-b2b-api.privy.id untuk uji, b2b-api.privy.id untuk produksi'}
     - name: merchant_key
       label: {id: Merchant key}
       secret: true
@@ -49,9 +53,6 @@ auth:
       label: {id: Privy-Version}
       required: true
       help: {id: 'Nilai konstan versi API dari Privy'}
-    - name: digitalid_host
-      label: {id: Server Digital ID}
-      help: {id: 'stg-api-digitalid.privy.id untuk uji, api-digitalid.privy.id untuk produksi'}
     - name: api_key
       label: {id: API key Digital ID}
       secret: true
@@ -62,7 +63,7 @@ actions:
     label: {id: Verifikasi pengguna (NIK dan swafoto)}
     request:
       method: POST
-      url: https://{auth.b2b_host}/api/v2/userverification
+      url: https://{env.b2b_host}/api/v2/userverification
       headers:
         Merchant-Key: '{auth.merchant_key}'
         Privy-Version: '{auth.privy_version}'
@@ -103,7 +104,7 @@ actions:
     label: {id: Buat sesi Digital ID}
     request:
       method: POST
-      url: https://{auth.digitalid_host}/v1/sessions
+      url: https://{env.digitalid_host}/v1/sessions
       headers:
         X-API-Key: '{auth.api_key}'
     output:
@@ -115,7 +116,7 @@ actions:
     label: {id: Tukar kode hasil Digital ID}
     request:
       method: POST
-      url: https://{auth.digitalid_host}/v1/sessions/exchange
+      url: https://{env.digitalid_host}/v1/sessions/exchange
       headers:
         X-API-Key: '{auth.api_key}'
         Content-Type: application/json
@@ -133,7 +134,7 @@ experimental:
   jwt:
     # https://docs.privy.id/digital-id/get-started/overview: the authoritative result is a Privy-signed JWT
     alg: EdDSA
-    jwks: https://{auth.digitalid_host}/.well-known/jwks.json
+    jwks: https://{env.digitalid_host}/.well-known/jwks.json
     match: kid
 limits:
   rate: per Privy agreement

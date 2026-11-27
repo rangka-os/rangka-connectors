@@ -5,8 +5,8 @@
 # login for registered facilities and vendors, so it could NOT be read for this spec. Everything below comes from open
 # source bridging libraries that implement it (see README, Sources) and is marked UNVERIFIED against the catalogue:
 # paths, the header names and the signature. Confirm against the catalogue before production.
-# Hosts: apijkn.bpjs-kesehatan.go.id (production) and apijkn-dev.bpjs-kesehatan.go.id (development), chosen in api_host.
-# URL shape: https://{api_host}/{base_path}/<resource> (PCare: /pcare-rest/<resource>).
+# Hosts: apijkn.bpjs-kesehatan.go.id (production) and apijkn-dev.bpjs-kesehatan.go.id (development), chosen by the environment.
+# URL shape: https://{env.api_host}/{auth.base_path}/<resource> (PCare: /pcare-rest/<resource>).
 # SOURCE CONFLICT on the VClaim base path: the bridging-bpjs library (a small community package, not official) uses
 # `vclaim-rest`; the article medminutes.io names `vclaim-rest-v2.0`. Neither is the catalogue. The spec defaults the setting
 # base_path to `vclaim-rest` (the only source that shows full request code, paths included), and the owner changes it to
@@ -37,6 +37,14 @@ version: 0.1.0
 vendor: BPJS Kesehatan
 docs: https://dvlp.bpjs-kesehatan.go.id:8888/trust-mark/portal.html
 hosts: [apijkn.bpjs-kesehatan.go.id, apijkn-dev.bpjs-kesehatan.go.id]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: apijkn-dev.bpjs-kesehatan.go.id}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: apijkn.bpjs-kesehatan.go.id}
 auth:
   type: hmac
   fields:
@@ -58,10 +66,6 @@ auth:
       label: {id: Nama layanan VClaim}
       default: "'vclaim-rest'"
       help: {id: 'Awalan path VClaim: vclaim-rest (default) atau vclaim-rest-v2.0. Ikuti katalog Trust Mark akun Anda'}
-    - name: api_host
-      label: {id: Server API}
-      required: true
-      help: {id: 'apijkn-dev.bpjs-kesehatan.go.id untuk uji, apijkn.bpjs-kesehatan.go.id untuk produksi'}
 experimental:
   # Not read by the kernel.
   sign:
@@ -86,7 +90,7 @@ actions:
     label: {id: Cek peserta dari nomor kartu}
     request:
       method: GET
-      url: https://{auth.api_host}/{auth.base_path}/Peserta/nokartu/{input.noka}/tglSEP/{input.service_date}
+      url: https://{env.api_host}/{auth.base_path}/Peserta/nokartu/{input.noka}/tglSEP/{input.service_date}
       headers:
         X-cons-id: '{auth.cons_id}'
         user_key: '{auth.user_key}'
@@ -107,7 +111,7 @@ actions:
     label: {id: Cek peserta dari NIK}
     request:
       method: GET
-      url: https://{auth.api_host}/{auth.base_path}/Peserta/nik/{input.nik}/tglSEP/{input.service_date}
+      url: https://{env.api_host}/{auth.base_path}/Peserta/nik/{input.nik}/tglSEP/{input.service_date}
       headers:
         X-cons-id: '{auth.cons_id}'
         user_key: '{auth.user_key}'
@@ -128,7 +132,7 @@ actions:
     label: {id: Cek rujukan dari nomor rujukan}
     request:
       method: GET
-      url: https://{auth.api_host}/{auth.base_path}/Rujukan/{input.referral_number}
+      url: https://{env.api_host}/{auth.base_path}/Rujukan/{input.referral_number}
       headers:
         X-cons-id: '{auth.cons_id}'
         user_key: '{auth.user_key}'

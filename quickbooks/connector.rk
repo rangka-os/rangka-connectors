@@ -18,7 +18,7 @@
 # lists). Intuit rotates the refresh token: the answer carries a new refresh_token (x_refresh_token_expires_in), and the old
 # one stops working; oauth.go stores the new one whenever it differs (oauth.go:162-167). A refresh token unused for 100 days
 # expires, so a connector the flows never call needs a reconnect. The realm (company) id is in every path, so it is the
-# auth field realm_id (rule 13). api_host is quickbooks.api.intuit.com (production) or sandbox-quickbooks.api.intuit.com
+# auth field realm_id (rule 13). the environment's api_host is quickbooks.api.intuit.com (production) or sandbox-quickbooks.api.intuit.com
 # (sandbox company with sandbox keys). The consent screen is not run by the kernel (experimental.consent).
 #
 # minorversion: every call sends minorversion=75 (setting minor_version): Intuit now serves any lower value as 75.
@@ -66,6 +66,14 @@ vendor: Intuit
 docs: https://developer.intuit.com/app/developer/qbo/docs/api/accounting/all-entities/account
 money: true
 hosts: [quickbooks.api.intuit.com, sandbox-quickbooks.api.intuit.com, oauth.platform.intuit.com]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: sandbox-quickbooks.api.intuit.com}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: quickbooks.api.intuit.com}
 settings:
   - name: minor_version
     label: {id: Minor version API}
@@ -96,10 +104,6 @@ auth:
       label: {id: Realm ID (ID perusahaan)}
       required: true
       help: {id: 'Angka yang muncul di URL callback persetujuan (realmId), atau di Settings QuickBooks > Account and settings'}
-    - name: api_host
-      label: {id: Server API}
-      required: true
-      help: {id: 'sandbox-quickbooks.api.intuit.com untuk uji, quickbooks.api.intuit.com untuk perusahaan nyata'}
     - name: verifier_token
       label: {id: Verifier token webhook}
       secret: true
@@ -189,7 +193,7 @@ actions:
     label: {id: Baca perubahan (CDC) QuickBooks}
     request:
       method: GET
-      url: https://{auth.api_host}/v3/company/{auth.realm_id}/cdc
+      url: https://{env.api_host}/v3/company/{auth.realm_id}/cdc
       headers: {Accept: application/json}
       query: {minorversion: '{settings.minor_version}', entities: '{input.entities}', changedSince: '{input.changed_since}'}
     input:
@@ -206,7 +210,7 @@ actions:
     label: {id: Buat jurnal QuickBooks}
     request:
       method: POST
-      url: https://{auth.api_host}/v3/company/{auth.realm_id}/journalentry
+      url: https://{env.api_host}/v3/company/{auth.realm_id}/journalentry
       headers: {Accept: application/json}
       query: {minorversion: '{settings.minor_version}', requestid: '{input.ref}'}
       body:
@@ -234,7 +238,7 @@ actions:
     label: {id: Buat faktur penjualan QuickBooks}
     request:
       method: POST
-      url: https://{auth.api_host}/v3/company/{auth.realm_id}/invoice
+      url: https://{env.api_host}/v3/company/{auth.realm_id}/invoice
       headers: {Accept: application/json}
       query: {minorversion: '{settings.minor_version}', requestid: '{input.ref}'}
       body:
@@ -269,7 +273,7 @@ actions:
     label: {id: Baca faktur QuickBooks}
     request:
       method: GET
-      url: https://{auth.api_host}/v3/company/{auth.realm_id}/invoice/{input.invoice_id}
+      url: https://{env.api_host}/v3/company/{auth.realm_id}/invoice/{input.invoice_id}
       headers: {Accept: application/json}
       query: {minorversion: '{settings.minor_version}'}
     input:
@@ -287,7 +291,7 @@ actions:
     label: {id: Buat tagihan pemasok QuickBooks}
     request:
       method: POST
-      url: https://{auth.api_host}/v3/company/{auth.realm_id}/bill
+      url: https://{env.api_host}/v3/company/{auth.realm_id}/bill
       headers: {Accept: application/json}
       query: {minorversion: '{settings.minor_version}', requestid: '{input.ref}'}
       body:
@@ -320,7 +324,7 @@ actions:
     label: {id: Simpan pelanggan QuickBooks}
     request:
       method: POST
-      url: https://{auth.api_host}/v3/company/{auth.realm_id}/customer
+      url: https://{env.api_host}/v3/company/{auth.realm_id}/customer
       headers: {Accept: application/json}
       query: {minorversion: '{settings.minor_version}', requestid: '{input.ref}'}
       body:
@@ -349,7 +353,7 @@ actions:
     label: {id: Simpan pemasok QuickBooks}
     request:
       method: POST
-      url: https://{auth.api_host}/v3/company/{auth.realm_id}/vendor
+      url: https://{env.api_host}/v3/company/{auth.realm_id}/vendor
       headers: {Accept: application/json}
       query: {minorversion: '{settings.minor_version}', requestid: '{input.ref}'}
       body:
@@ -376,7 +380,7 @@ actions:
     label: {id: Simpan barang atau jasa QuickBooks}
     request:
       method: POST
-      url: https://{auth.api_host}/v3/company/{auth.realm_id}/item
+      url: https://{env.api_host}/v3/company/{auth.realm_id}/item
       headers: {Accept: application/json}
       query: {minorversion: '{settings.minor_version}', requestid: '{input.ref}'}
       body:
@@ -411,7 +415,7 @@ actions:
     label: {id: Daftar akun (chart of accounts) QuickBooks}
     request:
       method: GET
-      url: https://{auth.api_host}/v3/company/{auth.realm_id}/query
+      url: https://{env.api_host}/v3/company/{auth.realm_id}/query
       headers: {Accept: application/json}
       query: {minorversion: '{settings.minor_version}', query: '{input.statement}'}
     input:
@@ -430,7 +434,7 @@ actions:
     label: {id: Daftar kode pajak QuickBooks}
     request:
       method: GET
-      url: https://{auth.api_host}/v3/company/{auth.realm_id}/query
+      url: https://{env.api_host}/v3/company/{auth.realm_id}/query
       headers: {Accept: application/json}
       query: {minorversion: '{settings.minor_version}', query: '{input.statement}'}
     input:
@@ -447,7 +451,7 @@ actions:
     label: {id: Daftar tarif pajak QuickBooks}
     request:
       method: GET
-      url: https://{auth.api_host}/v3/company/{auth.realm_id}/query
+      url: https://{env.api_host}/v3/company/{auth.realm_id}/query
       headers: {Accept: application/json}
       query: {minorversion: '{settings.minor_version}', query: '{input.statement}'}
     input:

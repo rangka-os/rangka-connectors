@@ -15,7 +15,7 @@ Actions: `create_journal_entry`, `create_invoice`, `get_invoice`, `create_bill`,
 2. Do the consent once by hand (authorize URL `https://appcenter.intuit.com/connect/oauth2`, scope above), exchange the
    code at `https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer` (the OAuth Playground in the developer portal
    does it for you). Paste the `refresh_token`; the callback URL carries `realmId`, the company id: put it in `realm_id`.
-3. `api_host`: `sandbox-quickbooks.api.intuit.com` (sandbox) or `quickbooks.api.intuit.com`.
+3. Choose the environment: sandbox (`sandbox-quickbooks.api.intuit.com`) or production (`quickbooks.api.intuit.com`).
 4. Intuit rotates the refresh token; the kernel saves each new one. A refresh token unused for 100 days expires: reconnect.
 5. Changes: use the CDC poll triggers (no setup besides the connection). A new connection starts from today
    (00:00 UTC of the kernel server's local date, `today()`): earlier changes are not replayed. CDC returns at most 1000
@@ -23,6 +23,8 @@ Actions: `create_journal_entry`, `create_invoice`, `get_invoice`, `create_bill`,
    lost. Keep the poll interval short (5 minutes in the spec).
 6. Webhook (optional, may not work, see below): app > Webhooks: copy the **Verifier token** into `verifier_token`, register
    `https://<your-kernel>/hooks/<org>/quickbooks/qbo_event`, tick the entities.
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `sandbox-quickbooks.api.intuit.com`; production uses `quickbooks.api.intuit.com`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Webhook status: may be non-functional
 Intuit announced 15 May 2026 as the cutoff for moving webhooks to CloudEvents, and either format may arrive during the

@@ -26,7 +26,9 @@ There is no `expired` status in the documents read.
 
 1. Create HMAC credentials (client id + secret) in the Mekari Developer Center (`sandbox-developers.mekari.com` for
    test, `developers.mekari.com` for production). A Mekari Sign plan with API access is needed.
-2. Fill `api_host` (`sandbox-api.mekari.com` or `api.mekari.com`), `client_id`, `client_secret`.
+2. Fill `client_id`, `client_secret`.
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `sandbox-api.mekari.com`; production uses `api.mekari.com`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Needs from the kernel
 

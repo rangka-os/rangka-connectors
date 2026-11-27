@@ -2,6 +2,10 @@
 
 **CANNOT AUTHENTICATE until the kernel signs Mekari's HMAC header.** Status: **Spec**, no Qontak account used, synthetic fixtures trimmed from the Postman sample answers. Separate from `qontak/` (the WhatsApp and omnichannel API).
 
+## Environment
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `api.mekari.io`; production uses `api.mekari.com`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
+
 ## What exists
 
 The Qontak CRM Open API is documented publicly in a Postman collection ("Qontak CRM OpenAPI - MAG", 

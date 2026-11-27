@@ -37,6 +37,14 @@ version: 0.1.0
 vendor: Mekari
 docs: https://documenter.getpostman.com/view/22728681/2sAXxV6A5V
 hosts: [api.mekari.com, api.mekari.io]
+environments:
+  - name: sandbox
+    label: {id: Staging, en: Staging}
+    test: true
+    values: {api_host: api.mekari.io}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: api.mekari.com}
 auth:
   type: hmac
   fields:
@@ -52,10 +60,6 @@ auth:
       label: {id: SSO id pengguna Qontak}
       required: true
       help: {id: 'sso_id pengguna CRM yang menjalankan aksi, dikirim di header X-Crm-User-Sso-Id'}
-    - name: api_host
-      label: {id: Server Mekari}
-      required: true
-      help: {id: 'api.mekari.com untuk produksi, api.mekari.io untuk staging'}
 triggers: []
 actions:
   # GET /contacts?name&email&phone&crm_company_id&crm_deal_id&created_after=dd-mm-yyyy&page&per_page
@@ -63,7 +67,7 @@ actions:
     label: {id: Daftar kontak Qontak}
     request:
       method: GET
-      url: https://{auth.api_host}/qontak/crm/contacts
+      url: https://{env.api_host}/qontak/crm/contacts
       headers:
         X-Crm-User-Sso-Id: '{auth.sso_id}'
       query:
@@ -95,7 +99,7 @@ actions:
     label: {id: Buat kontak Qontak}
     request:
       method: POST
-      url: https://{auth.api_host}/qontak/crm/contacts
+      url: https://{env.api_host}/qontak/crm/contacts
       headers:
         X-Crm-User-Sso-Id: '{auth.sso_id}'
       body: '{input.fields}'
@@ -112,7 +116,7 @@ actions:
     label: {id: Ubah kontak Qontak}
     request:
       method: PUT
-      url: https://{auth.api_host}/qontak/crm/contacts/{input.contact_id}
+      url: https://{env.api_host}/qontak/crm/contacts/{input.contact_id}
       headers:
         X-Crm-User-Sso-Id: '{auth.sso_id}'
       body: '{input.fields}'
@@ -131,7 +135,7 @@ actions:
     label: {id: Daftar deal Qontak}
     request:
       method: GET
-      url: https://{auth.api_host}/qontak/crm/deals
+      url: https://{env.api_host}/qontak/crm/deals
       headers:
         X-Crm-User-Sso-Id: '{auth.sso_id}'
       query:
@@ -157,7 +161,7 @@ actions:
     label: {id: Baca satu deal Qontak}
     request:
       method: GET
-      url: https://{auth.api_host}/qontak/crm/deals/{input.deal_id}
+      url: https://{env.api_host}/qontak/crm/deals/{input.deal_id}
       headers:
         X-Crm-User-Sso-Id: '{auth.sso_id}'
     input:
@@ -180,7 +184,7 @@ actions:
     label: {id: Buat deal Qontak}
     request:
       method: POST
-      url: https://{auth.api_host}/qontak/crm/deals
+      url: https://{env.api_host}/qontak/crm/deals
       headers:
         X-Crm-User-Sso-Id: '{auth.sso_id}'
       body: '{input.fields}'
@@ -196,7 +200,7 @@ actions:
     label: {id: Ubah deal Qontak}
     request:
       method: PUT
-      url: https://{auth.api_host}/qontak/crm/deals/{input.deal_id}
+      url: https://{env.api_host}/qontak/crm/deals/{input.deal_id}
       headers:
         X-Crm-User-Sso-Id: '{auth.sso_id}'
       body: '{input.fields}'
@@ -213,7 +217,7 @@ actions:
     label: {id: Daftar pipeline Qontak}
     request:
       method: GET
-      url: https://{auth.api_host}/qontak/crm/pipelines
+      url: https://{env.api_host}/qontak/crm/pipelines
       headers:
         X-Crm-User-Sso-Id: '{auth.sso_id}'
     output:
@@ -225,7 +229,7 @@ actions:
     label: {id: Daftar tahap pipeline Qontak}
     request:
       method: GET
-      url: https://{auth.api_host}/qontak/crm/pipelines/{input.pipeline_id}/stages
+      url: https://{env.api_host}/qontak/crm/pipelines/{input.pipeline_id}/stages
       headers:
         X-Crm-User-Sso-Id: '{auth.sso_id}'
     input:
@@ -242,7 +246,7 @@ actions:
     label: {id: Daftar tugas Qontak}
     request:
       method: GET
-      url: https://{auth.api_host}/qontak/crm/tasks
+      url: https://{env.api_host}/qontak/crm/tasks
       headers:
         X-Crm-User-Sso-Id: '{auth.sso_id}'
       query:
@@ -262,7 +266,7 @@ actions:
     label: {id: Buat tugas Qontak}
     request:
       method: POST
-      url: https://{auth.api_host}/qontak/crm/tasks
+      url: https://{env.api_host}/qontak/crm/tasks
       headers:
         X-Crm-User-Sso-Id: '{auth.sso_id}'
       body: '{input.fields}'

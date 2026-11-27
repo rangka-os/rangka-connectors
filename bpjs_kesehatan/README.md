@@ -22,13 +22,15 @@ development host `apijkn-dev.bpjs-kesehatan.go.id` is also unconfirmed (from a s
 - No triggers (BPJS does not push).
 - Actions: `vclaim_peserta_by_noka`, `vclaim_peserta_by_nik`, `vclaim_rujukan_by_nomor`. Each outputs `code`, `message`
   (metaData), `has_encrypted` and `encrypted` (the answer's `response` field: the encrypted text).
-- Hosts: `apijkn.bpjs-kesehatan.go.id` (production), `apijkn-dev.bpjs-kesehatan.go.id` (development), field `api_host`.
+- Hosts: `apijkn.bpjs-kesehatan.go.id` (production), `apijkn-dev.bpjs-kesehatan.go.id` (development), set by the environment.
 
 ## Setup (owner)
 
 1. Apply to BPJS Kesehatan for bridging; you receive `cons_id`, `secret_key` (consumer secret) and a `user_key` per service.
-2. Fill the fields, `api_host` (development first) and, if the catalogue says so, `base_path`.
+2. Fill the fields, and, if the catalogue says so, `base_path`.
 3. Look up a participant only for a patient being served, with their consent (see below).
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `apijkn-dev.bpjs-kesehatan.go.id`; production uses `apijkn.bpjs-kesehatan.go.id`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Personal data
 

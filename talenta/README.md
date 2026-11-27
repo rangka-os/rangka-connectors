@@ -110,8 +110,10 @@ a Rangka hook URL with Mekari. Needs from Mekari: the signing scheme; then from 
    (give company name, company id, the e-mail registered in Talenta and the purpose).
 2. In developers.mekari.com (sandbox-developers.mekari.com for tests) create an HMAC credential for Talenta, choose the scopes
    above, and copy the client id (HMAC username) and secret.
-3. Fill `api_host` with `sandbox-api.mekari.com` or `api.mekari.com`.
+3. Choose the environment: sandbox or production.
 Never type the secret on a command line.
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `sandbox-api.mekari.com`; production uses `api.mekari.com`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Needs from the kernel
 

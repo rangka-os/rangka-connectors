@@ -41,13 +41,17 @@ version: 0.1.0
 vendor: Mekari
 docs: https://documenter.getpostman.com/view/21582074/2s93K1oecc
 hosts: [api.mekari.com, sandbox-api.mekari.com]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: sandbox-api.mekari.com}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: api.mekari.com}
 auth:
   type: hmac
   fields:
-    - name: api_host
-      label: {id: Server API}
-      required: true
-      help: {id: 'sandbox-api.mekari.com untuk uji, api.mekari.com untuk produksi'}
     - name: client_id
       label: {id: Client ID HMAC}
       required: true
@@ -92,7 +96,7 @@ actions:
     label: {id: Minta tanda tangan}
     request:
       method: POST
-      url: https://{auth.api_host}/v2/esign-hmac/v1/documents/request_global_sign
+      url: https://{env.api_host}/v2/esign-hmac/v1/documents/request_global_sign
       headers:
         Content-Type: application/json
       body:
@@ -118,7 +122,7 @@ actions:
     label: {id: Bubuhkan e-Meterai}
     request:
       method: POST
-      url: https://{auth.api_host}/v2/esign-hmac/v1/documents/stamp
+      url: https://{env.api_host}/v2/esign-hmac/v1/documents/stamp
       headers:
         Content-Type: application/json
       body:
@@ -142,7 +146,7 @@ actions:
     label: {id: Cek dokumen}
     request:
       method: GET
-      url: https://{auth.api_host}/v2/esign-hmac/v1/documents/{input.document_id}
+      url: https://{env.api_host}/v2/esign-hmac/v1/documents/{input.document_id}
     input:
       - {name: document_id, type: data, required: true}
     output:
@@ -161,7 +165,7 @@ actions:
     label: {id: Unduh dokumen}
     request:
       method: GET
-      url: https://{auth.api_host}/v2/esign-hmac/v1/documents/{input.document_id}/download
+      url: https://{env.api_host}/v2/esign-hmac/v1/documents/{input.document_id}/download
     input:
       - {name: document_id, type: data, required: true}
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
@@ -170,7 +174,7 @@ actions:
     label: {id: Batalkan dokumen}
     request:
       method: POST
-      url: https://{auth.api_host}/v2/esign-hmac/v1/documents/{input.document_id}/void
+      url: https://{env.api_host}/v2/esign-hmac/v1/documents/{input.document_id}/void
       headers:
         Content-Type: application/json
       body:
@@ -186,7 +190,7 @@ actions:
     label: {id: Kirim ulang undangan}
     request:
       method: POST
-      url: https://{auth.api_host}/v2/esign-hmac/v1/documents/{input.document_id}/resend
+      url: https://{env.api_host}/v2/esign-hmac/v1/documents/{input.document_id}/resend
     input:
       - {name: document_id, type: data, required: true}
   # POST /ekyc_request (KYC/KYC Invitation): the person does the e-KYC on Mekari's page
@@ -194,7 +198,7 @@ actions:
     label: {id: Undang e-KYC}
     request:
       method: POST
-      url: https://{auth.api_host}/v2/esign-hmac/v1/ekyc_request
+      url: https://{env.api_host}/v2/esign-hmac/v1/ekyc_request
       headers:
         Content-Type: application/json
       body:

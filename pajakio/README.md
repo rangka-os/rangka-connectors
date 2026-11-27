@@ -18,9 +18,11 @@ tax, income recipients, signers, NPWP/NIK verification, user management, `/get-t
 1. Register at https://pajak.io and ask support (https://pajak.io/h2h-solution) to enable the OpenAPI.
 2. Get the user token (dashboard or support; sandbox and production tokens differ).
 3. Encode the token to base64 yourself and store the result as the `token` field (the kernel cannot encode it).
-4. Set the `api_host` auth field to `sandbox-openapi.pajak.io` to test, `openapi.pajak.io` for production.
+4. Choose the environment: sandbox to test, production when you go live.
 5. Flow idea: Rangka invoice -> `create_vat_output` (autoUpload false first) -> poll `get_vat_output` until
    `approved` -> store `nofa` on the invoice.
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `sandbox-openapi.pajak.io`; production uses `openapi.pajak.io`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Notes
 - The docs type the counterparty NPWP as 15 digits (pattern `^\d{15}$`, 15 zeros when none) and say nothing about the
