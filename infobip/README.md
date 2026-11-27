@@ -1,6 +1,6 @@
 # infobip: WhatsApp and SMS through Infobip
 
-**BLOCKED until the kernel supports a per-account or wildcard host (see Needs from the kernel).** Spec for Infobip as a WhatsApp Business Solution Provider. SMS (SMS API v3) is in the same connector with the `sms_` prefix; WhatsApp names start with `whatsapp_`. Status: **Spec**, checked against synthetic fixtures only (no Infobip account yet).
+`hosts:` carries the pattern `<base_subdomain>.api.infobip.com`, so the API key goes only to the account entered in `base_subdomain`. **Requires the rangka-os release carrying contract 0082** (per-account hosts). The send actions can run once that release is in; webhook verification stays open (see Needs from the kernel). Spec for Infobip as a WhatsApp Business Solution Provider. SMS (SMS API v3) is in the same connector with the `sms_` prefix; WhatsApp names start with `whatsapp_`. Status: **Spec**, checked against synthetic fixtures only (no Infobip account yet).
 
 ## What it covers
 
@@ -19,9 +19,10 @@ reports), so one value follows a message through every trigger. For inbound mess
 
 ## Setup for the owner
 
-1. Portal Infobip > Developer Tools > API keys: create a key with scope `whatsapp:message:send`. Add scope `sms:message:send` for SMS. Copy the account base host
-   shown in the portal (looks like `xxxxx.api.infobip.com`).
-2. Fill the connector auth fields `base_host` (now an auth field, rule 13, not a setting), `api_key`, `sender` and, for SMS, `sms_sender` (your registered WhatsApp number, e.g. `6281200000000`).
+1. Portal Infobip > Developer Tools > API keys: create a key with scope `whatsapp:message:send`. Add scope `sms:message:send` for SMS. Copy the account base URL
+   shown in the portal (looks like `xxxxx.api.infobip.com`); only the `xxxxx` part is entered.
+2. Fill the connector auth fields `base_subdomain` first (only `xxxxx` of `xxxxx.api.infobip.com`, no `https://`, no `.api.infobip.com`; a key cannot be saved before it is set), then `api_key`, `sender` and, for SMS, `sms_sender` (your registered WhatsApp number, e.g. `6281200000000`).
+   Changing `base_subdomain` later deletes the stored keys (they belong to the account they were entered for), so enter them again. Keys are saved for the account shown in the form.
 3. Webhooks (inferred, not stated outright: Infobip subscriptions are per event type with their own notification profile
    and URL, so register one URL per event type; the kernel runs only the trigger in the URL; confirm on an account):
 
@@ -43,11 +44,6 @@ the real outcome from a status read, not from the webhook. The flag expressions 
 
 ## Needs from the kernel
 
-- **Per-account host (blocks the connector).** Infobip documents only the account's own base host
-  (`<subdomain>.api.infobip.com`), not a shared one. The kernel matches the request host exactly against `hosts:` and refuses
-  to send the API key to a host it cannot match, so `hosts:` is left out (nothing claims to be an allowlist) and the owner
-  enters the host as the auth field `base_host`. Until `hosts:` accepts a wildcard (`*.api.infobip.com`) or an auth-derived
-  host, the send actions are refused.
 - **Webhook verification.** Infobip offers Basic (credentials, header not named in the docs), HMAC (default header
   `X-Hub-Signature`, algorithm chosen on the setting, over the raw body, encoding and prefix not stated) and OAuth 2.0.
   Confirm one of them on an account, then add `verify:` and restore the real flags (`experimental.flags`).

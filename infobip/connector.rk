@@ -3,7 +3,6 @@
 # customers' messages, delivery reports and seen reports; SMS (sms_ prefix) sends through SMS API v3 and follows its
 # delivery report. WhatsApp actions and triggers are prefixed whatsapp_.
 # SMS: https://www.infobip.com/docs/api/channels/sms (OpenAPI https://api.infobip.com/platform/1/openapi/sms, 3.272.0, read 27 Nov 2026).
-# The base host is an auth field (rule 13: owner-entered values are auth fields), still blocked as below.
 # Docs (official OpenAPI of all Infobip APIs, https://api.infobip.com/platform/1/openapi, version 3.272.0, read 26 Nov 2026):
 #   send template   https://www.infobip.com/docs/api/channels/whatsapp/whatsapp-outbound-messages/send-whatsapp-template-message
 #   send text       https://www.infobip.com/docs/api/channels/whatsapp/whatsapp-outbound-messages/send-whatsapp-text-message
@@ -15,14 +14,12 @@
 #   status groups   https://www.infobip.com/docs/essentials/response-status-and-error-codes
 #
 # Auth: header `Authorization: App <api key>` (API key with scope whatsapp:message:send). Every account has its own base
-# host (<subdomain>.api.infobip.com), entered as the auth field base_host.
+# host (<subdomain>.api.infobip.com), entered as the auth field base_subdomain (rule 13: owner-entered values are auth fields).
 #
-# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-ACCOUNT HOST: Infobip documents only the account's own base host
-# (<subdomain>.api.infobip.com, https://www.infobip.com/docs/essentials/api-essentials/base-url), never a shared one.
-# The kernel matches a request host exactly against hosts: (render.go allowedHosts) and refuses to send a secret to a
-# host it cannot match, so this connector declares NO hosts: (nothing here claims to be a working allowlist), the owner
-# enters the base host as the auth field base_host, and the API key is refused until hosts: accepts a wildcard or an
-# auth-derived host (experimental.hosts_needed).
+# Account host: Infobip documents only the account's own base host (<subdomain>.api.infobip.com, see base URL above), never a
+# shared one. hosts: lists that pattern (rangka-os contract 0082), so the kernel sends the API key only to the one account the
+# owner entered in base_subdomain. Changing base_subdomain deletes the stored keys; they are saved for the account shown. Needs
+# the rangka-os release carrying contract 0082. A base URL on another suffix (for example api-eu.infobip.com) is not covered.
 #
 # Webhook verification: Infobip lets the owner attach an authentication setting to the notification profile of a
 # subscription: Basic (username and password), HMAC (secret key + algorithm, signature in X-Hub-Signature by default) or
@@ -50,18 +47,20 @@ icon: whatsapp-line
 version: 0.1.0
 vendor: Infobip
 docs: https://www.infobip.com/docs/whatsapp/api
+hosts:
+  - '{auth.base_subdomain}.api.infobip.com'
 auth:
   type: token
   fields:
+    - name: base_subdomain
+      label: {id: Subdomain base URL, en: Base URL subdomain}
+      required: true
+      help: {id: 'Hanya xxxxx dari xxxxx.api.infobip.com. Tanpa https://. Mengubahnya menghapus kunci tersimpan.'}
     - name: api_key
       label: {id: API key}
       secret: true
       required: true
       help: {id: 'Portal Infobip > Developer Tools > API keys, scope whatsapp:message:send. Dikirim sebagai "Authorization: App <key>"'}
-    - name: base_host
-      label: {id: Base URL akun}
-      required: true
-      help: {id: 'Base URL akun Infobip dari portal, misalnya xxxxx.api.infobip.com (tanpa https://)'}
     - name: sender
       label: {id: Nomor pengirim WhatsApp, en: WhatsApp sender number}
       required: true
@@ -145,7 +144,7 @@ actions:
     label: {id: Kirim pesan template WhatsApp, en: Send a WhatsApp template message}
     request:
       method: POST
-      url: https://{auth.base_host}/whatsapp/1/message/template
+      url: https://{auth.base_subdomain}.api.infobip.com/whatsapp/1/message/template
       headers:
         Authorization: 'App {auth.api_key}'
         Content-Type: application/json
@@ -184,7 +183,7 @@ actions:
     label: {id: Kirim pesan teks WhatsApp (jendela 24 jam), en: Send a WhatsApp text message (24-hour window)}
     request:
       method: POST
-      url: https://{auth.base_host}/whatsapp/1/message/text
+      url: https://{auth.base_subdomain}.api.infobip.com/whatsapp/1/message/text
       headers:
         Authorization: 'App {auth.api_key}'
         Content-Type: application/json
@@ -216,7 +215,7 @@ actions:
     label: {id: Kirim SMS, en: Send an SMS}
     request:
       method: POST
-      url: https://{auth.base_host}/sms/3/messages
+      url: https://{auth.base_subdomain}.api.infobip.com/sms/3/messages
       headers:
         Authorization: 'App {auth.api_key}'
         Content-Type: application/json
@@ -267,4 +266,3 @@ experimental:
   verify_options:
     basic: Authorization header carrying username and password (header name to confirm)
     hmac: {header: 'X-Hub-Signature (default, configurable)', alg: HMAC_MD5 to HMAC_SHA_512 chosen on the setting, over: raw body, encoding: unknown}
-  hosts_needed: a wildcard (*.api.infobip.com) or an auth-derived host in hosts:, because every account has its own host
