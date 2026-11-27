@@ -22,7 +22,7 @@ Personal Microsoft accounts are not supported by these APIs. Teams must not be u
 None: there is no trigger.
 
 ## Needs from the kernel
-- Per-tenant token_url: `auth.token_url` cannot be templated (oauth.go), so the fixed `organizations` endpoint is used and a single-tenant app registration will not work.
+- Delegated only, by Microsoft's design (contract 0084 adds client credentials, but posting to a channel or chat needs a signed-in user; the application permission exists only for migration). The token URL stays the multi-tenant `organizations` endpoint: a single-tenant app needs `{auth.tenant}` in `token_url`, which the kernel now allows but this connector does not use yet.
 - Incoming webhooks (Workflows): Office 365 Connectors were retired in May 2026. The replacement is a Workflows flow with
   "When a Teams webhook request is received"; its URL carries a `sig=` secret in the query and a tenant-specific host
   (`*.logic.azure.com` or `*.environment.api.powerplatform.com`). Needs wildcard or auth-derived hosts in `hosts:` so the

@@ -454,8 +454,8 @@ experimental:
     authorize_url: https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize
     token_url: https://login.microsoftonline.com/organizations/oauth2/v2.0/token
     scopes: [offline_access, Mail.Send, Mail.Read, Calendars.ReadWrite]
-  # Client credentials (application permissions, a /users/{id} path instead of /me) and a tenant in the token URL are not
-  # supported: the token_url is fixed.
+  # App-only (client credentials, contract 0084) needs a /users/{id} path instead of /me and application permissions; one
+  # connector holds one grant, so it would be a separate connector. Kept as a note, not read by the kernel.
   app_only: {grant: client_credentials, token_url: 'https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token', scope: https://graph.microsoft.com/.default}
   # A 410 (syncStateNotFound / resyncRequired) from a delta read: the poll should clear its cursor and read from scratch.
   on_error:

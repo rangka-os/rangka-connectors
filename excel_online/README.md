@@ -24,7 +24,7 @@ connector's token. Tokens: scope `Files.ReadWrite offline_access`, `drive_id` fr
   `lastModifiedDateTime` with the `onedrive` poll.
 
 ## Needs from the kernel
-- OAuth consent flow (authorization code); only refresh is supported. A per-tenant token_url (an Entra tenant placeholder in `auth.token_url`; now fixed to the multi-tenant `organizations` endpoint).
+- OAuth consent flow (authorization code): not run by the kernel. App-only access is not an option: Microsoft Graph's workbook API lists Application permissions as "Not supported" (learn.microsoft.com/en-us/graph/api/workbook-list-worksheets, read 28 Nov 2026), so this connector stays on the delegated refresh_token grant (contract 0084 changes nothing for it). The token URL stays the multi-tenant `organizations` endpoint.
 - A path placeholder that keeps `/` (one `drive` field instead of `drive_id`).
 - Long-running operations (`Prefer: respond-async`, 202 with a `Location` to poll) are not used.
 

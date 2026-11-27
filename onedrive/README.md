@@ -32,14 +32,18 @@ None. Graph change notifications need a POST validation answered as text/plain a
 the kernel can do neither (see `experimental.change_notifications`). Use the poll.
 
 ## Needs from the kernel
-- OAuth consent flow (authorization code), and client credentials for app-only use; only refresh is supported today.
+- OAuth consent flow (authorization code): not run by the kernel; the owner pastes a refresh token.
+- **Delegated only, on purpose (contract 0084).** Client credentials with a tenant in the token URL now exist in the rangka-os release carrying that
+  contract, but this connector keeps the delegated refresh_token grant: `poll_changes` (the `item_changed` trigger) reads `/me/drive`, an app-only token
+  has no `/me`, and app-only tokens cannot read a personal Microsoft account's OneDrive, which this connector supports. An app-only OneDrive/SharePoint
+  connector would use `/drives/{drive_id}` for everything and need work or school accounts.
 - 
 - Binary request bodies: `PUT .../content` (files up to 250 MB) and the upload-session chunk PUTs (Content-Range header, no
   Authorization on the pre-authenticated `uploadUrl`, and a call to a URL taken from an answer). Under `experimental`.
 - Answering the Graph subscription validation POST (`validationToken` in the query, echoed as text/plain) and checking
   `clientState` inside the JSON body.
 - A poll cursor that can hold a full deltaLink (or a poll action URL that accepts one), to poll any drive.
-- A per-tenant token_url (an Entra tenant placeholder in `auth.token_url`; now fixed to the multi-tenant `common` endpoint).
+- The token URL stays the multi-tenant `common` endpoint (a tenant placeholder in `auth.token_url` is possible now, but would break personal accounts).
 - A path placeholder that keeps `/`, so `me/drive` or `sites/{id}/drive` could be one field (now `drive_id`).
 
 ## Sources

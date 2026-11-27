@@ -80,9 +80,11 @@ None. This connector has poll triggers only. (Graph change notifications would b
   query to be echoed as `text/plain` in 10 s (the kernel answers only GET challenges); `clientState` is inside the JSON body
   (no body-value check); the subscription needs a secret in a request body (refused); and subscriptions expire after at most
   7 days for Outlook and must be renewed. Poll triggers are the supported route.
-- **Per-tenant `token_url`** (`https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token`), so a single-tenant app registration or a personal account could be used.
-- **Consent flow, client credentials (app-only) and a tenant in the token URL** are not run/supported (`experimental.consent`,
-  `experimental.app_only`).
+- **Delegated only, on purpose (contract 0084).** The rangka-os release carrying contract 0084 can run client credentials with the tenant in
+  the token URL, but a connector holds one grant and every action here is on `/me` (mail, calendar), which an app-only token cannot use
+  (it needs `/users/{id}/...` and application permissions such as `Mail.Send`). So this connector stays on a pasted refresh token; an
+  app-only Outlook would be a separate connector with a mailbox field and `/users/{auth.mailbox}` paths (`experimental.app_only`).
+  The consent flow (a button that signs the owner in) is not run (`experimental.consent`).
 - **410 on an expired delta state** should reset the cursor (`experimental.on_error`).
 - Existing connector note: `google_calendar` maps its poll action's output (`output:` with `next_sync_token`) but its trigger reads
   `cursor: nextSyncToken` and `next: nextPageToken`: with `output:` set the kernel keeps only the mapped keys (call.go mapOutput),
