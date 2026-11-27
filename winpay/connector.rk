@@ -13,7 +13,7 @@
 #   e-wallet                 https://docs.winpay.id/en/payments/snap-api/ewallet
 # Auth is "Asymmetric Without Get Token" (SNAP BI): no access token; every request carries X-SIGNATURE =
 # base64(SHA256withRSA(merchant private key, "POST:/v1.0/transfer-va/create-va:<lowercase hex SHA-256 of the minified
-# body>:<X-TIMESTAMP>")), plus X-TIMESTAMP (ISO 8601, +07:00), X-PARTNER-ID, X-EXTERNAL-ID (new every day-unique value)
+# body>:<X-TIMESTAMP>")), plus X-TIMESTAMP (ISO 8601, +07:00), X-PARTNER-ID, X-EXTERNAL-ID (a value not repeated on the same day)
 # and CHANNEL-ID. The callback is signed the other way round: Winpay signs the same string layout with ITS private key
 # and the merchant verifies with Winpay's public key (sent by e-mail). Request signing runs through `auth.sign` (alg
 # rsa-sha256) on a rangka-os release that carries contract 0077; verification of the callback is still missing

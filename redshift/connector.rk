@@ -68,22 +68,27 @@ auth:
       help: {id: 'mis. ap-southeast-3 (Jakarta); daftar di README'}
     - name: session_token
       label: {id: Session token}
+      required: false
       secret: true
       help: {id: 'Hanya untuk kredensial sementara (STS). Kosongkan untuk IAM user biasa'}
     - name: workgroup_name
       label: {id: Workgroup (Serverless)}
+      required: false
       help: {id: 'Isi untuk Redshift Serverless, kosongkan untuk cluster'}
     - name: cluster_identifier
       label: {id: Cluster (provisioned)}
+      required: false
       help: {id: 'Isi untuk cluster, kosongkan untuk Serverless'}
     - name: database
       label: {id: Database}
       required: true
     - name: db_user
       label: {id: Database user}
+      required: false
       help: {id: 'Hanya untuk cluster dengan kredensial sementara. Kosong bila memakai SecretArn atau Serverless'}
     - name: secret_arn
       label: {id: Secret ARN}
+      required: false
       help: {id: 'Secrets Manager dengan username dan password database (alternatif dari db_user)'}
   sign:
     alg: aws-sigv4

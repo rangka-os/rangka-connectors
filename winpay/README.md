@@ -23,8 +23,8 @@ QRIS and e-wallet callbacks carry `latestTransactionStatus` (00 success, 04 refu
 - Closed by contract 0077: RSA signing of every request. Winpay is "Asymmetric Without Get Token" (no access token), and each
   call is a POST with a JSON body, so one `auth.sign` covers all actions: `X-SIGNATURE` = base64(SHA256withRSA(private key,
   `METHOD:path:lowercase-hex-SHA-256(body):X-TIMESTAMP`)), `X-TIMESTAMP` in `+07:00`, `X-EXTERNAL-ID` from `{request.id}`.
-  Unverified: Winpay's page only shows a numeric `X-EXTERNAL-ID` example (`1653199760`) and says it may not repeat on the same
-  day; `{request.id}` is a dashed UUID. If the sandbox refuses it, the connector needs a numeric per-day id placeholder.
+  `X-EXTERNAL-ID` is a UUID from `{request.id}` (36 characters, the SNAP BI maximum). Winpay's page shows a numeric example
+  (`1653199760`) and says it may not repeat on the same day, with no numeric rule: confirm in the sandbox. If the sandbox refuses it, the connector needs a numeric per-day id placeholder.
 - Still open: RSA verification of the callback with Winpay's public key (`experimental.verify`, inbound RSA is out of scope of
   0077) and the fixed JSON answer; open point: the signed path is the one Winpay called, not `/hooks/...`.
 - `confirm:` with a POST action (`get_status` is a POST).

@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
 # Amazon SES: send email through the SES v2 API and follow send events.
-# - `send_email` runs on a rangka-os release that carries contract 0077 (`auth.sign` alg aws-sigv4, service ses).
+# - `send_email_text` and `send_email_html` run on a rangka-os release that carries contract 0077 (`auth.sign` alg aws-sigv4, service ses).
 # - Events arrive through Amazon SNS (SES event destination > SNS topic > HTTPS subscription). SNS signs every message
 #   with an X.509 certificate (RSA, SigningCertURL, SignatureVersion 1 or 2) and the subscription must be confirmed by a
 #   GET to SubscribeURL: no asymmetric verification, no outbound confirm GET from a webhook (rule 11). The trigger stays
@@ -52,6 +52,7 @@ auth:
       help: {id: 'ap-southeast-1 (Singapura), ap-southeast-3 (Jakarta), atau region lain di README'}
     - name: session_token
       label: {id: Session token}
+      required: false
       secret: true
       help: {id: 'Hanya untuk kredensial sementara (STS). Kosongkan untuk IAM user biasa'}
     - name: from_address
@@ -60,6 +61,7 @@ auth:
       help: {id: 'Identitas yang sudah diverifikasi di SES'}
     - name: configuration_set
       label: {id: Configuration set}
+      required: false
       help: {id: 'Yang punya event destination SNS, agar kejadian terkirim dan pantul dikirim'}
   sign:
     alg: aws-sigv4
@@ -69,15 +71,16 @@ auth:
     key: secret_access_key
     session_token: session_token
 actions:
-  - name: send_email
-    label: {id: Kirim email}
+  # SES rejects an empty Text or Html part (Content.Data is required) and the renderer keeps an empty map, so there are two
+  # actions and each sends exactly the parts it declares: text only, or html with a required plain-text fallback.
+  - name: send_email_text
+    label: {id: Kirim email (teks)}
     # https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_SendEmail.html (POST /v2/email/outbound-emails)
     input:
       - {name: to, label: {id: Kepada}, required: true, help: {id: Daftar alamat penerima}}
       - {name: subject, label: {id: Subjek}, required: true}
-      - {name: text, label: {id: Isi (teks)}, help: {id: 'Isi text atau html, atau keduanya'}}
-      - {name: html, label: {id: Isi (HTML)}}
-      - {name: message_ref, label: {id: Referensi pesan}, required: true, help: {id: 'Dikirim sebagai tag message_ref dan muncul di kejadian SES'}}
+      - {name: text, label: {id: Isi (teks)}, required: true}
+      - {name: message_ref, label: {id: Referensi pesan}, required: true, help: {id: 'Hanya huruf, angka dan _ - . @ (SES menolak yang lain)'}}
     request:
       method: POST
       url: https://email.{auth.region}.amazonaws.com/v2/email/outbound-emails
@@ -86,8 +89,33 @@ actions:
         Destination: {ToAddresses: '{input.to}'}
         Content:
           Simple:
-            Subject: {Data: '{input.subject}'}
-            Body: {Text: {Data: '{input.text}'}, Html: {Data: '{input.html}'}}
+            Subject: {Data: '{input.subject}', Charset: UTF-8}
+            Body: {Text: {Data: '{input.text}', Charset: UTF-8}}
+        ConfigurationSetName: '{auth.configuration_set}'
+        EmailTags: [{Name: message_ref, Value: '{input.message_ref}'}]
+    output: {message_id: MessageId}
+    idempotency: input.message_ref
+    # SendEmail has no client token: a retry could send twice, so only a throttle (429) is retried.
+    retry: {max: 3, backoff: exponential, on: [429]}
+  - name: send_email_html
+    label: {id: Kirim email (HTML)}
+    # https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_SendEmail.html (POST /v2/email/outbound-emails)
+    input:
+      - {name: to, label: {id: Kepada}, required: true, help: {id: Daftar alamat penerima}}
+      - {name: subject, label: {id: Subjek}, required: true}
+      - {name: html, label: {id: Isi (HTML)}, required: true}
+      - {name: text, label: {id: Isi (teks cadangan)}, required: true, help: {id: 'Versi teks untuk klien email tanpa HTML'}}
+      - {name: message_ref, label: {id: Referensi pesan}, required: true, help: {id: 'Hanya huruf, angka dan _ - . @ (SES menolak yang lain)'}}
+    request:
+      method: POST
+      url: https://email.{auth.region}.amazonaws.com/v2/email/outbound-emails
+      body:
+        FromEmailAddress: '{auth.from_address}'
+        Destination: {ToAddresses: '{input.to}'}
+        Content:
+          Simple:
+            Subject: {Data: '{input.subject}', Charset: UTF-8}
+            Body: {Html: {Data: '{input.html}', Charset: UTF-8}, Text: {Data: '{input.text}', Charset: UTF-8}}
         ConfigurationSetName: '{auth.configuration_set}'
         EmailTags: [{Name: message_ref, Value: '{input.message_ref}'}]
     output: {message_id: MessageId}

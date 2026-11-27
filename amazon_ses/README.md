@@ -1,6 +1,6 @@
 # Amazon SES
 
-Status: `send_email` runs (AWS Signature Version 4 through `auth.sign`). The SNS events trigger is experimental only.
+Status: `send_email_text` and `send_email_html` run (AWS Signature Version 4 through `auth.sign`). The SNS events trigger is experimental only.
 
 **Requires the rangka-os release that carries contract 0077** (connector request signing). On an older kernel the
 `auth.sign` block is refused by the validator.
@@ -23,10 +23,12 @@ listed is refused at send time (the kernel has no region-derived hosts); add it 
 
 ## Setup
 
-1. IAM user with `ses:SendEmail`; fill `access_key_id`, `secret_access_key`, `region`, `from_address`. `session_token` only for
-   temporary (STS) credentials.
-2. `send_email` takes `to` (a list), `subject`, `text` and/or `html`, and `message_ref`, which travels as the EmailTags entry
-   `message_ref`. SES has no idempotency key for sending, so only a 429 is retried.
+1. IAM user with `ses:SendEmail`; fill `access_key_id`, `secret_access_key`, `region`, `from_address`. `session_token` and `configuration_set` are optional (`session_token` only for
+   temporary STS credentials).
+2. `send_email_text` takes `to` (a list), `subject`, `text` and `message_ref`; `send_email_html` takes `html` plus a required plain-text
+   fallback `text`. Two actions because SES rejects an empty Text or Html part and the renderer keeps an empty map. Subject and
+   bodies are sent with `Charset: UTF-8`. `message_ref` travels as the EmailTags entry `message_ref`: SES accepts only letters,
+   digits and `_ - . @` (max 256 characters), so flows must pass a safe value (an invoice number without `/`, `:` or spaces). SES has no idempotency key for sending, so only a 429 is retried.
 3. Optional events: create a configuration set with an SNS event destination and put its name in `configuration_set`. The
    `email_event` trigger below is still experimental.
 
