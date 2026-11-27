@@ -3,7 +3,7 @@
 International card and wallet payments. A PaymentIntent is created on the server, the customer pays in your own front end
 with the `client_secret`, and Stripe sends events. Refunds go through the API.
 
-Status: Spec (public API reference; synthetic fixtures in `fixtures/`; no account used). Runs: trigger `payment_event`, `get_payment_intent`, `get_event`, `create_payment_intent`, `create_refund` (the last two send form bodies and require the rangka-os release carrying contract 0083). Still experimental: the Stripe-Signature check.
+Status: Spec (public API reference; synthetic fixtures in `fixtures/`; no account used). Runs: trigger `payment_event`, `get_payment_intent`, `get_event`, `create_payment_intent`, `create_refund` (the last two send form bodies and require the rangka-os release carrying contract 0083). The Stripe-Signature check runs too (contract 0086, see "Webhook").
 
 ## Covers
 
@@ -30,16 +30,23 @@ no scaling. Currency codes are lowercase.
 
 ## How the webhook is trusted
 
-Stripe signs with `Stripe-Signature: t=...,v1=...` (HMAC-SHA256 of `t.rawBody`, 5 minute tolerance). The kernel's verify
-block cannot read that header, so the trigger confirms every event with Stripe instead: `confirm: get_event` fetches
-`GET /v1/events/{id}` and everything flows act on comes from that answer. A forged body starts nothing. Events are kept
-30 days by Stripe, so a redelivery older than that cannot be confirmed.
+Requires the rangka-os release carrying contract 0086 (webhook bodies and verification).
+
+Two checks, both required:
+
+1. **Signature.** `Stripe-Signature: t=...,v1=...` is read by `verify.signature` (HMAC-SHA256 of `t.rawBody`, any `v1`
+   entry may match while a secret is rolled, `v0` and the debug entries are ignored). The timestamp is part of the signed
+   message and a request more than 5 minutes off is refused.
+2. **Confirm.** `confirm: get_event` fetches `GET /v1/events/{id}` and everything flows act on comes from that answer, so
+   the amount and status are Stripe's own. Events are kept 30 days by Stripe, so a redelivery older than that cannot be
+   confirmed.
+
+Setup: Dashboard > Developers > Webhooks > the endpoint (URL `/hooks/<org>/stripe/payment_event`) > Signing secret
+(`whsec_...`) goes into the `webhook_secret` field, as is (keep the `whsec_` prefix). Test and live endpoints have
+different secrets. Subscribe the endpoint to `payment_intent.succeeded`, `payment_intent.payment_failed`,
+`payment_intent.canceled` and `charge.refunded` only.
 
 ## Needs from the kernel
-
-- **Stripe-Signature check** (`experimental.webhook_verify`): parse `t` and every `v1` out of one header, HMAC-SHA256
-  over `<t>.<raw body>` with the `webhook_secret` (every accepted version), accept if any `v1` matches, reject outside a
-  300 second tolerance. Ignore `v0`, `secret`, `destination` and `payload` entries.
 
 The form bodies need the rangka-os release carrying contract 0083 (`request.encoding: form`); nothing else is missing for the two create actions.
 

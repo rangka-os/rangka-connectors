@@ -15,12 +15,13 @@
 # zero-decimal currencies need no scaling. This connector emits `amount` and `currency` exactly as Stripe gives them
 # (currency is lowercase ISO 4217) and never converts; the conversion is the flow's job, with the currency in hand.
 #
-# Webhooks: the Stripe-Signature header is "t=<unix>,v1=<hex>[,v1=...][,v0=...]" with v1 = HMAC-SHA256(webhook secret,
-# "<t>.<raw body>"), checked against a tolerance (5 minutes in Stripe's libraries). The 0.5 verify block cannot read
-# a timestamp and several v1 entries out of one header, so the real check is described under experimental.webhook_verify
-# (see README, "Needs from the kernel"). Until then the trigger authenticates by asking Stripe: confirm: get_event
-# fetches the event by id (GET /v1/events/{id}, kept 30 days) with the secret key, and everything flows act on is
-# taken from that answer, so a forged or altered body starts nothing. A replayed genuine event is the same event
+# Webhooks (rangka-os contract 0086): the Stripe-Signature header is "t=<unix>,v1=<hex>[,v1=...][,v0=...]" with
+# v1 = HMAC-SHA256(webhook secret, "<t>.<raw body>"). verify.signature reads t and every v1 with `parse`, signs
+# "{timestamp}.{body.raw}" (so the timestamp is covered) and refuses a timestamp more than 5 minutes off (the
+# tolerance of Stripe's libraries); v0 and the debug entries (secret, destination, payload) are ignored, as Stripe
+# says. On top of the signature the trigger still asks Stripe: confirm: get_event fetches the event by id
+# (GET /v1/events/{id}, kept 30 days) with the secret key, and everything flows act on is taken from that answer
+# (money is strict: signature and the vendor's own answer), so a forged or altered body starts nothing. A replayed genuine event is the same event
 # again: event_ref (the event id) is the idempotency key, as Stripe itself advises (it may send an event twice).
 # The trigger fires for every event type the endpoint is subscribed to; subscribe it to payment_intent.succeeded,
 # payment_intent.payment_failed, payment_intent.canceled and charge.refunded only. A flow that records money starts
@@ -50,11 +51,20 @@ auth:
     - name: webhook_secret
       label: {id: Signing secret webhook}
       secret: true
-      help: {id: 'Developers > Webhooks > endpoint > Signing secret (whsec_). Belum dibaca kernel, lihat README'}
+      help: {id: 'Developers > Webhooks > endpoint > Signing secret (whsec_). Dipakai kernel untuk memeriksa tanda tangan setiap webhook'}
 triggers:
   - name: payment_event
     label: {id: Kejadian pembayaran Stripe}
     via: webhook
+    verify:
+      signature:
+        header: Stripe-Signature
+        parse: {separator: ',', pair: '=', keys: {t: timestamp, v1: signature}}
+        message: '{timestamp}.{body.raw}'
+        alg: hmac-sha256
+        key: webhook_secret
+        encoding: hex
+        max_age: 5m
     confirm:
       action: get_event
       input: {event_id: id}
@@ -193,17 +203,3 @@ actions:
 limits:
   rate: 100 requests per second live, 25 in a sandbox (global), 25 per second per endpoint
   note: {id: 'Kunci idempotensi disimpan 24 jam. Event dikirim ulang sampai 3 hari (live) dan boleh datang dua kali atau tidak berurutan: pakai event_ref'}
-experimental:
-  # Not read by the kernel: the verify block of 0.5 cannot express Stripe's header (see README, Needs from the kernel).
-  webhook_verify:
-    header: Stripe-Signature
-    # entries are separated by "," and split at the first "="; keep t and every v1, ignore v0 and the debug entries
-    # (secret, destination, payload), which are not covered by the HMAC
-    parse: {t: timestamp seconds, v1: signatures hex}
-    signed_payload: '{t}.{raw body}'
-    alg: hmac-sha256
-    key: webhook_secret
-    encoding: hex
-    match: any v1 entry equals the expected value, constant-time, against every accepted version of the key
-    tolerance_seconds: 300
-    source: https://docs.stripe.com/webhooks (Verify manually)
