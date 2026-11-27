@@ -3,7 +3,7 @@
 Status today: the supported actions that run are none until the kernel gains the asymmetric X-SIGNATURE: `create_qris` and
 `create_payment_page` (SNAP JSON) are declared under `actions:` but need it (see below). Non-SNAP `create_va` (send invoice,
 dynamic virtual account) and `get_status` take form-urlencoded bodies only (Espay documents no JSON variant), so they
-are under `experimental.actions` (rule 14) and cannot run. Trigger `payment_notified` (Espay's Payment URL) cannot receive
+are under `experimental.actions`, declared with `request.encoding: form` (rangka-os contract 0083). They still cannot run: every request needs the computed `rq_uuid`, `rq_datetime` and the upper-cased `##`-joined SHA-256 `signature` body field, which 0.5 cannot compute. Trigger `payment_notified` (Espay's Payment URL) cannot receive
 form bodies yet.
 
 ## Setup (owner)
@@ -17,7 +17,7 @@ form bodies yet.
 `gateway_ref` and `external_id` are Espay's `order_id`. The notification signature is not checkable in 0.5 and the status check is a POST, so `paid`/`refunded` are `false == true` (rule 11). Amounts are whole rupiah (`paid_amount`; raw text in `paid_amount_raw`). Flows would take money from `get_status` (experimental, not runnable yet) (`paid` when `tx_status` is `S`), which is UNVERIFIED against the current docs (below). From attempt 2 `create_va` sends `update=Y` for the same order.
 
 ## Needs from the kernel
-- Form/multipart request bodies (form-urlencoded) for `create_va` and `get_status`, now under `experimental.actions`.
+- Form request bodies are covered by contract 0083 (`request.encoding: form`, already declared on `create_va` and `get_status`). The remaining blocker for both is the computed signature fields below; they stay under `experimental.actions` until it exists.
 - Form-urlencoded webhook bodies. Espay posts form fields; the kernel's webhook reader is JSON only (`kernel/internal/connectors/webhook.go` `json.Unmarshal` answers 400, `bodysig.go` `decodeSigned` is JSON only), so `payment_notified` cannot receive a real notification until the kernel decodes form bodies. The fixtures are JSON of the fields.
 - Asymmetric X-SIGNATURE, X-TIMESTAMP and X-EXTERNAL-ID for `create_qris` and `create_payment_page` (`experimental.sign_snap`; the string to sign is on Espay's "Asymmetric Signature" page, not read).
 - Computed request fields: `rq_uuid`, `rq_datetime` and `signature` = SHA-256 of the upper-cased `##key##...##` string (`experimental.request_signature`); form-urlencoded bodies.

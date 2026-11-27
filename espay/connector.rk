@@ -40,7 +40,7 @@ summary:
   en: Create virtual accounts and receive payment notifications through Espay.
 category: payments
 icon: secure-payment-line
-version: 0.1.0
+version: 0.1.1
 vendor: Espay
 docs: https://docs.espay.id/pembayaran/direct-api/non-snap/virtual-account/en/
 hosts: [sandbox-api.espay.id, api-merchant.espay.id, api.espay.id]  # status_host is one of sandbox-api.espay.id or api.espay.id
@@ -101,8 +101,10 @@ experimental:
     action: get_status
     method: POST
     input: {order_id: order_id}
-  # Rule 14: create_va and get_status take form-urlencoded bodies only, which the kernel cannot send (JSON only), so they are
-  # here, not under actions:. Unchanged otherwise. Espay documents no JSON variant of these non-SNAP calls.
+  # create_va and get_status take form-urlencoded bodies only (Espay documents no JSON variant of these non-SNAP calls). The
+  # body is declared with request.encoding: form (rangka-os contract 0083), which is no longer the blocker. They stay here,
+  # not under actions:, because every request must also carry the computed rq_uuid, rq_datetime and the upper-cased
+  # `##`-joined SHA-256 `signature` (experimental.request_signature above), which 0.5 cannot compute.
   actions:
     # https://docs.espay.id/pembayaran/direct-api/non-snap/virtual-account/en/ (send invoice)
     - name: create_va
@@ -110,7 +112,7 @@ experimental:
       request:
         method: POST
         url: https://{env.api_host}/rest/merchantpg/sendinvoice
-        headers: {Content-Type: application/x-www-form-urlencoded}
+        encoding: form
         body:
           order_id: '{input.external_id}'
           amount: '{input.amount_text}'
@@ -155,7 +157,7 @@ experimental:
       request:
         method: POST
         url: https://{env.status_host}/rest/merchant/status
-        headers: {Content-Type: application/x-www-form-urlencoded}
+        encoding: form
         body:
           order_id: '{input.order_id}'
           comm_code: '{auth.comm_code}'
