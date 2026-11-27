@@ -22,8 +22,12 @@ Hosts: `api.partner-sandbox.gobiz.co.id` (sandbox) and `api.gobiz.co.id`, set by
 1. The GoBiz owner or manager opens https://developer.gobiz.com, creates an integration (direct integration) and gets the
    client id and secret, partner id and outlet id; link the outlet. Start in the sandbox (GoAuth staging credentials;
    the API Simulator sends sample orders).
-2. Fill the connector: `access_token`, `outlet_id`, `notification_secret_key` (the notification secret of the
-   portal), and `client_id` / `client_secret`.
+2. Fill the connector: `client_id` and `client_secret`, `auth_host` (`integration-goauth.gojekapi.com` for the sandbox,
+   `accounts.go-jek.com` for a real outlet), `outlet_id` and `notification_secret_key` (the notification secret of the
+   portal); the API host comes from the environment (below). Leave `access_token` and `expires_at` empty: the kernel posts
+   `grant_type=client_credentials` with HTTP Basic and the scope `gofood:order:read gofood:order:write gofood:catalog:write
+   partner:outlet:read`, and renews the token (about one hour) itself. Requires the rangka-os release carrying contract 0084
+   (OAuth2 grants).
 3. Subscribe the events: `POST /integrations/partner/v1/notification-subscriptions` `{event, url, active: true}` once per
    event with the same URL **`/hooks/<org>/gofood/gofood_event`**. Subscribe at least `gofood.order.created`,
    `.awaiting_merchant_acceptance`, `.merchant_accepted`, `.placed`, `.completed`, `.cancelled`, `.webhook_error` and
@@ -31,7 +35,7 @@ Hosts: `api.partner-sandbox.gobiz.co.id` (sandbox) and `api.gobiz.co.id`, set by
 4. Push the menu with `update_catalog` using each item's SKU as `external_id`; an order item without a mapping raises
    `gofood.order.webhook_error` (`mapping_not_found`).
 
-**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `api.partner-sandbox.gobiz.co.id`; production uses `api.gobiz.co.id`. The token URL (`accounts.go-jek.com`) is the same in both environments until the kernel allows `{env.x}` in `token_url` (contract 0079 phase 2); if GoBiz issues sandbox tokens from another host, sandbox refreshes fail until then. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `api.partner-sandbox.gobiz.co.id`; production uses `api.gobiz.co.id`. The token host is the `auth_host` field (step 2), because the kernel does not read `{env.x}` in `token_url` yet (contract 0079 phase 2): set it to match the environment. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Events and flags
 
@@ -89,9 +93,6 @@ stations); a person submits it. A flow never submits.
 
 ## Needs from the kernel
 
-- **Client-credentials token**: HTTP Basic client id and secret, form body (`grant_type`, `scope`), about 1 hour of life
-  (`experimental.token`). Until the kernel does this, a pasted token expires within the hour and actions fail; the
-  signed webhook trigger still works.
 - Setting the outlet open or closed (`PATCH .../v1/properties` `force_close`) needs an owner or manager
   authorization-code token (`experimental.actions.set_force_close`).
 - Subscribing events (`notification-subscriptions`) is done once in the portal or with curl; there is no action for it yet.

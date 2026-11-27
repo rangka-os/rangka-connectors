@@ -12,10 +12,11 @@
 # Access: a GoBiz merchant owner or manager registers an integration at developer.gobiz.com (direct integration: client
 # id, client secret, partner id, outlet id) and links the outlet. A POS vendor works as a facilitator (client credentials
 # per partner, authorization code per merchant); this connector is the direct model of one outlet.
-# Auth: client credentials, POST {oauth_host}/oauth2/token with HTTP Basic (client id and secret), form body
-# grant_type=client_credentials and scope. The token lives about one hour (expires_in 3599). The kernel's oauth2 cannot
-# do client credentials (it refreshes with refresh_token), so a pasted token would expire within the hour:
-# experimental.token says what the kernel must do before this connector is usable (README "Needs from the kernel").
+# Auth: client credentials, POST https://{auth_host}/oauth2/token with HTTP Basic (client id and secret), form body
+# grant_type=client_credentials and scope (docs: /docs/api/auth/direct-integration/, read 28 Nov 2026; the page names the
+# integration host integration-goauth.gojekapi.com and leaves the production host as OAUTH_URL, accounts.go-jek.com is the
+# production host from the earlier reading). The token lives about one hour (expires_in 3599); the kernel fetches and
+# renews it (contract 0084), the owner enters no token.
 # Scopes: gofood:order:read, gofood:order:write, gofood:catalog:write, partner:outlet:read (subscriptions).
 #
 # Webhooks: the owner (or this app, once the token works) subscribes each event with POST
@@ -65,19 +66,32 @@ environments:
     values: {api_host: api.gobiz.co.id}
 auth:
   type: oauth2
-  token_url: https://accounts.go-jek.com/oauth2/token
+  grant: client_credentials
+  token_url: 'https://{auth.auth_host}/oauth2/token'
+  client_auth: basic
+  scope: 'gofood:order:read gofood:order:write gofood:catalog:write partner:outlet:read'
   fields:
     - name: client_id
       label: {id: Client ID}
-      help: {id: 'GoBiz Developer Portal > integrasi langsung. Dipakai meminta token (experimental)'}
+      required: true
+      help: {id: 'GoBiz Developer Portal > integrasi langsung'}
     - name: client_secret
       label: {id: Client secret}
       secret: true
+      required: true
+    - name: auth_host
+      label: {id: Server OAuth GoBiz}
+      required: true
+      help: {id: 'integration-goauth.gojekapi.com untuk uji, accounts.go-jek.com untuk outlet nyata'}
     - name: access_token
       label: {id: Access token}
       secret: true
-      required: true
-      help: {id: 'Token client credentials, berlaku sekitar 1 jam; pembaruan otomatis belum didukung kernel'}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel; jangan diisi'}
+    - name: expires_at
+      label: {id: Berlaku sampai}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel'}
     - name: outlet_id
       label: {id: Outlet ID GoFood}
       required: true
@@ -88,16 +102,7 @@ auth:
       required: true
       help: {id: 'Kunci rahasia notifikasi dari GoBiz Developer Portal; dipakai memeriksa header X-Go-Signature'}
 experimental:
-  # Not read by the kernel. Token call: HTTP Basic client id and secret, form body, one hour life; the OAuth host is
-  # integration-goauth.gojekapi.com for sandbox and accounts.go-jek.com for production.
-  token:
-    request:
-      method: POST
-      url: https://accounts.go-jek.com/oauth2/token
-      basic: {user: '{auth.client_id}', password: '{auth.client_secret}'}
-      form: {grant_type: client_credentials, scope: 'gofood:order:read gofood:order:write gofood:catalog:write partner:outlet:read'}
-    output: {access_token: access_token, expires_in: expires_in}
-    before: 5m
+  # Not read by the kernel.
   # Needs an owner or manager authorization-code token (go_auth_authorization_code gofood:outlet:write), not client credentials.
   actions:
     - name: set_force_close
