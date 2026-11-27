@@ -20,10 +20,13 @@
 # emits every file already in the folder. Dedupe keys are forgotten after 30 days, so a file still in the folder then fires
 # again: flows must be idempotent on file_ref, or move processed files out of the drop folder. The cursor feed is under
 # experimental.cursor_poll.
-# Webhook: GET challenge echo and X-Dropbox-Signature (hex HMAC-SHA256 of the raw body, key = app secret) are both
-# expressible (verify.challenge + verify.signature, as whatsapp_business). The body only lists changed accounts and is
-# identical for each notification of the same accounts, so the kernel's dedupe would drop every notification after the first:
-# the trigger is under experimental.push_received until emit can carry a per-delivery value.
+# Webhook (rangka-os contract 0086): the push_received trigger answers Dropbox's GET challenge with `handshake` (the
+# challenge query value echoed as text/plain; the kernel adds X-Content-Type-Options: nosniff to every hook answer) and
+# checks X-Dropbox-Signature (hex HMAC-SHA256 of the raw body, key = the app secret, auth.client_secret) on every POST.
+# Dropbox sends no timestamp, so there is no freshness window. The body only lists changed accounts and repeats identically
+# for each notification, so emit adds `at: received_at` (the time the kernel read the request): each delivery is a new
+# event, and a vendor retry is then a second event, which a "go and sync" flow tolerates. The notification carries no
+# file data: a flow then calls list_folder_continue with its stored cursor.
 # Idempotency: file_ref = file id + rev. Folder create has no vendor idempotency (a repeat fails with a conflict unless
 # autorename), so it retries on 429 only.
 name: dropbox
@@ -77,6 +80,29 @@ triggers:
       size: "'size' in item ? item.size : null"
       rev: "'rev' in item ? item.rev : null"
       modified_time: "'server_modified' in item ? item.server_modified : null"
+  # https://www.dropbox.com/developers/reference/webhooks : register /hooks/<org>/dropbox/push_received in App Console >
+  # Webhooks. The body is {"list_folder":{"accounts":["dbid:..."]},"delta":{"users":[123]}} and names only the accounts that changed.
+  - name: push_received
+    label: {id: Dropbox memberi tahu ada perubahan}
+    via: webhook
+    handshake:
+      method: GET
+      when: "has(query.challenge)"
+      respond:
+        status: 200
+        content_type: text/plain
+        body: '{query.challenge}'
+    verify:
+      signature:
+        header: X-Dropbox-Signature
+        alg: hmac-sha256
+        key: client_secret
+        encoding: hex
+    for_each: list_folder.accounts[]
+    emit:
+      account_id: item
+      # no id of its own: the delivery time makes each notification a separate event
+      at: received_at
 actions:
   # https://www.dropbox.com/developers/documentation/http/documentation#files-create_folder_v2 . Scope: files.content.write.
   # autorename true makes "name (1)" instead of a conflict error; a plain repeat is refused with a path conflict.
@@ -277,17 +303,5 @@ experimental:
   upload_session:
     note: files over 150 MiB use upload sessions (files/upload_session/start, append_v2, finish); the kernel's request limit is 50 MB
     needs: chunked bodies (contract 0083 covers single requests up to 50 MB only)
-  # Not read by the kernel. https://www.dropbox.com/developers/reference/webhooks
-  push_received:
-    via: webhook
-    verify:
-      challenge: "challenge != '' && auth.client_secret != ''"
-      signature: {header: X-Dropbox-Signature, alg: hmac-sha256, key: auth.client_secret}
-    url: /hooks/<org>/dropbox/push_received
-    for_each: list_folder.accounts[]
-    emit:
-      account_id: item
-    note: the body is {"list_folder":{"accounts":["dbid:..."]},"delta":{"users":[123]}} and names only the accounts that changed; a flow then calls list_folder_continue with its stored cursor. Dropbox requires the challenge answer to be text/plain with X-Content-Type-Options nosniff (the kernel sets text/plain only).
-    needs: a per-delivery value in emit (otherwise the second notification for the same account is dropped as a duplicate), and the nosniff header on the challenge answer
 limits:
   note: {id: 'Batas laju per pengguna (429 dicoba ulang). list_folder maksimal 2000 entri.'}

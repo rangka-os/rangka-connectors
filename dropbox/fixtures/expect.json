@@ -37,6 +37,13 @@
   "list_watch_folder.json": {
     "entries": [
       {
+        ".tag": "folder",
+        "id": "id:contohFolder0002",
+        "name": "Arsip",
+        "path_lower": "/rangka/masuk/arsip",
+        "path_display": "/Rangka/Masuk/Arsip"
+      },
+      {
         ".tag": "file",
         "id": "id:contohFile0001",
         "name": "INV-001.pdf",
@@ -73,5 +80,9 @@
     "rev": "015contohrev0002",
     "size": 48213,
     "content_hash": "contohhash0001"
+  },
+  "push_received.json": {
+    "account_id": "dbid:AABcontoh0000000000000000000000001",
+    "at": "2026-11-28T03:00:00Z"
   }
 }

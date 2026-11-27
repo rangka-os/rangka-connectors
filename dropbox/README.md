@@ -29,15 +29,17 @@ Upload: `upload` sends the bytes of an attachment (`type: file`, an `att_...` id
 Share links: `create_shared_link` returns `url`, `file_id` (the file's id, not a link id), `name`, `expires`. It answers 409 `shared_link_already_exists` when a link exists; call `list_shared_links` with the path then.
 
 ## Webhook URL
-Not enabled (see below). When the kernel allows it: `/hooks/<org>/dropbox/push_received`, registered in App Console > Webhooks. The challenge GET and the
-`X-Dropbox-Signature` check (hex HMAC-SHA256 of the body, key = app secret) are already expressible and written in `experimental.push_received`.
+`/hooks/<org>/dropbox/push_received`, registered in App Console > Webhooks (Dropbox then sends a GET with `?challenge=`; the
+kernel echoes it as `text/plain` with `nosniff`). Requires the rangka-os release carrying contract 0086.
+Every POST is checked with `X-Dropbox-Signature` (hex HMAC-SHA256 of the body, keyed with the app secret: put it in the
+`client_secret` field). Dropbox sends no timestamp, so there is no freshness window. The notification only names the accounts
+that changed and carries no file data; each delivery emits `account_id` plus `at` (the receive time), so a retry is a second
+event and a flow that then calls `list_folder_continue` with its cursor must be idempotent.
 
 ## Needs from the kernel
 - OAuth consent flow (authorization code) so the owner does not paste tokens.
 - Upload sessions (chunked bodies) for files over 50 MB (`experimental.upload_session`).
 - Seeding a poll cursor (`get_latest_cursor` when the cursor is null) for the real change feed (`experimental.cursor_poll`).
-- A per-delivery value in webhook `emit`: the notification body only lists changed accounts and repeats identically, so the dedupe would drop every
-  notification after the first. Also the `X-Content-Type-Options: nosniff` header on the challenge answer (the kernel sends `text/plain` only).
 
 ## Sources
 - https://www.dropbox.com/developers/documentation/http/documentation
