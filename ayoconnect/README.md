@@ -10,10 +10,12 @@ v2 (SNAP) is not specified (see "Needs from the kernel").
 1. Onboard with Ayoconnect (no self-serve sign-up): they issue Client ID and Client Secret, the 6-character merchant code,
    and whitelist your server's public IPs (https://docs.payments.of.ayoconnect.id/docs/security-ip-whitelisting).
 2. Fill the fields: `merchant_code`, `client_id`,
-   `client_secret`, `access_token`, `ip_address`, `latitude`, `longitude` (the disbursement calls require the end user's
+   `client_secret`, `ip_address`, `latitude`, `longitude` (the disbursement calls require the end user's
    public IP and coordinates).
-3. Token: `POST /v1/oauth/client_credential/accesstoken?grant_type=client_credentials` with form `client_id` and
-   `client_secret` answers the JWT. Paste it into `access_token` and renew it before it expires (see below).
+3. Leave `access_token` and `expires_at` empty: the kernel posts the form `client_id` and `client_secret` to
+   `https://<api host>/v1/oauth/client_credential/accesstoken?grant_type=client_credentials`, reads `accessToken` and
+   `expiresIn` from the answer and renews the token itself. Requires the rangka-os release carrying contract 0084
+   (OAuth2 grants). The calls still need a per-call `A-Correlation-ID` (see "Needs from the kernel").
 4. Callback: give Ayoconnect `/hooks/<org>/ayoconnect/disbursement_status` as the disbursement callback URL. Ask for a
    separate URL for disbursement callbacks: add-beneficiary callbacks have a different body and would not match.
    Add-beneficiary is not specified here; add beneficiaries in Ayoconnect's flow first (an active `beneficiaryId` is needed).
@@ -39,8 +41,6 @@ The status call needs its own `A-Correlation-ID` (32 alphanumeric, unique per ca
 ## Needs from the kernel
 
 - A per-call unique id placeholder for action headers (`experimental.correlation_id`): `{request.id}` exists only in `auth.sign` header templates, which require a real HMAC key and lines, and it is a dashed UUID (36 characters), not 32 alphanumeric. `random_code()` is refused outside flows and an empty input default is dropped. So the callback confirm cannot succeed today.
-- Client-credentials token: the kernel only refreshes with `grant_type=refresh_token`. `experimental.oauth` describes the
-  exchange (same pattern as grabexpress).
 - v2 / SNAP (account validation, disbursement, status, callbacks): RSA-SHA256 signed B2B token and per-request
   HMAC-SHA512 signatures with timestamp; stays a kernel need.
 - Callback verification: if Ayoconnect can add a Basic token to instant-transfer callbacks (it does for virtual account

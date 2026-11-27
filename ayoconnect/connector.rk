@@ -6,9 +6,10 @@
 # /reference/merchantbalance, /reference/disbursement, /reference/disbursementstatus, /reference/addbeneficiary).
 # Hosts: sandbox https://sandbox.api.of.ayoconnect.id, production https://api.of.ayoconnect.id.
 # Auth: JWT bearer. The token comes from POST /v1/oauth/client_credential/accesstoken?grant_type=client_credentials with
-# form fields client_id and client_secret. The 0.5 kernel only refreshes a stored token with grant_type=refresh_token, it
-# does not fetch one with client credentials, so the owner pastes the current access_token and experimental.oauth says what
-# the kernel must do (same pattern as grabexpress). Every call also sends A-Correlation-ID (32 alphanumeric, unique per request,
+# form fields client_id and client_secret; the 201 answer names the token accessToken and the lifetime expiresIn (text,
+# default "3599"), not the RFC names (read 28 Nov 2026: docs.payments.of.ayoconnect.id/reference/post_v1-oauth-client-credential-accesstoken).
+# The kernel fetches and renews it (contract 0084: grant_type stays in the URL query, token_response maps the names); the
+# owner enters no token. Every call also sends A-Correlation-ID (32 alphanumeric, unique per request,
 # a repeat is rejected as a duplicate, which is also Ayoconnect's idempotency: "provide A-CORRELATION-ID") and A-Merchant-Code
 # (6 characters). The disbursement calls also need the end user's A-IP-Address, A-Latitude and A-Longitude: owner values.
 # Ayoconnect also asks the merchant's outbound IPs to be whitelisted (docs: Integration Preparation & Security).
@@ -42,7 +43,11 @@ environments:
     label: {id: Produksi, en: Production}
     values: {api_host: api.of.ayoconnect.id}
 auth:
-  type: token
+  type: oauth2
+  grant: client_credentials
+  token_url: 'https://{env.api_host}/v1/oauth/client_credential/accesstoken?grant_type=client_credentials'
+  token_params: {grant_type: null}
+  token_response: {access_token: accessToken, expires_in: expiresIn}
   fields:
     - name: merchant_code
       label: {id: Kode merchant}
@@ -51,7 +56,7 @@ auth:
     - name: client_id
       label: {id: Client ID}
       required: true
-      help: {id: 'Dari Ayoconnect; dipakai meminta token'}
+      help: {id: 'Dari Ayoconnect'}
     - name: client_secret
       label: {id: Client secret}
       secret: true
@@ -60,8 +65,12 @@ auth:
     - name: access_token
       label: {id: Access token JWT}
       secret: true
-      required: true
-      help: {id: 'Dari POST /v1/oauth/client_credential/accesstoken. Ganti sebelum habis: lihat README'}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel; jangan diisi'}
+    - name: expires_at
+      label: {id: Berlaku sampai}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel'}
     - name: ip_address
       label: {id: IP publik}
       help: {id: 'IP publik server (A-IP-Address), terdaftar di Ayoconnect'}
@@ -207,13 +216,6 @@ experimental:
     header: A-Correlation-ID
     value: '32 alphanumeric characters, fresh per call'
     note: 'Needed by the callback confirm (check_disbursement); without it that confirm fails.'
-  # Not read by the kernel. Token with OAuth 2.0 client credentials (README "Needs from the kernel").
-  oauth:
-    grant: client_credentials
-    token_url: https://{env.api_host}/v1/oauth/client_credential/accesstoken
-    query: {grant_type: client_credentials}
-    body_form: {client_id: '{auth.client_id}', client_secret: '{auth.client_secret}'}
-    store: access_token
   callback_verify:
     note: 'The documented callback headers are only Accept and Content-Type. Ayoconnect VA callbacks support a Basic token unique per merchant; ask whether instant-transfer callbacks can too, then add verify: {header: authorization, equals: auth.callback_token}.'
 limits:
