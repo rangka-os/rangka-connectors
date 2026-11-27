@@ -5,8 +5,8 @@
 # SDKs, https://github.com/grab/grabfood-api-sdk-go api/openapi.yaml v1.1.3, read on 27 Nov 2026; the developer portal
 # itself is a script-rendered page that cannot be fetched, so every path, field and enum below is from that spec).
 # Status: spec, no merchant account used. Test on the staging base path /grabfood-sandbox first.
-# Base URLs: https://partner-api.grab.com/grabfood (production) and /grabfood-sandbox (staging); the owner picks the
-# path in the auth field api_env. Token: https://api.grab.com/grabid/v1/oauth2/token.
+# Base URLs: https://partner-api.grab.com/grabfood (production) and /grabfood-sandbox (staging); the environment picks the
+# path (api_path). Token: https://api.grab.com/grabid/v1/oauth2/token.
 #
 # Auth: OAuth 2.0 client credentials (POST JSON {client_id, client_secret, grant_type: client_credentials, scope:
 # food.partner_api}); the token lives 7 days (expires_in 604799). The kernel's oauth2 only refreshes with
@@ -50,6 +50,14 @@ version: 0.1.0
 vendor: Grab
 docs: https://developer.grab.com/docs/grab-food/
 hosts: [partner-api.grab.com, api.grab.com]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_path: grabfood-sandbox}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_path: grabfood}
 auth:
   type: oauth2
   token_url: https://api.grab.com/grabid/v1/oauth2/token
@@ -69,10 +77,6 @@ auth:
       label: {id: Merchant ID GrabFood}
       required: true
       help: {id: 'ID toko di database Grab, misalnya 1-CYNGRUNGSBCCC (satu toko per koneksi)'}
-    - name: api_env
-      label: {id: Lingkungan}
-      required: true
-      help: {id: 'grabfood-sandbox untuk uji, grabfood untuk toko nyata'}
 experimental:
   # Not read by the kernel. Grab's token call is a JSON POST with client credentials, which the kernel's oauth2 does not
   # do (it refreshes with refresh_token as a form).
@@ -180,7 +184,7 @@ actions:
     label: {id: Daftar pesanan GrabFood}
     request:
       method: GET
-      url: https://partner-api.grab.com/{auth.api_env}/partner/v1/orders
+      url: https://partner-api.grab.com/{env.api_path}/partner/v1/orders
       headers: {Authorization: 'Bearer {auth.access_token}'}
       query:
         merchantID: '{auth.merchant_id}'
@@ -196,7 +200,7 @@ actions:
     label: {id: Ambil satu pesanan GrabFood}
     request:
       method: GET
-      url: https://partner-api.grab.com/{auth.api_env}/partner/v1/orders
+      url: https://partner-api.grab.com/{env.api_path}/partner/v1/orders
       headers: {Authorization: 'Bearer {auth.access_token}'}
       query:
         merchantID: '{auth.merchant_id}'
@@ -227,7 +231,7 @@ actions:
     label: {id: Terima pesanan GrabFood}
     request:
       method: POST
-      url: https://partner-api.grab.com/{auth.api_env}/partner/v1/order/prepare
+      url: https://partner-api.grab.com/{env.api_path}/partner/v1/order/prepare
       headers: {Authorization: 'Bearer {auth.access_token}'}
       body: {orderID: '{input.order_ref}', toState: Accepted}
     input:
@@ -237,7 +241,7 @@ actions:
     label: {id: Tolak pesanan GrabFood}
     request:
       method: POST
-      url: https://partner-api.grab.com/{auth.api_env}/partner/v1/order/prepare
+      url: https://partner-api.grab.com/{env.api_path}/partner/v1/order/prepare
       headers: {Authorization: 'Bearer {auth.access_token}'}
       body: {orderID: '{input.order_ref}', toState: Rejected}
     input:
@@ -249,7 +253,7 @@ actions:
     label: {id: Tandai pesanan GrabFood siap}
     request:
       method: POST
-      url: https://partner-api.grab.com/{auth.api_env}/partner/v1/orders/mark
+      url: https://partner-api.grab.com/{env.api_path}/partner/v1/orders/mark
       headers: {Authorization: 'Bearer {auth.access_token}'}
       body: {orderID: '{input.order_ref}', markStatus: 1}
     input:
@@ -260,7 +264,7 @@ actions:
     label: {id: Cek status toko GrabFood}
     request:
       method: GET
-      url: https://partner-api.grab.com/{auth.api_env}/partner/v1/merchants/{auth.merchant_id}/store/status
+      url: https://partner-api.grab.com/{env.api_path}/partner/v1/merchants/{auth.merchant_id}/store/status
       headers: {Authorization: 'Bearer {auth.access_token}'}
     output:
       is_open: isOpen
@@ -272,7 +276,7 @@ actions:
     label: {id: Jeda atau buka toko GrabFood}
     request:
       method: PUT
-      url: https://partner-api.grab.com/{auth.api_env}/partner/v1/merchant/pause
+      url: https://partner-api.grab.com/{env.api_path}/partner/v1/merchant/pause
       headers: {Authorization: 'Bearer {auth.access_token}'}
       body: {merchantID: '{auth.merchant_id}', isPause: '{input.is_pause}', duration: '{input.duration}'}
     input:
@@ -285,7 +289,7 @@ actions:
     label: {id: Ubah ketersediaan menu GrabFood}
     request:
       method: PUT
-      url: https://partner-api.grab.com/{auth.api_env}/partner/v1/menu
+      url: https://partner-api.grab.com/{env.api_path}/partner/v1/menu
       headers: {Authorization: 'Bearer {auth.access_token}'}
       body:
         merchantID: '{auth.merchant_id}'

@@ -55,6 +55,14 @@ version: 0.1.0
 vendor: Gojek (GoBiz)
 docs: https://developer.gobiz.com/docs/api/intro
 hosts: [api.partner-sandbox.gobiz.co.id, api.gobiz.co.id, integration-goauth.gojekapi.com, accounts.go-jek.com]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: api.partner-sandbox.gobiz.co.id}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: api.gobiz.co.id}
 auth:
   type: oauth2
   token_url: https://accounts.go-jek.com/oauth2/token
@@ -70,10 +78,6 @@ auth:
       secret: true
       required: true
       help: {id: 'Token client credentials, berlaku sekitar 1 jam; pembaruan otomatis belum didukung kernel'}
-    - name: api_host
-      label: {id: Server GoBiz}
-      required: true
-      help: {id: 'api.partner-sandbox.gobiz.co.id untuk uji, api.gobiz.co.id untuk outlet nyata'}
     - name: outlet_id
       label: {id: Outlet ID GoFood}
       required: true
@@ -98,7 +102,7 @@ experimental:
   actions:
     - name: set_force_close
       docs: https://developer.gobiz.com/docs/api/food-integration/outlet-properties
-      request: {method: PATCH, url: 'https://{auth.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v1/properties', body: {force_close: '{input.force_close}'}}
+      request: {method: PATCH, url: 'https://{env.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v1/properties', body: {force_close: '{input.force_close}'}}
 triggers:
   - name: gofood_event
     label: {id: Kabar pesanan atau pembayaran GoFood}
@@ -148,7 +152,7 @@ actions:
     label: {id: Terima pesanan GoFood}
     request:
       method: PUT
-      url: https://{auth.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v1/orders/{input.order_type}/{input.order_ref}/accepted
+      url: https://{env.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v1/orders/{input.order_type}/{input.order_ref}/accepted
       headers: {Authorization: 'Bearer {auth.access_token}'}
     input:
       - {name: order_ref, type: data, required: true, help: {id: 'Nomor pesanan GoFood (order_ref)'}}
@@ -159,7 +163,7 @@ actions:
     label: {id: Tolak pesanan GoFood}
     request:
       method: PUT
-      url: https://{auth.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v1/orders/{input.order_type}/{input.order_ref}/cancelled
+      url: https://{env.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v1/orders/{input.order_type}/{input.order_ref}/cancelled
       headers: {Authorization: 'Bearer {auth.access_token}'}
       body: {cancel_reason_code: '{input.reason_code}', cancel_reason_description: '{input.reason}'}
     input:
@@ -174,7 +178,7 @@ actions:
     label: {id: Tandai pesanan GoFood siap}
     request:
       method: PUT
-      url: https://{auth.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v1/orders/{input.order_type}/{input.order_ref}/food-prepared
+      url: https://{env.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v1/orders/{input.order_type}/{input.order_ref}/food-prepared
       headers: {Authorization: 'Bearer {auth.access_token}'}
       body: {country_code: ID}
     input:
@@ -187,7 +191,7 @@ actions:
     label: {id: Ubah stok menu GoFood}
     request:
       method: PATCH
-      url: https://{auth.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v2/menu_item_stocks
+      url: https://{env.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v2/menu_item_stocks
       headers: {Authorization: 'Bearer {auth.access_token}'}
       body:
         - {external_id: '{input.item_id}', in_stock: '{input.in_stock}'}
@@ -199,7 +203,7 @@ actions:
     label: {id: Ubah stok varian GoFood}
     request:
       method: PATCH
-      url: https://{auth.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v2/variant_stocks
+      url: https://{env.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v2/variant_stocks
       headers: {Authorization: 'Bearer {auth.access_token}'}
       body:
         - {external_id: '{input.variant_id}', in_stock: '{input.in_stock}'}
@@ -212,7 +216,7 @@ actions:
     label: {id: Kirim menu ke GoFood}
     request:
       method: PUT
-      url: https://{auth.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v1/catalog
+      url: https://{env.api_host}/integrations/gofood/outlets/{auth.outlet_id}/v1/catalog
       headers: {Authorization: 'Bearer {auth.access_token}'}
       body: {request_id: '{input.request_id}', menus: '{input.menus}', variant_categories: '{input.variant_categories}'}
     input:

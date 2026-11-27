@@ -15,14 +15,14 @@ https://developer.gobiz.com, so unlike ShopeeFood this is a real connector.
 | Action | `set_item_stock`, `set_variant_stock` | `PATCH .../v2/menu_item_stocks`, `.../v2/variant_stocks` |
 | Action | `update_catalog` | `PUT .../v1/catalog` (the whole menu each time) |
 
-Hosts: `api.partner-sandbox.gobiz.co.id` (sandbox) and `api.gobiz.co.id`, in the auth field `api_host`.
+Hosts: `api.partner-sandbox.gobiz.co.id` (sandbox) and `api.gobiz.co.id`, set by the environment.
 
 ## Setup for the owner
 
 1. The GoBiz owner or manager opens https://developer.gobiz.com, creates an integration (direct integration) and gets the
    client id and secret, partner id and outlet id; link the outlet. Start in the sandbox (GoAuth staging credentials;
    the API Simulator sends sample orders).
-2. Fill the connector: `access_token`, `api_host`, `outlet_id`, `notification_secret_key` (the notification secret of the
+2. Fill the connector: `access_token`, `outlet_id`, `notification_secret_key` (the notification secret of the
    portal), and `client_id` / `client_secret`.
 3. Subscribe the events: `POST /integrations/partner/v1/notification-subscriptions` `{event, url, active: true}` once per
    event with the same URL **`/hooks/<org>/gofood/gofood_event`**. Subscribe at least `gofood.order.created`,
@@ -30,6 +30,8 @@ Hosts: `api.partner-sandbox.gobiz.co.id` (sandbox) and `api.gobiz.co.id`, in the
    `payment.transaction.settlement`.
 4. Push the menu with `update_catalog` using each item's SKU as `external_id`; an order item without a mapping raises
    `gofood.order.webhook_error` (`mapping_not_found`).
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `api.partner-sandbox.gobiz.co.id`; production uses `api.gobiz.co.id`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Events and flags
 

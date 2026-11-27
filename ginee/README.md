@@ -28,6 +28,8 @@ every Ginee request needs `Authorization: <access key>:<signature>` and the kern
 4. Webhook (optional, hint only): send Ginee staff the URL `/hooks/<org>/ginee/ginee_pushed` (one endpoint per module;
    subscribe the Order module).
 
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `genie-sandbox.advai.net`; production uses `api.ginee.com`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
+
 ## Needs from the kernel
 
 - Signing: `Authorization: <access key>:<base64 HMAC-SHA256(secret, "POST$/path$")>`. `auth.sign` can sign the line

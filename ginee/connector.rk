@@ -34,6 +34,14 @@ version: 0.1.0
 vendor: Ginee
 docs: https://doc.ginee.com/
 hosts: [api.ginee.com, genie-sandbox.advai.net]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: genie-sandbox.advai.net}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: api.ginee.com}
 auth:
   type: hmac
   fields:
@@ -46,10 +54,6 @@ auth:
       secret: true
       required: true
       help: {id: 'Diberikan Ginee bersama Access Key; dipakai untuk menandatangani setiap permintaan'}
-    - name: api_host
-      label: {id: Server Ginee}
-      required: true
-      help: {id: 'api.ginee.com untuk produksi. genie-sandbox.advai.net muncul di contoh cURL Ginee untuk uji'}
     - name: country
       label: {id: Kode negara}
       required: true
@@ -131,7 +135,7 @@ actions:
     label: {id: Daftar pesanan berubah}
     request:
       method: POST
-      url: https://{auth.api_host}/openapi/order/v2/list-order
+      url: https://{env.api_host}/openapi/order/v2/list-order
       headers: {X-Advai-Country: '{auth.country}'}
       body:
         size: 100
@@ -150,7 +154,7 @@ actions:
     label: {id: Rincian pesanan}
     request:
       method: POST
-      url: https://{auth.api_host}/openapi/order/v1/batch-get
+      url: https://{env.api_host}/openapi/order/v1/batch-get
       headers: {X-Advai-Country: '{auth.country}'}
       body:
         orderIds: '{input.order_ids}'
@@ -168,7 +172,7 @@ actions:
     label: {id: Kirim stok ke Ginee}
     request:
       method: POST
-      url: https://{auth.api_host}/openapi/v1/oms/stock/spare-stock/update
+      url: https://{env.api_host}/openapi/v1/oms/stock/spare-stock/update
       headers: {X-Advai-Country: '{auth.country}'}
       body:
         stockList:
@@ -189,7 +193,7 @@ actions:
     label: {id: Nomor resi}
     request:
       method: POST
-      url: https://{auth.api_host}/openapi/order/v1/batch-get
+      url: https://{env.api_host}/openapi/order/v1/batch-get
       headers: {X-Advai-Country: '{auth.country}'}
       body:
         orderIds: ['{input.order_id}']

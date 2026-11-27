@@ -18,8 +18,7 @@ pause and item out of stock. Category `sales`. Status: spec, no merchant account
 | Action | `get_store_status`, `pause_store` | `GET .../store/status`, `PUT /partner/v1/merchant/pause` |
 | Action | `set_item_availability` | `PUT /partner/v1/menu` (item `availableStatus`, `maxStock`) |
 
-Base URL: `https://partner-api.grab.com/grabfood` (production) or `/grabfood-sandbox` (staging), set in the auth field
-`api_env`. Grab's reference (https://developer.grab.com/docs/grab-food/) is a script-rendered page; every path, field and
+Base URL: `https://partner-api.grab.com/grabfood` (production) or `/grabfood-sandbox` (staging), set by the environment. Grab's reference (https://developer.grab.com/docs/grab-food/) is a script-rendered page; every path, field and
 enum here was read from the OpenAPI spec of Grab's official SDKs (`grab/grabfood-api-sdk-go`, `api/openapi.yaml`, v1.1.3).
 
 ## Setup for the owner
@@ -28,11 +27,13 @@ enum here was read from the OpenAPI spec of Grab's official SDKs (`grab/grabfood
    `client_secret`, the scope `food.partner_api`, and your store's `merchantID` (like `1-CYNGRUNGSBCCC`). Start on staging.
 2. Get a token: `POST https://api.grab.com/grabid/v1/oauth2/token` with JSON
    `{"client_id", "client_secret", "grant_type": "client_credentials", "scope": "food.partner_api"}`. It lives 7 days.
-3. Fill the connector: `access_token`, `merchant_id`, `api_env` (`grabfood-sandbox` first), and `client_id` /
+3. Fill the connector: `access_token`, `merchant_id`, and `client_id` /
    `client_secret` for later. Paste a new token before the 7 days end (see "Needs from the kernel").
 4. Orders arrive through the poll `order_changed` with no more setup. To get them faster, give Grab these URLs (the
    integration team registers them): `/hooks/<org>/grabfood/order_submitted` and `/hooks/<org>/grabfood/order_state`.
    Grab does not push before the partner token endpoint below exists.
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `grabfood-sandbox`; production uses `grabfood`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Events and flags
 
