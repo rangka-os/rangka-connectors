@@ -1,8 +1,8 @@
 # gupshup: WhatsApp through Gupshup
 
-Status: only the trigger runs today. The actions `send_template` (`/wa/api/v1/template/msg`) and `send_text`
-(`/wa/api/v1/msg`, 24-hour window) are under `experimental.actions` because Gupshup takes form-urlencoded bodies only
-(its docs show `Content-Type: application/x-www-form-urlencoded`, no JSON variant) and the kernel sends JSON. One trigger,
+Status: the actions `send_template` (`/wa/api/v1/template/msg`) and `send_text` (`/wa/api/v1/msg`, 24-hour window) run as form requests
+(`request.encoding: form`, `template` and `message` as JSON-text fields) and **require the rangka-os release carrying contract 0083**.
+Gupshup has no idempotency key, so a send is retried on 429 only. One trigger,
 `message_event`, for inbound messages and message events. `message_ref` is the Gupshup message id
 (`messageId` of the send answer).
 
@@ -21,10 +21,9 @@ records until the kernel can check an allowlist or Gupshup adds a secret. Real e
 
 ## Needs from the kernel
 
-- form/multipart request bodies (for `send_template` and `send_text`).
 - A per-type split of one URL (`experimental.webhook_split`) and a callback authentication (`experimental.webhook_verify`).
 
-## Sample (send actions, not runnable yet)
+## Sample (send actions)
 
 Answer of both sends: `{"status": "submitted", "messageId": "GSID-CONTOH-0001"}`, i.e. `message_ref` GSID-CONTOH-0001,
 `status` submitted. Form fields: `source`, `destination`, `template` (JSON text) or `message` (JSON text), `src.name`, `channel=whatsapp`.
