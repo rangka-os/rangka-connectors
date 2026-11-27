@@ -19,7 +19,19 @@ Actions: `post_channel_message`, `reply_to_channel_message`, `post_chat_message`
 Personal Microsoft accounts are not supported by these APIs. Teams must not be used as a log file (Microsoft terms).
 
 ## Webhook URL
-None: there is no trigger.
+`/hooks/<org>/microsoft_teams/change_notifications` receives Microsoft Graph change notifications (messages of a channel or chat). Requires the rangka-os release carrying
+contract 0086.
+
+- Set the `client_state` field to a random secret string (up to 128 characters), then create the Graph subscription (POST
+  `https://graph.microsoft.com/v1.0/subscriptions`) with that same value as `clientState` and the hook URL as `notificationUrl`.
+  The kernel refuses a secret in a request body, so create the subscription outside Rangka.
+- Graph validates the URL with a POST carrying `?validationToken=`; the kernel answers it with the token as `text/plain` and
+  starts nothing (within 10 seconds, so the site must be reachable when you create the subscription).
+- Every notification is accepted only when each item in `value` carries the `clientState` (constant-time compare); Graph offers
+  no signature. The notification only says that something changed; read the item with an action.
+- Subscriptions expire and must be renewed with PATCH before then.
+
+Inbound bot messages (Bot Framework JWT) stay experimental: the kernel does not verify that JWT.
 
 ## Needs from the kernel
 - Delegated only, by Microsoft's design (contract 0084 adds client credentials, but posting to a channel or chat needs a signed-in user; the application permission exists only for migration). The token URL stays the multi-tenant `organizations` endpoint: a single-tenant app needs `{auth.tenant}` in `token_url`, which the kernel now allows but this connector does not use yet.
@@ -30,7 +42,7 @@ None: there is no trigger.
   4 requests per second). Sample body:
   `{"type":"message","attachments":[{"contentType":"application/vnd.microsoft.card.adaptive","contentUrl":null,"content":{"$schema":"http://adaptivecards.io/schemas/adaptive-card.json","type":"AdaptiveCard","version":"1.2","body":[{"type":"TextBlock","text":"Faktur contoh dibayar","wrap":true}]}}]}`
 - Inbound bot messages: Bot Framework JWT (RS256 against the Bot Framework JWKS) verification. Experimental.
-- Graph change notifications: echo of `validationToken` on POST and a `clientState` check inside the JSON body.
+- Bot Framework JWT verification for inbound bot messages (`experimental.inbound_messages`).
 
 ## Sources
 - https://learn.microsoft.com/en-us/graph/api/channel-post-messages?view=graph-rest-1.0

@@ -48,5 +48,6 @@
   },
   "list_messages.json": {
     "next_link": "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?$top=1&$skip=1"
-  }
+  },
+  "mail_notification.json": {"notification_ref": "lsgTZMr9KwAAA", "change_type": "created", "resource_id": "AAMkAGI2THVSAAA="}
 }

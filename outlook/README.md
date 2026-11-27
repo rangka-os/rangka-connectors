@@ -59,7 +59,17 @@ Notes
 
 ## Webhook URL
 
-None. This connector has poll triggers only. (Graph change notifications would be `/hooks/<org>/outlook/mail_notification`; see below.)
+`/hooks/<org>/outlook/mail_notification` receives Microsoft Graph change notifications (Outlook mail; up to 7 days per subscription). Requires the rangka-os release carrying
+contract 0086.
+
+- Set the `client_state` field to a random secret string (up to 128 characters), then create the Graph subscription (POST
+  `https://graph.microsoft.com/v1.0/subscriptions`) with that same value as `clientState` and the hook URL as `notificationUrl`.
+  The kernel refuses a secret in a request body, so create the subscription outside Rangka.
+- Graph validates the URL with a POST carrying `?validationToken=`; the kernel answers it with the token as `text/plain` and
+  starts nothing (it must happen within 10 seconds, so the site must be reachable when you create the subscription).
+- Every notification is accepted only when each item in `value` carries the `clientState` (constant-time compare); Graph offers
+  no signature. The notification only says that something changed; read the item or use the poll.
+- Subscriptions expire and must be renewed with PATCH before then; Graph reports it in lifecycle notifications.
 
 ## Needs from the kernel
 
@@ -76,10 +86,7 @@ None. This connector has poll triggers only. (Graph change notifications would b
   Encode); any other escape would be double-encoded, which Graph refuses. `$deltatoken` is sent as `%24deltatoken` (the renderer
   encodes the key); that Graph accepts this is unverified. Wanted: a cursor used as the request URL, or a
   CEL query-parameter extractor.
-- **Change notifications** (`experimental.notifications`): the validation handshake is a POST with `validationToken` in the
-  query to be echoed as `text/plain` in 10 s (the kernel answers only GET challenges); `clientState` is inside the JSON body
-  (no body-value check); the subscription needs a secret in a request body (refused); and subscriptions expire after at most
-  7 days for Outlook and must be renewed. Poll triggers are the supported route.
+- **Subscription with a secret in the request body** (`experimental.notifications`): the secret `clientState` is refused in a request body, so the owner creates and renews the subscription outside Rangka.
 - **Delegated only, on purpose (contract 0084).** The rangka-os release carrying contract 0084 can run client credentials with the tenant in
   the token URL, but a connector holds one grant and every action here is on `/me` (mail, calendar), which an app-only token cannot use
   (it needs `/users/{id}/...` and application permissions such as `Mail.Send`). So this connector stays on a pasted refresh token; an

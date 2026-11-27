@@ -46,5 +46,6 @@
         "webUrl": "https://teams.microsoft.com/l/chat/contoh"
       }
     ]
-  }
+  },
+  "change_notifications.json": {"notification_ref": "lsgTZMr9KwAAA", "change_type": "created", "resource_id": "1700000000000"}
 }

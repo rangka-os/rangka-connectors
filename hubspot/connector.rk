@@ -47,7 +47,7 @@ auth:
     - name: client_secret
       label: {id: Client secret aplikasi publik}
       secret: true
-      help: {id: 'Hanya untuk webhook: Client secret aplikasi publik HubSpot (Developer > Apps > Auth). Situs harus mengisi auth.issuer dengan alamat https publik'}
+      help: {id: 'Untuk webhook: Client secret aplikasi publik HubSpot (Apps > Auth). Situs perlu auth.issuer https publik'}
 triggers:
   # Public app webhook subscriptions: a list of events, each one signed as part of the body. Register
   # /hooks/<org>/hubspot/object_changed as the target URL (no query string). https://developers.hubspot.com/docs/api/webhooks

@@ -91,7 +91,7 @@ triggers:
   # triggers:[FILE.UPLOADED]} (the Developer Console needs the Manage webhooks scope). Register /hooks/<org>/box/file_event.
   # The body is one webhook event: id, trigger, webhook.id, created_at, created_by, source.
   - name: file_event
-    label: {id: Webhook Box, file atau folder berubah}
+    label: {id: 'Webhook Box: file atau folder berubah'}
     via: webhook
     verify:
       signature:

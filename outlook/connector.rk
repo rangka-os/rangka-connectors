@@ -61,6 +61,10 @@ auth:
       secret: true
       required: true
       help: {id: 'Dari persetujuan dengan scope offline_access. Lihat README'}
+    - name: client_state
+      label: {id: Client state subscription}
+      secret: true
+      help: {id: 'Teks rahasia acak (maks 128 karakter), sama dengan clientState subscription Graph'}
 triggers:
   # https://learn.microsoft.com/en-us/graph/api/message-delta : every 5 minutes, new, changed and removed messages of the inbox.
   # The first poll (no cursor) reads only mail received since the start of today (UTC), so an old mailbox is not replayed into
@@ -126,6 +130,35 @@ triggers:
       attendees: item.attendees
       web_link: item.webLink
       transaction_id: item.transactionId
+  # Graph change notifications (rangka-os contract 0086): Outlook mail (or event) change notifications.
+  # Creating the subscription: POST /v1.0/subscriptions {changeType, notificationUrl, resource, expirationDateTime,
+  # clientState}. Graph first POSTs ?validationToken=... (no JSON body) and wants it back as text/plain within 10 s: `handshake`
+  # answers that with nothing started. Later POSTs carry JSON {value: [{subscriptionId, clientState, changeType, resource,
+  # resourceData: {id}}]} and must be answered 2xx within 3 s. Graph offers no signature: authenticity is the secret clientState
+  # in every item, which verify.field + equals compares in constant time (every item must carry it, an empty list is refused).
+  # The notification only says that something changed; a flow then reads the item or runs the poll. Register
+  # /hooks/<org>/outlook/mail_notification.
+  - name: mail_notification
+    label: {id: Notifikasi perubahan email Outlook (Graph)}
+    via: webhook
+    handshake:
+      method: POST
+      when: "has(query.validationToken)"
+      respond:
+        status: 200
+        content_type: text/plain
+        body: '{query.validationToken}'
+    verify:
+      field: 'value[].clientState'
+      equals: client_state
+    for_each: 'value[]'
+    emit:
+      # the notification id is unique per notification and the dedupe key
+      notification_ref: item.id
+      subscription_id: item.subscriptionId
+      change_type: item.changeType
+      resource: item.resource
+      resource_id: item.resourceData.id
 actions:
   # https://learn.microsoft.com/en-us/graph/api/user-sendmail : answers 202 Accepted with no body; delivery is not confirmed.
   # message follows the Graph message resource (subject, body {contentType Text|HTML, content}, toRecipients [{emailAddress:
@@ -410,26 +443,11 @@ limits:
   rate: Outlook service limits - 10000 requests per 10 minutes per mailbox per app, 4 concurrent requests per app and mailbox
   note: {id: 'Lewat batas: 429 dengan header Retry-After, ulangi dengan backoff. Pesan sendMail maks 4 MB'}
 experimental:
-  # Not read by the kernel. Change notifications: https://learn.microsoft.com/en-us/graph/change-notifications-delivery-webhooks
-  # A subscription is created with POST /v1.0/subscriptions {changeType, notificationUrl, resource, expirationDateTime,
-  # clientState}. Graph then POSTs a validation request (?validationToken=... in the query, no JSON body, answer within 10 s
-  # with 200 text/plain echoing the token), and later POSTs notifications (JSON {value: [{subscriptionId, clientState,
-  # changeType, resource, resourceData: {id}}]}) that must be answered 2xx within 3 s. The secret clientState is inside the
-  # JSON body of every notification and the only authenticity check Graph offers (no signature).
+  # Creating and renewing the Graph subscription (the trigger mail_notification receives what it sends). Not read by the
+  # kernel: https://learn.microsoft.com/en-us/graph/change-notifications-delivery-webhooks . The secret clientState in the
+  # request body is refused today (secret_misplaced), so the owner creates the subscription outside Rangka with the same
+  # value as the client_state field (README).
   notifications:
-    trigger:
-      name: mail_notification
-      via: webhook
-      # kernel needs: answer a POST whose query has validationToken with that value as text/plain (today only a GET challenge),
-      # and compare body.value[].clientState with an auth field (today verify checks headers and signatures over the body only).
-      verify: {body_field: 'value[].clientState', equals: auth.client_state}
-      challenge: {method: POST, query: validationToken, respond: text/plain}
-      emit:
-        subscription_id: '{body.value[0].subscriptionId}'
-        change_type: '{body.value[0].changeType}'
-        resource: '{body.value[0].resource}'
-        message_id: '{body.value[0].resourceData.id}'
-    auth_field: {name: client_state, secret: true, generate: true}
     actions:
       # delegated: Mail.Read (or Mail.ReadBasic) for messages, Calendars.Read for events. Outlook subscriptions live at most
       # 10080 minutes (7 days): a flow renews with PATCH /v1.0/subscriptions/{id} before expiry. The secret client_state in the

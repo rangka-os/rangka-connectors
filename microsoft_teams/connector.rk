@@ -24,7 +24,7 @@
 # Idempotency: Graph message creation takes no client request id, so a retried post can show twice. Retries are limited to
 # 429 (throttled, nothing posted) and a flow posts once per event it handles. Microsoft's terms forbid using Teams as a log
 # file ("only send messages that people will read"), so flows should post decisions and alerts, not every event.
-# No trigger: see experimental.inbound_messages (Bot Framework JWT) and experimental.change_notifications.
+# One trigger: change_notifications (Graph, rangka-os contract 0086). Inbound bot messages stay experimental.inbound_messages (Bot Framework JWT).
 name: microsoft_teams
 label: {id: Microsoft Teams}
 summary:
@@ -58,6 +58,38 @@ auth:
       secret: true
       required: true
       help: {id: 'Dari persetujuan dengan scope offline_access. Lihat README'}
+    - name: client_state
+      label: {id: Client state subscription}
+      secret: true
+      help: {id: 'Teks rahasia acak (maks 128 karakter), sama dengan clientState subscription Graph'}
+triggers:
+  # Graph change notifications (rangka-os contract 0086) for a subscription on a channel's or chat's messages. Creating the
+  # subscription: POST /v1.0/subscriptions {changeType, notificationUrl, resource, expirationDateTime, clientState}. Graph
+  # first POSTs ?validationToken=... (no JSON body) and wants it back as text/plain within 10 s: `handshake` answers that and
+  # starts nothing. Later POSTs carry JSON {value: [{subscriptionId, clientState, changeType, resource, resourceData: {id}}]}.
+  # Graph offers no signature: authenticity is the secret clientState in every item, which verify.field + equals compares in
+  # constant time (every item must carry it, an empty list is refused). The notification only says that a message changed;
+  # a flow then reads it. Register /hooks/<org>/microsoft_teams/change_notifications.
+  - name: change_notifications
+    label: {id: Notifikasi perubahan pesan Teams (Graph)}
+    via: webhook
+    handshake:
+      method: POST
+      when: "has(query.validationToken)"
+      respond:
+        status: 200
+        content_type: text/plain
+        body: '{query.validationToken}'
+    verify:
+      field: 'value[].clientState'
+      equals: client_state
+    for_each: 'value[]'
+    emit:
+      notification_ref: item.id
+      subscription_id: item.subscriptionId
+      change_type: item.changeType
+      resource: item.resource
+      resource_id: item.resourceData.id
 actions:
   # https://learn.microsoft.com/en-us/graph/api/channel-post-messages?view=graph-rest-1.0
   # Delegated ChannelMessage.Send. Only body is required; 201 Created answers the chatMessage.
@@ -195,9 +227,7 @@ experimental:
     verify: "jwt bearer: RS256 signature against the Bot Framework OpenID metadata JWKS, iss, aud (the bot's app id), exp"
     trigger_would_emit: [message_ref, conversation_id, sender_id, text, channel_id, team_id]
     money_flags: none, a chat message never carries an outcome
-  # Graph change notifications (a subscription on a channel or chat's messages) are a POST whose JSON body holds clientState,
-  # and the validation request is a POST with validationToken in the query that must be echoed as text/plain within 10 s.
-  # The kernel answers challenges only on GET and checks no value inside a body, so they cannot be received yet.
+  # Creating the Graph subscription (the trigger change_notifications receives what it sends): the secret clientState in a
+  # request body is refused today, so the owner creates it outside Rangka with the value of the client_state field.
   change_notifications:
-    status: needs kernel
-    verify: "clientState inside the JSON body equals the secret set on the subscription; echo validationToken (POST, text/plain)"
+    status: create the subscription outside Rangka

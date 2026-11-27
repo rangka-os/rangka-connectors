@@ -28,8 +28,17 @@ keeps the old cursor (never a URL). An exotic escape would be double-encoded. `l
 reads only `<action>.json`, so they are samples, not checked.
 
 ## Webhook URL
-None. Graph change notifications need a POST validation answered as text/plain and a `clientState` check inside the body;
-the kernel can do neither (see `experimental.change_notifications`). Use the poll.
+`/hooks/<org>/onedrive/drive_notification` receives Microsoft Graph change notifications (OneDrive or SharePoint drive; a drive root subscription lives up to 42300 minutes). Requires the rangka-os release carrying
+contract 0086.
+
+- Set the `client_state` field to a random secret string (up to 128 characters), then create the Graph subscription (POST
+  `https://graph.microsoft.com/v1.0/subscriptions`) with that same value as `clientState` and the hook URL as `notificationUrl`.
+  The kernel refuses a secret in a request body, so create the subscription outside Rangka.
+- Graph validates the URL with a POST carrying `?validationToken=`; the kernel answers it with the token as `text/plain` and
+  starts nothing (it must happen within 10 seconds, so the site must be reachable when you create the subscription).
+- Every notification is accepted only when each item in `value` carries the `clientState` (constant-time compare); Graph offers
+  no signature. The notification only says that something changed; read the item or use the poll.
+- Subscriptions expire and must be renewed with PATCH before then; Graph reports it in lifecycle notifications.
 
 ## Needs from the kernel
 - OAuth consent flow (authorization code): not run by the kernel; the owner pastes a refresh token.

@@ -12,9 +12,9 @@
 # gives its id) or a SharePoint library (GET /sites/{site-id}/drive). A path-escaped placeholder cannot carry "me/drive".
 # Uploading content: PUT .../content takes a raw binary body and the upload-session chunks are binary PUTs with
 # Content-Range: the kernel sends JSON only, so uploads are under experimental: and not actions.
-# Changes: Graph change notifications (subscriptions) validate with a POST that must be answered with the validationToken as
-# text/plain and carry clientState inside the JSON body; the kernel answers challenges only on GET and cannot check a body
-# value, so they are not a trigger. The supported route is the delta poll below.
+# Changes: Graph change notifications (subscriptions) are the webhook trigger drive_notification (rangka-os contract 0086): the
+# validationToken POST is answered by `handshake` and clientState inside the JSON body is checked with verify.field + equals.
+# The delta poll below stays the way to read what changed.
 # Poll: poll_changes calls /me/drive/root/delta (the signed-in user's own OneDrive). The first poll uses token=latest, which
 # returns no items and only the current deltaLink, so existing files are not emitted. The cursor is the token cut out of the
 # @odata.deltaLink (the kernel cannot call a full URL held in the cursor), then each poll sends token=<cursor>. CEL has no
@@ -53,6 +53,10 @@ auth:
       label: {id: Refresh token}
       secret: true
       help: {id: 'Minta scope offline_access agar Microsoft memberi refresh token'}
+    - name: client_state
+      label: {id: Client state subscription}
+      secret: true
+      help: {id: 'Teks rahasia acak (maks 128 karakter), sama dengan clientState subscription Graph'}
     - name: drive_id
       label: {id: ID drive}
       help: {id: 'Hasil GET /me/drive (OneDrive) atau GET /sites/{site-id}/drive (pustaka SharePoint), kolom id'}
@@ -77,6 +81,35 @@ triggers:
       size: "'size' in item ? item.size : null"
       modified_time: "'lastModifiedDateTime' in item ? item.lastModifiedDateTime : null"
       web_url: "'webUrl' in item ? item.webUrl : null"
+  # Graph change notifications (rangka-os contract 0086): OneDrive or SharePoint drive change notifications (the notification only says something changed).
+  # Creating the subscription: POST /v1.0/subscriptions {changeType, notificationUrl, resource, expirationDateTime,
+  # clientState}. Graph first POSTs ?validationToken=... (no JSON body) and wants it back as text/plain within 10 s: `handshake`
+  # answers that and starts nothing. Later POSTs carry JSON {value: [{subscriptionId, clientState, changeType, resource,
+  # resourceData: {id}}]} and must be answered 2xx within 3 s. Graph offers no signature: authenticity is the secret clientState
+  # in every item, which verify.field + equals compares in constant time (every item must carry it, an empty list is refused).
+  # The notification only says that something changed; a flow then reads the item or runs the poll. Register
+  # /hooks/<org>/onedrive/drive_notification.
+  - name: drive_notification
+    label: {id: Notifikasi perubahan OneDrive (Graph)}
+    via: webhook
+    handshake:
+      method: POST
+      when: "has(query.validationToken)"
+      respond:
+        status: 200
+        content_type: text/plain
+        body: '{query.validationToken}'
+    verify:
+      field: 'value[].clientState'
+      equals: client_state
+    for_each: 'value[]'
+    emit:
+      # the notification id is unique per notification and the dedupe key
+      notification_ref: item.id
+      subscription_id: item.subscriptionId
+      change_type: item.changeType
+      resource: item.resource
+      resource_id: item.resourceData.id
 actions:
   # https://learn.microsoft.com/en-us/graph/api/driveitem-post-children (folder: {} makes a folder). Scope: Files.ReadWrite.
   # conflict: fail (default), rename or replace. A repeat with "rename" makes another folder, so no retry on 5xx.
@@ -201,11 +234,7 @@ experimental:
     needs: 'a binary request body, a Content-Range request header, an action whose URL is an answer value on another host, and no Authorization on that call'
   change_notifications:
     doc: 'https://learn.microsoft.com/en-us/graph/change-notifications-delivery-webhooks'
-    create: 'POST https://graph.microsoft.com/v1.0/subscriptions {changeType updated, notificationUrl, resource /drives/{id}/root, expirationDateTime, clientState}; a drive root subscription lives up to 42300 minutes and must be renewed (PATCH)'
-    validation: 'POST <notificationUrl>?validationToken=<token>, to be answered 200 text/plain with the token, within 10 s'
-    verify: 'clientState inside the JSON body equals the value set at creation'
-    emit: 'the notification only says that something changed (resource, changeType); the flow then calls list_changes'
-    needs: 'answering a POST validation with the query token as text/plain, and a check of a value inside the JSON body'
+    create: 'POST https://graph.microsoft.com/v1.0/subscriptions {changeType updated, notificationUrl, resource /drives/{id}/root, expirationDateTime, clientState}; a drive root subscription lives up to 42300 minutes and must be renewed (PATCH). The secret clientState in a request body is refused today, so the owner creates it outside Rangka with the value of the client_state field'
   poll_other_drive:
     needs: 'a cursor that is the full deltaLink, or a poll action URL that can take a full URL; until then item_changed covers /me/drive only'
 limits:
