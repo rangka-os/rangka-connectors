@@ -13,30 +13,36 @@
 #   Query more             https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api/resources_query_more_results.htm
 #   OAuth refresh          https://developer.salesforce.com/docs/atlas.en-us.188.0.api_rest.meta/api_rest/intro_understanding_refresh_token_oauth.htm
 #
-# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-ORG HOST: every Salesforce org has its own host (<my-domain>.my.salesforce.com, also
-# the instance_url of the token answer) and Salesforce documents no shared one. The kernel matches a request host exactly against
-# hosts: and refuses to send a token to a host it cannot match, so this connector declares NO hosts: and the owner enters the
-# host as the auth field instance_host (rule 13). The token is refused until hosts: accepts a wildcard (*.my.salesforce.com) or
-# an auth-derived host. Same gap as azure_blob and infobip. The OAuth refresh itself answers with a new instance_url, which the
-# kernel does not store.
-# Auth: OAuth 2 (connected app, owner-pasted access and refresh token, refresh at login.salesforce.com; a sandbox org refreshes
-# at test.salesforce.com, which a fixed token_url cannot do). Bearer header, applied by the kernel for oauth2.
+# Account host: every Salesforce org has its own My Domain host (<my-domain>.my.salesforce.com; a sandbox is
+# <my-domain>--<sandbox>.sandbox.my.salesforce.com). hosts: lists that pattern with up to 2 labels (rangka-os contract 0082),
+# and the owner enters only the My Domain part as the auth field my_domain (acme, or acme--uat.sandbox), so the kernel sends the
+# token only to that org. Changing my_domain deletes the stored keys; they are saved for the org shown. Needs the rangka-os
+# release carrying contract 0082.
+# Auth: OAuth 2 (connected app, owner-pasted access and refresh token). The refresh goes to the org's own My Domain token
+# endpoint (auth.token_url is a pattern on the declared host), which serves production and sandbox orgs alike, so login.salesforce.com
+# and test.salesforce.com are not needed. Bearer header, applied by the kernel for oauth2.
 # Outbound Messages (workflow actions that POST SOAP/XML) cannot be received: webhook bodies must be JSON. See experimental.
 # Idempotency: PATCH by external id repeats safely; the key is the caller's change_ref (model code + revision).
 name: salesforce
 label: {id: Salesforce}
 summary:
-  id: Sinkronkan lead, kontak dan opportunity Salesforce dengan lead dan peluang di Rangka (menunggu dukungan host per org di kernel).
-  en: Sync Salesforce leads, contacts and opportunities with Rangka leads and deals (waiting for per-org host support in the kernel).
+  id: Sinkronkan lead, kontak dan opportunity Salesforce dengan lead dan peluang di Rangka.
+  en: Sync Salesforce leads, contacts and opportunities with Rangka leads and deals.
 category: sales
 icon: contacts-book-2-line
 version: 0.1.0
 vendor: Salesforce
 docs: https://developer.salesforce.com/docs/atlas.en-us.api_rest.meta/api_rest/intro_what_is_rest_api.htm
+hosts:
+  - {pattern: '{auth.my_domain}.my.salesforce.com', labels: 2}
 auth:
   type: oauth2
-  token_url: https://login.salesforce.com/services/oauth2/token
+  token_url: https://{auth.my_domain}.my.salesforce.com/services/oauth2/token
   fields:
+    - name: my_domain
+      label: {id: My Domain Salesforce, en: Salesforce My Domain}
+      required: true
+      help: {id: 'Tanpa .my.salesforce.com. Contoh: acme, sandbox: acme--uat.sandbox. Mengubahnya menghapus kunci tersimpan.'}
     - name: client_id
       label: {id: Consumer key (connected app)}
       required: true
@@ -54,10 +60,6 @@ auth:
       secret: true
       required: true
       help: {id: 'Scope api dan refresh_token (offline_access)'}
-    - name: instance_host
-      label: {id: Host org Salesforce}
-      required: true
-      help: {id: 'Tanpa https://, mis. perusahaan-contoh.my.salesforce.com (instance_url dari jawaban token)'}
     - name: api_version
       label: {id: Versi API}
       required: true
@@ -149,7 +151,7 @@ actions:
     label: {id: Simpan record Salesforce (upsert dengan external id)}
     request:
       method: PATCH
-      url: https://{auth.instance_host}/services/data/{auth.api_version}/sobjects/{input.sobject}/{input.external_id_field}/{input.external_id}
+      url: https://{auth.my_domain}.my.salesforce.com/services/data/{auth.api_version}/sobjects/{input.sobject}/{input.external_id_field}/{input.external_id}
       body: '{input.fields}'
     input:
       - {name: sobject, type: data, required: true, help: {id: 'Lead, Contact, Account atau Opportunity'}}
@@ -168,7 +170,7 @@ actions:
     label: {id: Query SOQL Salesforce}
     request:
       method: GET
-      url: https://{auth.instance_host}/services/data/{auth.api_version}/query
+      url: https://{auth.my_domain}.my.salesforce.com/services/data/{auth.api_version}/query
       query:
         q: '{input.soql}'
     input:
@@ -189,7 +191,7 @@ actions:
     label: {id: Halaman berikut query SOQL}
     request:
       method: GET
-      url: https://{auth.instance_host}/services/data/{auth.api_version}/query/{input.locator}
+      url: https://{auth.my_domain}.my.salesforce.com/services/data/{auth.api_version}/query/{input.locator}
     input:
       - {name: locator, type: data, required: true, help: {id: 'Nilai locator dari soql_query atau soql_query_more'}}
     output:
@@ -204,7 +206,7 @@ actions:
     label: {id: Baca satu record Salesforce}
     request:
       method: GET
-      url: https://{auth.instance_host}/services/data/{auth.api_version}/sobjects/{input.sobject}/{input.record_id}
+      url: https://{auth.my_domain}.my.salesforce.com/services/data/{auth.api_version}/sobjects/{input.sobject}/{input.record_id}
     input:
       - {name: sobject, type: data, required: true}
       - {name: record_id, type: data, required: true}
@@ -214,9 +216,6 @@ actions:
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
     idempotency: input.sobject + ':' + input.record_id
 experimental:
-  hosts_needed: 'a wildcard host (*.my.salesforce.com, *.sandbox.my.salesforce.com) or a host taken from an auth field, so a token may be sent to the org host'
-  refresh:
-    needs: 'a per-org token_url (login.salesforce.com or test.salesforce.com, or the org My Domain), and storing the instance_url of the token answer'
   composite_upsert:
     request: 'PATCH {instance}/services/data/{version}/composite/sobjects/{sObject}/{externalIdField} {"allOrNone": false, "records": [{"attributes": {"type": "Lead"}, "<externalIdField>": "...", ...}]}'
     note: 'up to 200 records; the answer is HTTP 200 with a list of {id, success, created, errors}, the Id field must be left out'

@@ -1,9 +1,6 @@
 # salesforce: Salesforce
 
-**BLOCKED until the kernel supports a per-org host.** Every Salesforce org has its own host (`<my-domain>.my.salesforce.com`,
-the `instance_url` of the token answer) and the kernel refuses to send a token to a host it cannot match against `hosts:`. The
-connector declares no `hosts:` and takes the host from the auth field `instance_host`; none of its actions work until `hosts:`
-accepts a wildcard or an auth-derived host. Status: **Spec**, checked only against synthetic fixtures.
+Every Salesforce org has its own My Domain host. `hosts:` carries the pattern `<my_domain>.my.salesforce.com` (up to 2 labels, so a sandbox such as `acme--uat.sandbox` fits), and the OAuth refresh goes to that org's My Domain token endpoint. **Requires the rangka-os release carrying contract 0082** (per-account hosts). The actions and the poll triggers can run once it is in. Still experimental: Outbound Messages (SOAP/XML) and the sObject Collections upsert. Status: **Spec**, checked only against synthetic fixtures.
 
 The developer.salesforce.com pages answered HTTP 403 to the research tool, so paths and answer shapes come from search-indexed
 doc pages and the stable REST API; confirm in a Developer Edition org.
@@ -22,11 +19,11 @@ doc pages and the stable REST API; confirm in a Developer Edition org.
 
 Outbound Messages (SOAP/XML) are experimental, and so is the sObject Collections upsert (200 records per call).
 
-## Setup for the owner (once unblocked)
+## Setup for the owner
 
 1. Setup > App Manager > New Connected App, OAuth scopes `api` and `refresh_token`. Note consumer key (and secret).
 2. Get an access token and refresh token with your own consent flow (the kernel does not run it). Paste both.
-3. `instance_host`: the `instance_url` without `https://`. `api_version`: for example `v62.0`.
+3. `my_domain` (fill it first; a key cannot be saved before it is set): only the My Domain name, without `https://` and without `.my.salesforce.com`: `acme` for `acme.my.salesforce.com`, `acme--uat.sandbox` for a sandbox `acme--uat.sandbox.my.salesforce.com`. `api_version`: for example `v62.0`. Changing `my_domain` later deletes the stored keys (they belong to the org they were entered for), so paste them again. Keys are saved for the org shown in the form. The token is refreshed at `https://<my_domain>.my.salesforce.com/services/oauth2/token`, so enable My Domain login for the connected app.
 4. For upsert, add a custom field marked External ID (for example `Rangka_Code__c`) on Lead, Contact and Opportunity.
 
 ## Mapping to the pipeline module
@@ -48,8 +45,6 @@ Ready-made mapping file (contract 0081): `rangka-apps/modules/pipeline/mappings/
 
 ## Needs from the kernel
 
-- A wildcard or auth-derived host (`*.my.salesforce.com`) so the token may be sent to the org host.
-- A per-org `token_url` (`login.salesforce.com`, `test.salesforce.com` for sandboxes, a My Domain) and storing `instance_url`.
 - Outbound Messages: XML request bodies, an XML SOAP Ack answer, and a check of a value inside the body.
 
 ## Sources
