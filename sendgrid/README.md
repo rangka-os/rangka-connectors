@@ -1,29 +1,30 @@
 # SendGrid
 
-Send email through the v3 Mail Send API. Events and inbound email wait for the kernel.
+Send email through the v3 Mail Send API and follow its Event Webhook.
 
-Status: Spec (send runs today; events and inbound parse are experimental).
+Status: Spec (send and the signed Event Webhook run; the Event Webhook requires the rangka-os release carrying contract 0086; Inbound Parse stays experimental).
 
 ## Covers
 
 - Action `send_email` (`POST /v3/mail/send`, Bearer API key). SendGrid documents no idempotency key; `message_ref` goes to
   `custom_args` and returns in every event. The answer is `202` with an empty body, so there is no output.
-- No trigger yet. Under `experimental`: `event_webhook` (trigger `email_event`, flags `delivered`, `bounced`, `complained`,
-  `opened`, `message_ref`) and `inbound_parse`.
+- Trigger `email_event` (webhook, ECDSA-verified; one event per element of SendGrid's array): `event_ref` (`sg_event_id`),
+  `message_ref`, `event`, `email`, `reason`, `status`, `timestamp` and the flags `delivered`, `bounced` (bounce or dropped),
+  `complained`, `opened`. The flags are email outcomes, not money.
+- Not covered: Inbound Parse (multipart, no signature: nothing proves the sender), under `experimental.inbound_parse`.
 
 ## Setup (owner)
 
 1. SendGrid > Settings > API Keys: create a key with Mail Send. Paste it in `api_key`; `api_host` is `api.sendgrid.com`
    (or `api.eu.sendgrid.com`). Verify the sender (Sender Authentication).
-2. `content` is a JSON list, text/plain first: `[{"type": "text/plain", "value": "..."}, {"type": "text/html", "value": "..."}]`.
+2. Event Webhook: Settings > Mail Settings > Event Webhook, HTTP POST URL `https://<your site>/hooks/<org>/sendgrid/email_event`, turn on
+   Signed Event Webhook and paste the **public key** it shows (base64) into `webhook_public_key` (not a secret). The kernel checks the
+   ECDSA P-256 signature over `timestamp + raw body` and refuses a timestamp more than 15 minutes off.
+3. `content` is a JSON list, text/plain first: `[{"type": "text/plain", "value": "..."}, {"type": "text/html", "value": "..."}]`.
 
 ## Needs from the kernel
 
-- **ECDSA signature**: the Event Webhook is signed over timestamp + raw body (P-256, headers
-  `X-Twilio-Email-Event-Webhook-Signature` and `-Timestamp`); not expressible. Until then no trigger exists (rule 11).
-- **Top-level JSON array body**: the Event Webhook posts an array of events; `for_each` only walks object paths.
-- **Inbound Parse**: posts multipart/form-data (`from`, `to`, `subject`, `text`, `html`, `headers`, `envelope`, ...), which the
-  hook refuses. Not available yet.
+- **Inbound Parse** has no signature, so it stays unverifiable; nothing else is needed beyond contract 0086.
 
 ## Sample payload (Event Webhook, a JSON array)
 

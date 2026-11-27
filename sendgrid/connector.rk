@@ -13,18 +13,20 @@
 # message_ref back. The kernel's `idempotency: input.message_ref` stops the same call being run twice; only 429 is retried.
 # Mail Send answers 202 with an empty body, so the action has no output.
 #
-# Event Webhook (not a trigger here, rule 11 and the kernel facts):
-# - SendGrid posts a JSON ARRAY of event objects (the 0.5 hook reads one JSON object, and for_each walks object paths, so
-#   it cannot split a top-level array), signed with ECDSA (P-256) in X-Twilio-Email-Event-Webhook-Signature over
-#   X-Twilio-Email-Event-Webhook-Timestamp + raw body: not expressible. Both go under experimental.event_webhook, with the
-#   flags it would emit once verified. OAuth 2.0 for the webhook is the other option SendGrid offers; not supported either.
-# - Inbound Parse posts multipart/form-data (the kernel refuses form bodies); under experimental.inbound_parse. SendGrid
-#   can post the raw MIME instead ("send raw"), still multipart.
+# Event Webhook (rangka-os contract 0086): SendGrid posts a JSON ARRAY of event objects (for_each '[]'), signed with ECDSA
+# (P-256, SHA-256) in X-Twilio-Email-Event-Webhook-Signature (base64 ASN.1 DER) over X-Twilio-Email-Event-Webhook-Timestamp + raw
+# body. verify.signature uses alg ecdsa-sha256 with the PUBLIC key the owner copies from SendGrid (webhook_public_key, base64
+# DER as SendGrid shows it, not a secret), signs "{header.X-Twilio-Email-Event-Webhook-Timestamp}{body.raw}" so the timestamp is
+# covered, and refuses one more than 15 minutes off. The whole array is signed (every event in it). Now that the trigger is
+# verified, delivered, bounced, complained and opened are real flags (email outcomes, not money). OAuth 2.0 for the webhook
+# is the other option SendGrid offers; not supported.
+# - Inbound Parse posts multipart/form-data with no signature of its own: `body: form` could read its text fields, but nothing
+#   would prove the sender, so it stays under experimental.inbound_parse.
 name: sendgrid
 label: {id: SendGrid}
 summary:
-  id: Kirim email lewat SendGrid; kejadian terkirim, pantul, keluhan, dibuka dan email masuk menunggu dukungan kernel.
-  en: Send email through SendGrid; delivery, bounce, complaint and open events and inbound email need kernel support first.
+  id: Kirim email lewat SendGrid dan pantau kejadian terkirim, pantul, keluhan dan dibuka. Email masuk belum bisa dipercaya.
+  en: Send email through SendGrid and follow delivery, bounce, complaint and open events. Inbound email is not verifiable yet.
 category: messaging
 icon: mail-send-line
 version: 0.1.0
@@ -45,44 +47,47 @@ auth:
       help: {id: 'api.sendgrid.com, atau api.eu.sendgrid.com untuk subuser regional EU'}
     - name: webhook_public_key
       label: {id: Kunci publik webhook (ECDSA)}
-      help: {id: 'Settings > Mail Settings > Event Webhook > Signature Verification. Belum dibaca kernel, lihat README'}
+      help: {id: 'Settings > Mail Settings > Event Webhook > Signature Verification (kunci publik, bukan rahasia)'}
 experimental:
-  # Not read by the kernel. Needs: ECDSA P-256 verification of base64 signature over timestamp + raw body with
-  # webhook_public_key (headers X-Twilio-Email-Event-Webhook-Signature and -Timestamp), a freshness window, and a
-  # for_each over a top-level JSON array.
-  event_webhook:
-    verify:
-      alg: ecdsa-p256-sha256
-      key: webhook_public_key
-      signature_header: X-Twilio-Email-Event-Webhook-Signature
-      timestamp_header: X-Twilio-Email-Event-Webhook-Timestamp
-      message: timestamp + raw body
-      max_age: 15m
-    trigger:
-      name: email_event
-      via: webhook
-      for_each: '[]'
-      emit:
-        # sg_event_id is unique per event (the docs advise it for deduplication)
-        event_ref: item.sg_event_id
-        message_ref: "'message_ref' in item ? item.message_ref : item.sg_message_id"
-        sg_message_id: item.sg_message_id
-        event: item.event
-        email: item.email
-        reason: "'reason' in item ? item.reason : null"
-        status: "'status' in item ? item.status : null"
-        timestamp: item.timestamp
-        delivered: "item.event == 'delivered'"
-        bounced: "item.event == 'bounce' || item.event == 'dropped'"
-        complained: "item.event == 'spamreport'"
-        opened: "item.event == 'open'"
-  # SendGrid sends events of every type to one URL, so one trigger would be right (rule 12).
+  # Not read by the kernel: Inbound Parse has no signature, so nothing proves the sender (a text-field read is possible with body: form).
   inbound_parse:
     webhook_body_encoding: multipart
     fields: [from, to, subject, text, html, headers, envelope, attachments, spam_score]
     trigger:
       name: email_received
       emit: {from: from, to: to, subject: subject, text: text, html: html}
+triggers:
+  # Settings > Mail Settings > Event Webhook: HTTP POST URL /hooks/<org>/sendgrid/email_event, enable Signed Event Webhook, copy the
+  # public key. SendGrid sends events of every type to one URL, so one trigger (rule 12): flows filter on `event`.
+  # https://www.twilio.com/docs/sendgrid/for-developers/tracking-events/event
+  - name: email_event
+    label: {id: Kejadian email SendGrid}
+    via: webhook
+    for_each: '[]'
+    verify:
+      signature:
+        header: X-Twilio-Email-Event-Webhook-Signature
+        message: '{header.X-Twilio-Email-Event-Webhook-Timestamp}{body.raw}'
+        alg: ecdsa-sha256
+        key: webhook_public_key
+        encoding: base64
+        timestamp: '{header.X-Twilio-Email-Event-Webhook-Timestamp}'
+        timestamp_format: unix
+        max_age: 15m
+    emit:
+      # sg_event_id is unique per event (the docs advise it for deduplication)
+      event_ref: item.sg_event_id
+      message_ref: "'message_ref' in item ? item.message_ref : item.sg_message_id"
+      sg_message_id: item.sg_message_id
+      event: item.event
+      email: item.email
+      reason: "'reason' in item ? item.reason : null"
+      status: "'status' in item ? item.status : null"
+      timestamp: item.timestamp
+      delivered: "item.event == 'delivered'"
+      bounced: "item.event == 'bounce' || item.event == 'dropped'"
+      complained: "item.event == 'spamreport'"
+      opened: "item.event == 'open'"
 actions:
   # https://www.twilio.com/docs/sendgrid/api-reference/mail-send/mail-send
   - name: send_email

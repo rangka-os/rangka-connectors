@@ -1,0 +1,23 @@
+{
+ "email_event.json": {
+  "event_ref": "contohEvt1",
+  "message_ref": "INV-2026-00007",
+  "delivered": true,
+  "bounced": false,
+  "complained": false,
+  "opened": false,
+  "reason": null
+ },
+ "email_event_bounce.json": {
+  "event_ref": "contohEvt2",
+  "message_ref": "contohMsg2.filter0001",
+  "bounced": true,
+  "delivered": false,
+  "status": "5.1.1",
+  "reason": "550 No such user"
+ },
+ "email_event_open.json": {
+  "opened": true,
+  "delivered": false
+ }
+}
