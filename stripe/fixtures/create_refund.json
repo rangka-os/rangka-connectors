@@ -1,0 +1,3 @@
+{"id": "re_contoh0001", "object": "refund", "amount": 1000, "charge": "ch_contoh0001", "currency": "usd",
+ "payment_intent": "pi_contoh0001", "reason": "requested_by_customer", "status": "succeeded",
+ "metadata": {"external_id": "RET-2026-00001"}}

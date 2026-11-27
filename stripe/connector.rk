@@ -1,12 +1,12 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
 # Stripe (international card and wallet payments): a PaymentIntent is created on the server, the customer pays in the
 # owner's own front end with the client_secret (Stripe.js or a mobile SDK), and Stripe sends an event for every change.
-# Refunds are made through the API (create_payment_intent and create_refund are experimental until the kernel sends form bodies). Docs: https://docs.stripe.com/api/payment_intents/create,
+# Refunds are made through the API (create_payment_intent and create_refund send form bodies, request.encoding: form, rangka-os contract 0083). Docs: https://docs.stripe.com/api/payment_intents/create,
 # https://docs.stripe.com/api/refunds/create, https://docs.stripe.com/webhooks, https://docs.stripe.com/currencies.
 #
 # Auth: the secret (or a restricted) API key as the Basic auth user name with an empty password, as in the docs' curl
-# examples (-u "sk_...:"). Test mode uses sk_test_ keys, same host. Requests are form-encoded (application/x-www-form-urlencoded)
-# with bracket keys for nested values (metadata[external_id]); responses are JSON.
+# examples (-u "sk_...:"). Test mode uses sk_test_ keys, same host. Requests are form-encoded (encoding: form; the kernel turns the nested maps into
+# bracket keys, metadata[external_id]); responses are JSON. Requires the rangka-os release carrying contract 0083.
 #
 # Amounts: Stripe takes and returns integers in the currency's smallest unit (https://docs.stripe.com/currencies#zero-decimal).
 # IDR is NOT zero-decimal at Stripe: it is a two-decimal currency (the same page gives its minimum as 0.50 IDR and its
@@ -34,7 +34,7 @@ summary:
   en: Take international card and wallet payments through Stripe, with refunds.
 category: payments
 icon: bank-card-line
-version: 0.1.0
+version: 0.2.0
 vendor: Stripe
 docs: https://docs.stripe.com/api
 money: true
@@ -123,80 +123,77 @@ actions:
       external_id: "'external_id' in data.object.metadata ? data.object.metadata.external_id : null"
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
     idempotency: input.event_id
+  # https://docs.stripe.com/api/payment_intents/create
+  - name: create_payment_intent
+    label: {id: Buat PaymentIntent Stripe}
+    request:
+      method: POST
+      url: https://api.stripe.com/v1/payment_intents
+      encoding: form
+      headers:
+        Idempotency-Key: '{input.idem_key}'
+      body:
+        amount: '{input.amount}'
+        currency: '{input.currency}'
+        automatic_payment_methods: {enabled: true}
+        metadata: {external_id: '{input.external_id}'}
+        description: '{input.description}'
+        receipt_email: '{input.receipt_email}'
+        customer: '{input.customer}'
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur penjualan, disimpan di metadata[external_id] dan kembali sebagai external_id'}}
+      - {name: amount, type: int, required: true, help: {id: 'Satuan terkecil mata uang: USD 1000 = 10,00 dolar; IDR di Stripe dua desimal, Rp 150.000 = 15000000; JPY 500 = 500 yen'}}
+      - {name: currency, type: data, required: true, help: {id: 'Kode ISO 4217 huruf kecil: usd, eur, idr, sgd ...'}}
+      - {name: description, type: data}
+      - {name: receipt_email, type: data}
+      - {name: customer, type: data, help: {id: 'ID Customer Stripe (cus_...), kalau sudah ada'}}
+      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan untuk PaymentIntent baru bagi faktur yang sama setelah yang lama dibatalkan'}}
+      # derived, leave it out: Stripe keeps an idempotency key 24 hours and errors when the same key comes with other parameters
+      - {name: idem_key, type: data, default: "input.external_id + ':' + string(input.amount) + ':' + input.currency + ':' + string(input.attempt)"}
+    output:
+      gateway_ref: id
+      status: status
+      amount: amount
+      currency: currency
+      # hand it to the customer's browser or app only (Stripe.js confirmPayment); never log or store it
+      client_secret: client_secret
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.idem_key
+  # https://docs.stripe.com/api/refunds/create
+  - name: create_refund
+    label: {id: Buat refund Stripe}
+    request:
+      method: POST
+      url: https://api.stripe.com/v1/refunds
+      encoding: form
+      headers:
+        Idempotency-Key: '{input.idem_key}'
+      body:
+        payment_intent: '{input.gateway_ref}'
+        amount: '{input.amount}'
+        reason: '{input.reason}'
+        metadata: {external_id: '{input.external_id}'}
+    input:
+      - {name: gateway_ref, type: data, required: true, help: {id: 'ID PaymentIntent yang sudah dibayar (pi_...)'}}
+      - {name: amount, type: int, help: {id: 'Satuan terkecil, sama seperti saat bayar. Kosong = sisa penuh. Tidak boleh melebihi sisa'}}
+      - {name: reason, type: data, help: {id: 'duplicate, fraudulent atau requested_by_customer'}}
+      - {name: external_id, type: data, help: {id: 'Nomor retur atau faktur, disimpan di metadata[external_id]'}}
+      - {name: attempt, type: int, default: '1', help: {id: 'Nomor refund ke-n untuk PaymentIntent yang sama (refund sebagian berulang)'}}
+      - {name: idem_key, type: data, default: "input.gateway_ref + ':refund:' + string(input.attempt)"}
+    output:
+      refund_ref: id
+      # pending, requires_action, succeeded, failed or canceled
+      status: status
+      amount: amount
+      currency: currency
+      gateway_ref: payment_intent
+      charge_id: charge
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.idem_key
 limits:
   rate: 100 requests per second live, 25 in a sandbox (global), 25 per second per endpoint
   note: {id: 'Kunci idempotensi disimpan 24 jam. Event dikirim ulang sampai 3 hari (live) dan boleh datang dua kali atau tidak berurutan: pakai event_ref'}
 experimental:
-  # Rule 14: Stripe's v1 API reads form-urlencoded only and the kernel sends JSON only, so these two actions cannot run
-  # today and are listed here, not under actions:. Unchanged otherwise.
-  actions:
-    # https://docs.stripe.com/api/payment_intents/create
-    - name: create_payment_intent
-      label: {id: Buat PaymentIntent Stripe}
-      request:
-        method: POST
-        url: https://api.stripe.com/v1/payment_intents
-        headers:
-          Content-Type: application/x-www-form-urlencoded
-          Idempotency-Key: '{input.idem_key}'
-        body:
-          amount: '{input.amount}'
-          currency: '{input.currency}'
-          'automatic_payment_methods[enabled]': 'true'
-          'metadata[external_id]': '{input.external_id}'
-          description: '{input.description}'
-          receipt_email: '{input.receipt_email}'
-          customer: '{input.customer}'
-      input:
-        - {name: external_id, type: data, required: true, help: {id: 'Nomor faktur penjualan, disimpan di metadata[external_id] dan kembali sebagai external_id'}}
-        - {name: amount, type: int, required: true, help: {id: 'Satuan terkecil mata uang: USD 1000 = 10,00 dolar; IDR di Stripe dua desimal, Rp 150.000 = 15000000; JPY 500 = 500 yen'}}
-        - {name: currency, type: data, required: true, help: {id: 'Kode ISO 4217 huruf kecil: usd, eur, idr, sgd ...'}}
-        - {name: description, type: data}
-        - {name: receipt_email, type: data}
-        - {name: customer, type: data, help: {id: 'ID Customer Stripe (cus_...), kalau sudah ada'}}
-        - {name: attempt, type: int, default: '1', help: {id: 'Naikkan untuk PaymentIntent baru bagi faktur yang sama setelah yang lama dibatalkan'}}
-        # derived, leave it out: Stripe keeps an idempotency key 24 hours and errors when the same key comes with other parameters
-        - {name: idem_key, type: data, default: "input.external_id + ':' + string(input.amount) + ':' + input.currency + ':' + string(input.attempt)"}
-      output:
-        gateway_ref: id
-        status: status
-        amount: amount
-        currency: currency
-        # hand it to the customer's browser or app only (Stripe.js confirmPayment); never log or store it
-        client_secret: client_secret
-      retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
-      idempotency: input.idem_key
-    # https://docs.stripe.com/api/refunds/create
-    - name: create_refund
-      label: {id: Buat refund Stripe}
-      request:
-        method: POST
-        url: https://api.stripe.com/v1/refunds
-        headers:
-          Content-Type: application/x-www-form-urlencoded
-          Idempotency-Key: '{input.idem_key}'
-        body:
-          payment_intent: '{input.gateway_ref}'
-          amount: '{input.amount}'
-          reason: '{input.reason}'
-          'metadata[external_id]': '{input.external_id}'
-      input:
-        - {name: gateway_ref, type: data, required: true, help: {id: 'ID PaymentIntent yang sudah dibayar (pi_...)'}}
-        - {name: amount, type: int, help: {id: 'Satuan terkecil, sama seperti saat bayar. Kosong = sisa penuh. Tidak boleh melebihi sisa'}}
-        - {name: reason, type: data, help: {id: 'duplicate, fraudulent atau requested_by_customer'}}
-        - {name: external_id, type: data, help: {id: 'Nomor retur atau faktur, disimpan di metadata[external_id]'}}
-        - {name: attempt, type: int, default: '1', help: {id: 'Nomor refund ke-n untuk PaymentIntent yang sama (refund sebagian berulang)'}}
-        - {name: idem_key, type: data, default: "input.gateway_ref + ':refund:' + string(input.attempt)"}
-      output:
-        refund_ref: id
-        # pending, requires_action, succeeded, failed or canceled
-        status: status
-        amount: amount
-        currency: currency
-        gateway_ref: payment_intent
-        charge_id: charge
-      retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
-      idempotency: input.idem_key
   # Not read by the kernel: the verify block of 0.5 cannot express Stripe's header (see README, Needs from the kernel).
   webhook_verify:
     header: Stripe-Signature
@@ -210,6 +207,3 @@ experimental:
     match: any v1 entry equals the expected value, constant-time, against every accepted version of the key
     tolerance_seconds: 300
     source: https://docs.stripe.com/webhooks (Verify manually)
-  # Stripe's v1 API reads application/x-www-form-urlencoded only; the request body above is written with Stripe's
-  # own bracket keys and must be sent encoded as a form, not as JSON.
-  request_body_encoding: form
