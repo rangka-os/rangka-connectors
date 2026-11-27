@@ -17,10 +17,21 @@
 #   transactions: X-SIGNATURE = base64 HMAC-SHA512(client secret, METHOD:path+query:accessToken:lowercase hex SHA-256(body):X-TIMESTAMP)
 #   notification: ShopeePay signs with RSA, the merchant verifies SHA256withRSA with ShopeePay's public key over
 #                 METHOD:full callback URL:lowercase hex SHA-256(raw body):X-TIMESTAMP
-# Webhook: register https://<site>/hooks/<org>/shopeepay/payment_notified as the notify URL in the ShopeePay merchant
-# portal. ShopeePay sends once, no retries, and wants {"responseCode":"2005600","responseMessage":"Successful"} after the
-# signature checked out. Until the kernel verifies RSA it refuses every notification (fails closed); get_status is the way to
-# read the money in the meantime (polling after create: 5 s, 10 s, 15 s ... up to 100 s, then every 5 min until expiry).
+# Webhook (rangka-os contract 0086): register https://<site>/hooks/<org>/shopeepay/payment_notified as the notify URL in the
+# ShopeePay merchant portal. ShopeePay signs the notification (SHA256withRSA, ShopeePay's public key in auth.shopeepay_public_key,
+# not a secret) over "POST:<callback URL>:<lower-case hex SHA-256 of the raw body>:<X-TIMESTAMP>". The notify-transaction-status
+# page says ShopeePay "uses full path including the domain for merchant's callbackURL", so the message uses {request.url}
+# (the site's auth.issuer, its PUBLIC https origin, plus the hook path), NOT {request.target} (DANA signs the relative path;
+# ShopeePay's page says the full URL: this was checked against the page on 28 Nov 2026). Set auth.issuer in system.rk to the
+# exact origin registered at ShopeePay. The timestamp is covered and a notification more than 15 minutes off is refused.
+# ShopeePay sends once, no retries, and its page wants {"responseCode":"2005600","responseMessage":"Successful"}; the kernel
+# answers every verified hook with its own 2xx and cannot send that body (a custom answer body is outside contract 0086), so
+# confirm in the sandbox that ShopeePay accepts a bare 200. A refused notification (401) is not retried either: get_status
+# stays the way to read the money (polling after create: 5 s, 10 s, 15 s ... up to 100 s, then every 5 min until expiry).
+# Now that the trigger is verified, paid (status 00) is a real flag; refunded and failed stay constant false because their status codes are
+# unconfirmed. Strict, as for every payment trigger: there is no
+# confirm: because the status call is a POST (confirm re-reads with a GET only); a flow that books money calls get_status
+# (idempotent) and books from that answer, using the notification as the trigger.
 # Idempotency: partnerReferenceNo is unique per order. A second page for the same invoice after the first expired uses
 # <invoice>~<attempt> (attempt 2 to 9, as midtrans); external_id drops the ending. gateway_ref is that partnerReferenceNo.
 # Paid only for latestTransactionStatus "00". The redirect back to the site is never proof of payment (ShopeePay says so).
@@ -93,14 +104,8 @@ experimental:
         X-SIGNATURE: '{signature}'
         X-PARTNER-ID: '{auth.client_id}'
         X-EXTERNAL-ID: '{request.numeric_id}'
-    notification:
-      alg: rsa-sha256
-      public_key: shopeepay_public_key
-      header: X-SIGNATURE
-      string_to_sign: '{request.method}:{request.url}:{request.body_sha256_hex}:{header.X-TIMESTAMP}'
-  # What payment_notified would emit once the kernel verifies the RSA signature
+  # Restore these on payment_notified once status 04 and 06 are confirmed against the Common Objects page itself
   emit:
-    paid: "latestTransactionStatus == '00'"
     refunded: "latestTransactionStatus == '04'"
     failed: "latestTransactionStatus == '06'"
 triggers:
@@ -114,14 +119,15 @@ triggers:
     label: {id: Notifikasi pembayaran ShopeePay}
     via: webhook
     verify:
-      # SHA256withRSA with ShopeePay's public key: the kernel ignores public_key, has no key, and so answers 401 (fails closed)
-      # until RSA verification lands (README, Needs from the kernel)
       signature:
         header: X-SIGNATURE
         alg: rsa-sha256
-        public_key: shopeepay_public_key
-        timestamp_header: X-TIMESTAMP
-        payload: '{request.method}:{request.url}:{request.body_sha256_hex}:{header.X-TIMESTAMP}'
+        key: shopeepay_public_key
+        encoding: base64
+        message: '{request.method}:{request.url}:{request.body_sha256_hex}:{header.X-TIMESTAMP}'
+        timestamp: '{header.X-TIMESTAMP}'
+        timestamp_format: rfc3339
+        max_age: 15m
     emit:
       gateway_ref: originalPartnerReferenceNo
       external_id: >-
@@ -136,9 +142,10 @@ triggers:
       paid_amount: "amount.value.replace('.00', '')"
       paid_amount_raw: amount.value
       status: latestTransactionStatus
-      # rule 11: unverifiable until the kernel checks ShopeePay's RSA signature, so never a money flag; the real
-      # expressions are under experimental.emit
-      paid: "false == true"
+      # verified by the RSA signature over the body hash. Only 00 (success) is documented in the notify and status pages; 04
+      # (refunded, reserved) and 06 (failed) were read only through a summary of Common Objects, so strict (a payment trigger)
+      # keeps refunded and failed constant false until the page itself is read (experimental.emit)
+      paid: "latestTransactionStatus == '00'"
       refunded: "false == true"
       failed: "false == true"
       channel: additionalInfo.paymentChannel

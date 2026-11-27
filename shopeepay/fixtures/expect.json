@@ -5,7 +5,7 @@
   "transaction_id": "2026112600000000001",
   "paid_amount": "150000",
   "status": "00",
-  "paid": false,
+  "paid": true,
   "refunded": false,
   "failed": false,
   "channel": 1,
