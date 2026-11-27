@@ -1,8 +1,9 @@
 # zendesk: Zendesk Support tickets
 
-**BLOCKED until the kernel supports a per-account host.** Every Zendesk account is at `https://<subdomain>.zendesk.com`; the
-connector declares no `hosts:`, so the kernel will refuse to send the API token. Status: **Spec**, checked against synthetic
-fixtures only (no Zendesk account).
+Every Zendesk account is at `https://<subdomain>.zendesk.com`; `hosts:` carries that pattern, so the API token goes only to
+the account entered in `subdomain`. **Requires the rangka-os release carrying contract 0082** (per-account hosts). Status:
+**Spec**, checked against synthetic fixtures only (no Zendesk account). Still experimental: the webhook signature and a built
+`<email>/token` Basic user name.
 
 ## What it covers
 
@@ -27,11 +28,13 @@ Zendesk has no idempotency key for ticket creation: creates retry on 429 only.
 2. Build the pasted credential without typing the token on a command line (it would stay in shell history). Run this, type the
    email as `you@example.com/token` at the first prompt and the token at the second, then clear the terminal:
    `read -rs U; read -rs P; printf '%s:%s' "$U" "$P" | base64 -w0; unset U P`
-3. Fill `subdomain` and paste the output into `basic_credentials`.
+3. Fill `subdomain` with the account name only (`toko-contoh` for `toko-contoh.zendesk.com`, no `https://`, no `.zendesk.com`)
+   and paste the output into `basic_credentials`. Fill `subdomain` first: a key cannot be saved before the account is set.
+4. Changing `subdomain` later deletes the stored keys (they belong to the account they were entered for), so paste the
+   credential again. Keys are saved for the account shown in the form.
 
 ## Needs from the kernel
 
-- **Per-account host (blocks the connector)**: `*.zendesk.com` or an auth-derived host in `hosts:` (`experimental.hosts_needed`).
 - **Basic auth with a built user name** `<email>/token` (`experimental.basic_user`).
 - **Webhook signature** (no webhook trigger is declared, rule 11): Zendesk sends `X-Zendesk-Webhook-Signature` =
   base64(HMAC-SHA256(secret, timestamp header + raw body)) with the timestamp in `X-Zendesk-Webhook-Signature-Timestamp`.

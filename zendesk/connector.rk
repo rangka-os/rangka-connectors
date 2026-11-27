@@ -9,10 +9,9 @@
 #   webhook signature  https://developer.zendesk.com/documentation/webhooks/verifying/
 #   API token auth     https://developer.zendesk.com/api-reference/introduction/security-and-auth/#api-token
 #
-# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-ACCOUNT HOST: every Zendesk account lives at https://<subdomain>.zendesk.com and
-# there is no shared API host. The kernel matches a request host exactly against hosts: and refuses to send a secret to a
-# host it cannot match, so this connector declares NO hosts: (same gap as infobip and azure_blob, see
-# experimental.hosts_needed). The owner enters the subdomain as the auth field subdomain.
+# Account host: every Zendesk account lives at https://<subdomain>.zendesk.com. hosts: lists that pattern (rangka-os contract
+# 0082), so the kernel sends the API token only to the one account the owner entered in the auth field subdomain. Changing
+# subdomain deletes the stored keys; they are saved for the account shown. Needs the rangka-os release carrying contract 0082.
 #
 # Auth: API token, Basic with the user name `<email>/token` and the token as password. The kernel's basic auth cannot build
 # `<email>/token:<token>` itself, so the owner pastes base64("<email>/token:<api_token>") into basic_credentials and the
@@ -32,20 +31,22 @@
 name: zendesk
 label: {id: Zendesk}
 summary:
-  id: Buat tiket dari faktur atau pesanan, balas, baca status dan pantau perubahan tiket Zendesk. Belum bisa jalan karena host per akun.
-  en: Open tickets from an invoice or order, reply, read status and watch ticket changes in Zendesk. Blocked by the per-account host.
+  id: Buat tiket dari faktur atau pesanan, balas, baca status dan pantau perubahan tiket Zendesk.
+  en: Open tickets from an invoice or order, reply, read status and watch ticket changes in Zendesk.
 category: operations
 icon: customer-service-2-line
 version: 0.1.0
 vendor: Zendesk
 docs: https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/
+hosts:
+  - '{auth.subdomain}.zendesk.com'
 auth:
   type: token
   fields:
     - name: subdomain
       label: {id: Subdomain Zendesk, en: Zendesk subdomain}
       required: true
-      help: {id: 'Bagian depan alamat Zendesk, mis. toko-contoh untuk toko-contoh.zendesk.com (tanpa https://)'}
+      help: {id: 'Hanya nama akun. Contoh: toko-contoh untuk toko-contoh.zendesk.com. Tanpa https://. Mengubahnya menghapus kunci tersimpan.'}
     - name: basic_credentials
       label: {id: Kredensial API (base64), en: API credentials (base64)}
       secret: true
@@ -172,7 +173,6 @@ limits:
   rate: 'incremental export 10 per menit; update tiket 30 per 10 menit per pengguna dan tiket (angka Zendesk)'
   note: {id: 'Tanpa kunci idempotensi: pembuatan tiket hanya dicoba ulang pada 429'}
 experimental:
-  hosts_needed: a wildcard (*.zendesk.com) or an auth-derived host in hosts:, because every account has its own subdomain
   basic_user: Basic auth with the user name "<email>/token" built from two auth fields (replaces the pasted basic_credentials)
   webhook_verify:
     # https://developer.zendesk.com/documentation/webhooks/verifying/
