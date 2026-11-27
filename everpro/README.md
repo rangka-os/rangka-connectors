@@ -10,13 +10,17 @@ Triggers (one URL each, as Everpro takes a URL per callback): `tracking_updated`
 ## Setup for the owner
 
 1. Everpro gives the client key, client secret, the production host and the callback key at onboarding (contact Everpro). Sandbox host: `client-api-sandbox.everpro.id`.
-2. Get a token with `POST /auth/v1/token` (`client_key`, `client_secret`); enter it as the access token. It lives 24 hours.
+2. Enter `client_key` and `client_secret` (and `api_host`). Leave `access_token` and `expires_at` empty: the kernel posts the JSON
+   `{client_key, client_secret}` to `https://<api_host>/auth/v1/token`, reads `data.token` and `data.expires` (24 hours) and
+   renews the token itself. Requires the rangka-os release carrying contract 0084 (OAuth2 grants).
 3. Everpro dashboard > Pengaturan > Konfigurasi: set the callback URLs `/hooks/<org>/everpro/tracking_updated` and `/hooks/<org>/everpro/awb_assigned`. If the dashboard offers a single callback URL, register `tracking_updated` only (it carries the status flags). The last mile URL (`/hooks/<org>/everpro/last_mile`, JNE, JNT, SiCepat, SAP, IDX only) is set by Everpro Support.
 4. Enter the callback key (header `x-everpro-key`) as the callback key; the triggers compare it.
 
 ## Needs from the kernel
 
-- Token exchange: the Bearer token comes from `POST /auth/v1/token` and expires daily. Until the kernel can run that exchange (`experimental.token_exchange`), the owner must paste a fresh token every day.
+- Nothing for the token. Only the sandbox host is in `hosts:` because it is the only one the docs name: add the production
+  host Everpro gives you to `hosts:` before going live.
+- `data.expires` has no unit in the docs; it is read as seconds (86400 is the documented 24 hour life).
 
 ## To confirm on a sandbox
 
