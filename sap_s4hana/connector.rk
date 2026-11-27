@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
 # SAP S/4HANA Cloud (Public Edition), head-office books that an outlet/POS layer feeds. WHAT RUNS TODAY is two reads over
 # OData V2: business partners (API_BUSINESS_PARTNER) and journal entry line items (API_JOURNALENTRYITEMBASIC_SRV). Everything
-# that writes is under experimental (see below). Even the reads are BLOCKED until the kernel accepts a per-tenant host.
+# that writes is under experimental (see below). The reads run once the rangka-os release carrying contract 0082 is in (per-tenant host).
 #
 # Docs (SAP's own Business Accelerator Hub pages are a JavaScript app that WebFetch could not read, 27 Nov 2026; the facts
 # below come from SAP Knowledge Base Articles and SAP Community blogs found by search, each named, and are to confirm on
@@ -23,10 +23,11 @@
 #                       HEAD, send it back on the POST with the SAME session cookies); one SAP KBA (3475617, C4C-tagged) says a
 #                       communication-arrangement user gets no token and needs none: confirm on your tenant.
 #
-# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-TENANT HOST: each tenant has its own host (<tenant>-api.s4hana.cloud.sap, entered as
-# the auth field api_host). The kernel matches a request host exactly against hosts: and refuses to send a secret to a host it
-# cannot match (render.go allowedHosts), so hosts: is left out and the credentials are refused until an auth-derived host is
-# accepted (experimental.hosts_needed). Same situation as woocommerce and dynamics_365.
+# Account host: each tenant has its own host, <tenant>-api.s4hana.cloud.sap. hosts: lists that pattern (rangka-os contract
+# 0082), and the owner enters only the tenant part (for example my123456) as the auth field tenant, so the kernel sends the
+# credentials only to that tenant. Changing tenant deletes the stored keys; they are saved for the tenant shown. Needs the
+# rangka-os release carrying contract 0082. A tenant still on <tenant>-api.s4hana.ondemand.com is not covered: it needs
+# another URL suffix (a second connector variant).
 #
 # Auth: Basic with the communication user of a communication arrangement. auth.type basic would send the first secret as user
 # with an EMPTY password (render.go), so this connector uses token and a header Authorization: Basic {auth.basic_credentials},
@@ -47,13 +48,15 @@ icon: building-4-line
 version: 0.1.0
 vendor: SAP
 docs: https://api.sap.com/products/SAPS4HANACloud/apis/all
+hosts:
+  - '{auth.tenant}-api.s4hana.cloud.sap'
 auth:
   type: token
   fields:
-    - name: api_host
-      label: {id: Host API tenant}
+    - name: tenant
+      label: {id: Tenant SAP, en: SAP tenant}
       required: true
-      help: {id: 'Contoh contoh-api.s4hana.cloud.sap, dari Communication Arrangement (Service URL), tanpa https://'}
+      help: {id: 'Hanya bagian depan, tanpa -api.s4hana.cloud.sap. Contoh: my123456. Mengubahnya menghapus kunci tersimpan.'}
     - name: basic_credentials
       label: {id: Kredensial Basic (base64 user:password)}
       secret: true
@@ -66,7 +69,7 @@ actions:
     label: {id: Daftar mitra bisnis}
     request:
       method: GET
-      url: https://{auth.api_host}/sap/opu/odata/sap/API_BUSINESS_PARTNER/A_BusinessPartner
+      url: https://{auth.tenant}-api.s4hana.cloud.sap/sap/opu/odata/sap/API_BUSINESS_PARTNER/A_BusinessPartner
       headers:
         Authorization: 'Basic {auth.basic_credentials}'
         Accept: application/json
@@ -90,7 +93,7 @@ actions:
     label: {id: Daftar baris jurnal}
     request:
       method: GET
-      url: https://{auth.api_host}/sap/opu/odata/sap/API_JOURNALENTRYITEMBASIC_SRV/A_JournalEntryItemBasic
+      url: https://{auth.tenant}-api.s4hana.cloud.sap/sap/opu/odata/sap/API_JOURNALENTRYITEMBASIC_SRV/A_JournalEntryItemBasic
       headers:
         Authorization: 'Basic {auth.basic_credentials}'
         Accept: application/json
@@ -111,9 +114,8 @@ actions:
 limits:
   note: {id: 'SAP menyarankan paling banyak 100 dokumen (rata-rata 2-3 baris) per panggilan Journal Entry - Post sinkron (SOAP, belum didukung)'}
 experimental:
-  hosts_needed: 'an auth-derived host in hosts: (the api_host auth field), because every tenant has its own <tenant>-api.s4hana.cloud.sap host'
   auth:
-    client_credentials: 'OAuth 2.0 per communication arrangement (token service URL and client from its OAuth 2.0 Details); the kernel does not run client credentials and token_url cannot be per tenant'
+    client_credentials: 'OAuth 2.0 per communication arrangement (token service URL and client from its OAuth 2.0 Details); the kernel does not run client credentials and the token URL is per tenant (a tenant pattern in auth.token_url is now allowed, not wired here)'
     basic_password: 'auth.type basic sends an empty password; Authorization: Basic <base64> is built by the owner instead'
   csrf:
     needed_for: 'every POST, PATCH, PUT and DELETE on OData V2 services (create or change a business partner), unless the tenant sends none to communication users'
@@ -121,7 +123,7 @@ experimental:
     needs: 'a fetch-then-send step with cookie carry-over in one call; the kernel makes one request per action'
   actions:
     create_business_partner:
-      request: 'POST https://<api_host>/sap/opu/odata/sap/API_BUSINESS_PARTNER/A_BusinessPartner, body {BusinessPartnerCategory, FirstName, LastName, ...} with the customer role added through to_Customer'
+      request: 'POST https://<tenant>-api.s4hana.cloud.sap/sap/opu/odata/sap/API_BUSINESS_PARTNER/A_BusinessPartner, body {BusinessPartnerCategory, FirstName, LastName, ...} with the customer role added through to_Customer'
       blocked_by: csrf
     post_journal_entry:
       protocol: 'SOAP 1.1 over HTTPS, scenario SAP_COM_0002, WSDL downloaded from the communication arrangement (Inbound Services)'

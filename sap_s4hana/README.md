@@ -1,12 +1,12 @@
 # sap_s4hana: SAP S/4HANA Cloud (Public Edition)
 
-**BLOCKED until the kernel supports a per-tenant host (`<tenant>-api.s4hana.cloud.sap`); writes also need a CSRF fetch-then-post step and SOAP/XML bodies (see Needs from the kernel). Nothing runs today.**
+`hosts:` carries the pattern `<tenant>-api.s4hana.cloud.sap`, so the credentials go only to the tenant entered in `tenant`. **Requires the rangka-os release carrying contract 0082** (per-account hosts). The two reads can run once it is in; writes still need a CSRF fetch-then-post step and SOAP/XML bodies (see Needs from the kernel).
 
-Status: **Spec, partly experimental.** Two reads are declared and checked against synthetic fixtures. They are **BLOCKED** until the kernel accepts a per-tenant host. Posting a journal entry is SOAP and not supported. Category finance, icon `building-4-line`. Use case: Rangka is the outlet/POS layer feeding the head-office ERP.
+Status: **Spec, partly experimental.** Two reads are declared and checked against synthetic fixtures. They run once the release carrying contract 0082 is in. Posting a journal entry is SOAP and not supported. Category finance, icon `building-4-line`. Use case: Rangka is the outlet/POS layer feeding the head-office ERP.
 
-## What would run once a per-tenant host is allowed (nothing runs today)
+## What runs (needs the release carrying contract 0082)
 
-| | Name | Call (`https://<api_host>/sap/opu/odata/sap/...`, OData V2, `Authorization: Basic`) |
+| | Name | Call (`https://<tenant>-api.s4hana.cloud.sap/sap/opu/odata/sap/...`, OData V2, `Authorization: Basic`) |
 | --- | --- | --- |
 | Action | `list_business_partners {filter, top, skip}` | `API_BUSINESS_PARTNER/A_BusinessPartner` |
 | Action | `list_journal_entry_items {filter, top, skip}` | `API_JOURNALENTRYITEMBASIC_SRV/A_JournalEntryItemBasic` |
@@ -20,12 +20,11 @@ Journal posting in S/4HANA Cloud Public Edition is, as far as public sources sho
 ## Setup for the owner
 
 1. In the Communication Arrangements app, create a communication system and a communication user (user name and password), then arrangements for `SAP_COM_0008` (business partners) and the scenario that exposes `API_JOURNALENTRYITEMBASIC_SRV` (find it on the API's hub page, "Communication Scenario").
-2. Fill `api_host` with the host of the arrangement's Service URL (`<tenant>-api.s4hana.cloud.sap`, no `https://`).
+2. Fill `tenant` first (a key cannot be saved before it is set) with the front of the host of the arrangement's Service URL: for `my123456-api.s4hana.cloud.sap` enter `my123456` (no `https://`, no `-api.s4hana.cloud.sap`). Changing `tenant` later deletes the stored keys (they belong to the tenant they were entered for), so paste them again. Keys are saved for the tenant shown in the form. A tenant on `-api.s4hana.ondemand.com` is not covered.
 3. `basic_credentials` = base64 of `user:password`. Do not type the password into a command line (it lands in shell history): run `read -rs U; read -rs P; printf '%s:%s' "$U" "$P" | base64 -w0; unset U P` (type user, Enter, password, Enter), paste the output, then clear the terminal (`clear`, and the scrollback), or use a password manager that can base64-encode.  The kernel's `basic` auth sends an empty password, hence this field.
 
 ## Needs from the kernel
 
-- **Per-tenant host** (blocks everything): `hosts:` is left out; an auth-derived host is needed (as `woocommerce`, `dynamics_365`).
 - **CSRF fetch-then-post** for writes (business partner create/update): `X-CSRF-Token: Fetch` on a GET/HEAD, then the token and the same session cookies on the POST. One SAP KBA (C4C-tagged) says communication-arrangement users get no token and need none; unverified for S/4HANA. Not implemented.
 - **SOAP/XML bodies** for `Journal Entry - Post` (sync and async); the kernel JSON-marshals every body.
 - **OAuth 2.0 client credentials** from the arrangement's OAuth 2.0 Details (token service URL per tenant); SAP says inbound OAuth support is API-specific.
