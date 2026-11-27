@@ -1,11 +1,10 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
-# Amazon SES: send email through the SES v2 API and follow send events. NOTHING here runs on the 0.5 kernel today:
-# - the v2 API needs AWS Signature Version 4 (HMAC chain over canonical request, date, region, service), which
-#   `auth.sign` cannot express; the send action is therefore declared under experimental;
-# - events arrive through Amazon SNS (SES event destination > SNS topic > HTTPS subscription). SNS signs every message
+# Amazon SES: send email through the SES v2 API and follow send events.
+# - `send_email` runs on a rangka-os release that carries contract 0077 (`auth.sign` alg aws-sigv4, service ses).
+# - Events arrive through Amazon SNS (SES event destination > SNS topic > HTTPS subscription). SNS signs every message
 #   with an X.509 certificate (RSA, SigningCertURL, SignatureVersion 1 or 2) and the subscription must be confirmed by a
-#   GET to SubscribeURL: no asymmetric verification, no outbound confirm GET from a webhook (rule 11).
-# What works today: SES SMTP through the `email` connector (see README), which sends but reports no events.
+#   GET to SubscribeURL: no asymmetric verification, no outbound confirm GET from a webhook (rule 11). The trigger stays
+#   under experimental.
 # Docs: https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_SendEmail.html (send; POST /v2/email/outbound-emails),
 # https://docs.aws.amazon.com/ses/latest/dg/event-publishing-retrieving-sns-contents.html (event JSON),
 # https://docs.aws.amazon.com/sns/latest/dg/sns-verify-signature-of-message.html (SNS signature),
@@ -18,14 +17,24 @@
 name: amazon_ses
 label: {id: Amazon SES}
 summary:
-  id: Kirim email lewat Amazon SES. API v2 dan kejadian SNS menunggu dukungan kernel; SMTP SES jalan lewat konektor email.
-  en: Send email through Amazon SES. The v2 API and SNS events need kernel support; SES SMTP works through the email connector.
+  id: Kirim email lewat Amazon SES API v2 (SigV4, butuh rangka-os dengan kontrak 0077). Kejadian SNS menunggu dukungan kernel.
+  en: Send email through the Amazon SES v2 API (SigV4, needs the rangka-os release carrying contract 0077). SNS events need kernel support.
 category: messaging
 icon: mail-send-line
-version: 0.1.0
+version: 0.2.0
 vendor: Amazon Web Services
 docs: https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_SendEmail.html
-hosts: [email.ap-southeast-1.amazonaws.com]
+# Every region the owner may pick must be listed: a host this list lacks is refused at send time (0077 section 4).
+hosts:
+  - email.ap-southeast-1.amazonaws.com
+  - email.ap-southeast-2.amazonaws.com
+  - email.ap-southeast-3.amazonaws.com
+  - email.ap-south-1.amazonaws.com
+  - email.ap-northeast-1.amazonaws.com
+  - email.us-east-1.amazonaws.com
+  - email.us-west-2.amazonaws.com
+  - email.eu-west-1.amazonaws.com
+  - email.eu-central-1.amazonaws.com
 auth:
   type: hmac
   fields:
@@ -40,7 +49,11 @@ auth:
     - name: region
       label: {id: Region}
       required: true
-      help: {id: 'Misalnya ap-southeast-1 (Singapura)'}
+      help: {id: 'ap-southeast-1 (Singapura), ap-southeast-3 (Jakarta), atau region lain di README'}
+    - name: session_token
+      label: {id: Session token}
+      secret: true
+      help: {id: 'Hanya untuk kredensial sementara (STS). Kosongkan untuk IAM user biasa'}
     - name: from_address
       label: {id: Alamat pengirim}
       required: true
@@ -48,34 +61,40 @@ auth:
     - name: configuration_set
       label: {id: Configuration set}
       help: {id: 'Yang punya event destination SNS, agar kejadian terkirim dan pantul dikirim'}
-experimental:
-  # Not read by the kernel. Needs AWS SigV4 for service ses in {auth.region}: canonical request over method, path, query,
-  # signed headers (host, x-amz-date, content-type) and SHA-256 of the body, string to sign with the credential scope
-  # <date>/<region>/ses/aws4_request, signing key chain of four HMAC-SHA256 steps from secret_access_key, header
-  # Authorization: AWS4-HMAC-SHA256 Credential=..., SignedHeaders=..., Signature=<hex>.
   sign:
     alg: aws-sigv4
     service: ses
-    region: auth.region
-    key_id: auth.access_key_id
-    secret: secret_access_key
-  actions:
-    - name: send_email
-      request:
-        method: POST
-        url: https://email.{auth.region}.amazonaws.com/v2/email/outbound-emails
-        headers: {Content-Type: application/json}
-        body:
-          FromEmailAddress: '{auth.from_address}'
-          Destination: {ToAddresses: '{input.to}'}
-          Content:
-            Simple:
-              Subject: {Data: '{input.subject}'}
-              Body: {Text: {Data: '{input.text}'}, Html: {Data: '{input.html}'}}
-          ConfigurationSetName: '{auth.configuration_set}'
-          EmailTags: [{Name: message_ref, Value: '{input.message_ref}'}]
-      output: {message_id: MessageId}
-      idempotency: input.message_ref
+    region: '{auth.region}'
+    key_id: access_key_id
+    key: secret_access_key
+    session_token: session_token
+actions:
+  - name: send_email
+    label: {id: Kirim email}
+    # https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_SendEmail.html (POST /v2/email/outbound-emails)
+    input:
+      - {name: to, label: {id: Kepada}, required: true, help: {id: Daftar alamat penerima}}
+      - {name: subject, label: {id: Subjek}, required: true}
+      - {name: text, label: {id: Isi (teks)}, help: {id: 'Isi text atau html, atau keduanya'}}
+      - {name: html, label: {id: Isi (HTML)}}
+      - {name: message_ref, label: {id: Referensi pesan}, required: true, help: {id: 'Dikirim sebagai tag message_ref dan muncul di kejadian SES'}}
+    request:
+      method: POST
+      url: https://email.{auth.region}.amazonaws.com/v2/email/outbound-emails
+      body:
+        FromEmailAddress: '{auth.from_address}'
+        Destination: {ToAddresses: '{input.to}'}
+        Content:
+          Simple:
+            Subject: {Data: '{input.subject}'}
+            Body: {Text: {Data: '{input.text}'}, Html: {Data: '{input.html}'}}
+        ConfigurationSetName: '{auth.configuration_set}'
+        EmailTags: [{Name: message_ref, Value: '{input.message_ref}'}]
+    output: {message_id: MessageId}
+    idempotency: input.message_ref
+    # SendEmail has no client token: a retry could send twice, so only a throttle (429) is retried.
+    retry: {max: 3, backoff: exponential, on: [429]}
+experimental:
   # SNS posts Content-Type text/plain with a JSON body (the 0.5 hook reads JSON; the type is fine, the signature is the gap).
   # Needs: RSA verification with the certificate at SigningCertURL (https, host sns.<region>.amazonaws.com, then cached),
   # SignatureVersion 1 (SHA1) and 2 (SHA256) over the canonical "Key\nValue\n" string for Notification and
