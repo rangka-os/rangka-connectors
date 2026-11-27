@@ -2,7 +2,7 @@
 
 Status: **Spec**, no Gadjian account used, synthetic fixtures shaped like the Postman sample answers. Needs an app registered with
 Gadjian first (below). Open questions: the API host `api.gadjian.com` is not named in any Gadjian document (it answers like the API; confirm with
-Gadjian), and whether Gadjian accepts the kernel's form-encoded token refresh (see Auth).
+Gadjian), and the field names of the token answer (see Auth).
 
 ## What exists
 
@@ -85,21 +85,17 @@ Rules for flows:
 1. Email **developer@gadjian.com** (the vendor's address named in the collection's authorization text) and describe how the app will use
    the API. An application "must be signed up first". Ask for the client id and secret, the base URL, the redirect URI and the scopes for
    employees, payroll and attendance (the scope names are not in the collection), and which grant applies to your account.
-2. Get a token with the **authorization code** grant: `POST /oauth/token` with `grant_type`, `client_id`, `client_secret`, `code`,
-   `redirect_uri`. A Gadjian admin approves the app first. Paste the `access_token` and `refresh_token` of the answer into the connector.
-   Never type the client secret or a token on a command line; use the Rangka connector form.
-3. The kernel refreshes before a call only when no access token is stored or a stored `expires_at` is near (it saves one after
-   each refresh); it never refreshes on a 401. The pasted access token has no stored expiry, so it is used until Gadjian refuses
-   it; that call fails, and the owner pastes a fresh pair (the stored expiry exists only after a kernel refresh). The refresh uses `grant_type=refresh_token` at `https://api.gadjian.com/oauth/token`. **Unconfirmed:** the
-   collection shows the refresh request as a JSON body (`refresh_token`, `grant_type`) and the kernel sends a form-urlencoded body with
-   `client_id` and `client_secret`; whether Gadjian accepts that, and how long an access token lives, are not documented. If a refresh
-   fails the connector shows "needs auth" and the owner pastes a new token pair.
+2. Enter `client_id` and `client_secret` in the connector (use the Rangka connector form, never a command line), and `access_token` /
+   `expires_at` stay empty. The connector uses the **client credentials** grant ("within company scopes"): the kernel posts the JSON
+   `{client_id, client_secret, grant_type: client_credentials}` to `https://api.gadjian.com/oauth/token` and renews the token itself.
+   Requires the rangka-os release carrying contract 0084 (OAuth2 grants). A connector holds one grant, so the authorization-code
+   route (a pasted access and refresh token) is no longer offered here; ask Gadjian that your app is allowed client credentials.
+3. **Unconfirmed:** the collection shows no answer for the client-credentials request, so the kernel reads the RFC names
+   `access_token` and `expires_in`; no token lifetime is documented (without `expires_in` the token is used until Gadjian answers
+   401, then replaced). If the answer differs, `token_response` in `connector.rk` is the one line to change.
 
 ## Needs from the kernel
 
-- **Client credentials grant** (the collection offers it "within company scopes"): the kernel's `oauth2` cannot fetch a token from a client
-  id and secret. Written under `experimental.oauth`. Until then use the authorization-code route above.
-- A JSON-bodied token refresh, if Gadjian turns out to refuse form-urlencoded (see Auth, step 3).
 - Nothing else: all actions are plain JSON requests.
 
 ## Sources

@@ -7,12 +7,13 @@
 # Base URL: the collection writes {{base_url}} and never publishes its value. https://api.gadjian.com is the host this
 # connector uses: it answers 401 JSON on /me and /oauth/token without credentials on 27 Nov 2026, but no document names it, so the
 # README tells the owner to confirm it with developer@gadjian.com when registering the app.
-# Auth: OAuth 2.0, POST /oauth/token (JSON body in every example) with three grants: authorization_code (client_id, client_secret,
-# code, redirect_uri), refresh_token (refresh_token) and client_credentials (client_id, client_secret; "company scopes").
-# Only the authorization code and refresh grants fit the kernel's oauth2: the owner pastes the access and refresh token, the
-# kernel refreshes at auth.token_url. Unconfirmed: the collection shows refresh as a JSON body without client_id, and the
-# kernel posts form-urlencoded with client_id (and client_secret); whether the server accepts that is untested, and no token
-# lifetime is documented. Client credentials has no kernel route (no token fetch with client id and secret): experimental.auth.
+# Auth: OAuth 2.0, POST /oauth/token (JSON body in every example) with three grants: authorization_code, refresh_token and
+# client_credentials ({client_id, client_secret, grant_type}; "company scopes", the Postman collection read on 28 Nov 2026).
+# This connector uses client_credentials: the kernel fetches and renews the token itself (contract 0084, token_body json)
+# and the owner enters the app's id and secret only. One connector holds one grant, so the authorization-code path (an
+# owner-pasted access and refresh token) is dropped here. Unconfirmed: the collection shows no answer, so the field names
+# access_token and expires_in are assumed (RFC 6749), and no token lifetime is documented (an answer without expires_in
+# means the token is used until a 401, then replaced).
 # An app must be registered first: "reach us at developer@gadjian.com and describe how you will use our API" (collection text).
 # Envelope: {status: "ok", code: 200, data: ...}; errors {status: "error", code, message}; 401 token missing or expired, 402
 # Gadjian subscription expired, 403 scope missing.
@@ -33,7 +34,9 @@ docs: https://documenter.getpostman.com/view/283570/S17uv7xa
 hosts: [api.gadjian.com]
 auth:
   type: oauth2
+  grant: client_credentials
   token_url: https://api.gadjian.com/oauth/token
+  token_body: json
   fields:
     - name: client_id
       label: {id: Client ID aplikasi}
@@ -46,12 +49,12 @@ auth:
     - name: access_token
       label: {id: Access token}
       secret: true
-      required: true
-      help: {id: 'Dari POST /oauth/token (grant authorization_code) setelah admin Gadjian menyetujui. Lama berlaku tidak dijelaskan di dokumentasi'}
-    - name: refresh_token
-      label: {id: Refresh token}
-      secret: true
-      help: {id: 'Dari jawaban POST /oauth/token yang sama'}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel; jangan diisi'}
+    - name: expires_at
+      label: {id: Berlaku sampai}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel'}
 triggers: []
 actions:
   # GET /v2/employees (collection: GET list of employee). Query by the collection text: jobtitle (id_jobtitle from /filters/jobtitle),
@@ -301,12 +304,7 @@ actions:
     retry: {max: 3, backoff: exponential, on: [429]}
     idempotency: input.change_ref
 experimental:
-  # Not read by the kernel. Client-credentials token ("use this method of authorization if you want to use Gadjian Open API
-  # feature within company scopes"): the kernel's oauth2 cannot fetch a token from client id and secret (README "Needs from the kernel").
-  oauth:
-    grant: client_credentials
-    token_url: https://api.gadjian.com/oauth/token
-    body: {client_id: '{auth.client_id}', client_secret: '{auth.client_secret}', grant_type: client_credentials}
+  # Not read by the kernel.
   # Documented in the collection but not specified here: GET /me (admin object for client credentials, employee object for the
   # password grant: carries KTP, address, bank account), GET /v2/employees/auto_suggest (a v1 path in the example), PUT
   # /v2/employees/{idk}/file (document upload, base64 data URI in JSON, type cv/transkrip/ktp/other) and
