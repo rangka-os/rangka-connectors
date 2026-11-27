@@ -22,7 +22,7 @@
 # was still refused by the bot filter, so those pages stay unread. First thing to check: v2.0 of account-inquiry-internal
 # and the current transfer-intrabank path and fields, before any real call.
 # Sandbox host https://sandbox.partner.api.bri.co.id (read). The production host is not on the page read: confirm it with
-# BRI (partner.api.bri.co.id is the one BRI uses elsewhere) and set api_host.
+# BRI (partner.api.bri.co.id is the one BRI uses elsewhere) and set it as the production api_host of environments:.
 #
 # Not covered, with the reason: bank statement (v2.x, POST snap/v2.0/bank-statement per search results), interbank
 # transfer, transaction status and BRIVA (VA) pages could not be read, so no path or field is guessed; each is listed in
@@ -42,13 +42,17 @@ vendor: PT Bank Rakyat Indonesia (Persero) Tbk
 docs: https://developers.bri.co.id/en/snap-bi/intrabank-transfer
 money: true
 hosts: [sandbox.partner.api.bri.co.id, partner.api.bri.co.id]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: sandbox.partner.api.bri.co.id}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: partner.api.bri.co.id}
 auth:
   type: hmac
   fields:
-    - name: api_host
-      label: {id: Server BRIAPI}
-      required: true
-      help: {id: 'sandbox.partner.api.bri.co.id untuk uji. Host produksi diberikan BRI'}
     - name: client_id
       label: {id: Client ID (X-CLIENT-KEY)}
       required: true
@@ -80,7 +84,7 @@ experimental:
   token:
     request:
       method: POST
-      url: https://{auth.api_host}/snap/v1.0/access-token/b2b
+      url: https://{env.api_host}/snap/v1.0/access-token/b2b
       headers:
         Content-Type: application/json
         X-CLIENT-KEY: '{auth.client_id}'
@@ -110,7 +114,7 @@ actions:
     label: {id: Cek saldo rekening BRI}
     request:
       method: POST
-      url: https://{auth.api_host}/snap/v1.0/balance-inquiry
+      url: https://{env.api_host}/snap/v1.0/balance-inquiry
       headers:
         Content-Type: application/json
         Authorization: 'Bearer {auth.access_token}'
@@ -138,7 +142,7 @@ actions:
     label: {id: Cek nama pemilik rekening BRI}
     request:
       method: POST
-      url: https://{auth.api_host}/intrabank/snap/v1.0/account-inquiry-internal
+      url: https://{env.api_host}/intrabank/snap/v1.0/account-inquiry-internal
       headers:
         Content-Type: application/json
         Authorization: 'Bearer {auth.access_token}'
@@ -170,7 +174,7 @@ actions:
     label: {id: Transfer ke rekening BRI}
     request:
       method: POST
-      url: https://{auth.api_host}/intrabank/snap/v1.0/transfer-intrabank
+      url: https://{env.api_host}/intrabank/snap/v1.0/transfer-intrabank
       headers:
         Content-Type: application/json
         Authorization: 'Bearer {auth.access_token}'

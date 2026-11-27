@@ -9,7 +9,7 @@ v2 (SNAP) is not specified (see "Needs from the kernel").
 
 1. Onboard with Ayoconnect (no self-serve sign-up): they issue Client ID and Client Secret, the 6-character merchant code,
    and whitelist your server's public IPs (https://docs.payments.of.ayoconnect.id/docs/security-ip-whitelisting).
-2. Fill the fields: `api_host` (`sandbox.api.of.ayoconnect.id` or `api.of.ayoconnect.id`), `merchant_code`, `client_id`,
+2. Fill the fields: `merchant_code`, `client_id`,
    `client_secret`, `access_token`, `ip_address`, `latitude`, `longitude` (the disbursement calls require the end user's
    public IP and coordinates).
 3. Token: `POST /v1/oauth/client_credential/accesstoken?grant_type=client_credentials` with form `client_id` and
@@ -17,6 +17,8 @@ v2 (SNAP) is not specified (see "Needs from the kernel").
 4. Callback: give Ayoconnect `/hooks/<org>/ayoconnect/disbursement_status` as the disbursement callback URL. Ask for a
    separate URL for disbursement callbacks: add-beneficiary callbacks have a different body and would not match.
    Add-beneficiary is not specified here; add beneficiaries in Ayoconnect's flow first (an active `beneficiaryId` is needed).
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `sandbox.api.of.ayoconnect.id`; production uses `api.of.ayoconnect.id`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Actions and trigger
 

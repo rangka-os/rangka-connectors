@@ -38,13 +38,17 @@ vendor: PT Bank Negara Indonesia (Persero) Tbk
 docs: https://digitalservices.bni.co.id/documentation/public/en
 money: true
 hosts: [sandbox.bni.co.id, api.bni.co.id]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: sandbox.bni.co.id}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: api.bni.co.id}
 auth:
   type: hmac
   fields:
-    - name: api_host
-      label: {id: Server BNI}
-      required: true
-      help: {id: 'sandbox.bni.co.id untuk uji, api.bni.co.id untuk transaksi nyata'}
     - name: client_id
       label: {id: Client ID}
       required: true
@@ -76,7 +80,7 @@ experimental:
   token:
     request:
       method: POST
-      url: https://{auth.api_host}/snap/v1/access-token/b2b
+      url: https://{env.api_host}/snap/v1/access-token/b2b
       headers:
         Content-Type: application/json
         X-CLIENT-KEY: '{auth.client_id}'
@@ -106,7 +110,7 @@ actions:
     label: {id: Cek saldo rekening BNI}
     request:
       method: POST
-      url: https://{auth.api_host}/snap-service/v1/balance-inquiry
+      url: https://{env.api_host}/snap-service/v1/balance-inquiry
       headers:
         Content-Type: application/json
         Authorization: 'Bearer {auth.access_token}'
@@ -134,7 +138,7 @@ actions:
     label: {id: Cek nama pemilik rekening BNI}
     request:
       method: POST
-      url: https://{auth.api_host}/snap-service/v1/account-inquiry-internal
+      url: https://{env.api_host}/snap-service/v1/account-inquiry-internal
       headers:
         Content-Type: application/json
         Authorization: 'Bearer {auth.access_token}'
@@ -160,7 +164,7 @@ actions:
     label: {id: Cek nama pemilik rekening bank lain}
     request:
       method: POST
-      url: https://{auth.api_host}/snap-service/v1/account-inquiry-external
+      url: https://{env.api_host}/snap-service/v1/account-inquiry-external
       headers:
         Content-Type: application/json
         Authorization: 'Bearer {auth.access_token}'
@@ -189,7 +193,7 @@ actions:
     label: {id: Transfer ke rekening BNI}
     request:
       method: POST
-      url: https://{auth.api_host}/snap-service/v1/transfer-intrabank
+      url: https://{env.api_host}/snap-service/v1/transfer-intrabank
       headers:
         Content-Type: application/json
         Authorization: 'Bearer {auth.access_token}'
@@ -233,7 +237,7 @@ actions:
     label: {id: Transfer antarbank}
     request:
       method: POST
-      url: https://{auth.api_host}/snap-service/v1/transfer-interbank
+      url: https://{env.api_host}/snap-service/v1/transfer-interbank
       headers:
         Content-Type: application/json
         Authorization: 'Bearer {auth.access_token}'
@@ -282,7 +286,7 @@ actions:
     label: {id: Cek status transfer}
     request:
       method: POST
-      url: https://{auth.api_host}/snap-service/v1/transfer/status
+      url: https://{env.api_host}/snap-service/v1/transfer/status
       headers:
         Content-Type: application/json
         Authorization: 'Bearer {auth.access_token}'

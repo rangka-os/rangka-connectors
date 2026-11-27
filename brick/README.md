@@ -11,10 +11,12 @@ its own balance and the OCR of statement PDFs the owner uploads.
 1. Sign up at the Brick Dashboard and pass KYB. Under Configuration > API Credentials copy the `client_key` (Client ID) and
    `client_secret`, separately for Sandbox (`sandbox.onebrick.io`) and Live (`api.onebrick.io`).
 2. Production only: register up to 10 static outbound IPs under Configuration > Client IP Whitelist.
-3. Fill the connector fields: `api_host`, `client_id`, `client_secret` and `access_token` (see "Needs from the kernel").
+3. Fill the connector fields: `client_id`, `client_secret` and `access_token` (see "Needs from the kernel").
 4. Callback: Dashboard > Configuration > Callback URL, set to `/hooks/<org>/brick/disbursement_status`. Brick tests the URL
    before saving: the receiver must answer HTTP 200 with JSON `{"ok": true, "referenceId": "<the test reference>"}`.
    Brick can also sign callbacks (`X-SIGNATURE`, `X-TIMESTAMP`): leave that off until the kernel can check it.
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `sandbox.onebrick.io`; production uses `api.onebrick.io`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Actions
 

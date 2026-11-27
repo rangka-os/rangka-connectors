@@ -29,6 +29,8 @@ answer of 2001700 or 2001800 is acceptance only: a flow books the money from `tr
    `api.bni.co.id`.
 4. Until the kernel fetches the B2B token, paste a fresh `access_token` (short lived) for tests.
 
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `sandbox.bni.co.id`; production uses `api.bni.co.id`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
+
 ## No trigger
 
 BNI publishes no SNAP VA payment notification and no SNAP bank statement in the public SDK or portal pages we could read,

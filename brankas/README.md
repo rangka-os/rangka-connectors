@@ -9,7 +9,7 @@ public reference.
 1. Sign up on the Brankas Dashboard, create an API key with Disburse Read/Write (sandbox and live keys differ), add the
    corporate source account under Settings > Bank accounts (sandbox: Brankas Dummy Bank Corporate, client id
    `brankas-test`). Go live by submitting the go-live requirements; Indonesia needs the Brankas team.
-2. Fields: `api_host` (`disburse.sandbox.bnk.to` or `disburse.bnk.to`), `api_key`, `source_account_id` (`account_id` from
+2. Fields: `api_key`, `source_account_id` (`account_id` from
    `get_bank_accounts`).
 3. Callback: register `/hooks/<org>/brankas/disbursement_callback` with `upsert_callback_url` (PUT /v1/callback) or in
    Settings. Accept calls only from Brankas's callback IP `35.240.194.107`.
@@ -33,6 +33,8 @@ Trigger `disbursement_callback`: the Disburse callback body is not published. Th
 `failed` are constant false and the raw `status_raw` is exposed; flows read the outcome from `get_disbursements` (match
 `merchant_txn_id`, status `SUCCESS` or `FAILED`). Disbursement statuses: CREATED, ERROR, SUCCESS, FAILED, PENDING,
 NOT_PROCESSED, FLAGGED. Amounts: `destination_amount.num` is whole rupiah for IDR (minimum 10,000).
+
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `disburse.sandbox.bnk.to`; production uses `disburse.bnk.to`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Statement (not specified)
 

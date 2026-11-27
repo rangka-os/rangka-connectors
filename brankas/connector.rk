@@ -33,13 +33,17 @@ vendor: Brankas
 docs: https://api-reference.brankas.com/
 money: true
 hosts: [disburse.sandbox.bnk.to, disburse.bnk.to]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: disburse.sandbox.bnk.to}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: disburse.bnk.to}
 auth:
   type: token
   fields:
-    - name: api_host
-      label: {id: Server Disburse}
-      required: true
-      help: {id: 'disburse.sandbox.bnk.to untuk uji, disburse.bnk.to untuk live'}
     - name: api_key
       label: {id: API key}
       secret: true
@@ -72,7 +76,7 @@ actions:
     label: {id: Kirim payout}
     request:
       method: POST
-      url: https://{auth.api_host}/v2/disbursements
+      url: https://{env.api_host}/v2/disbursements
       headers: {x-api-key: '{auth.api_key}', Content-Type: application/json}
       body:
         source_account_id: '{auth.source_account_id}'
@@ -110,7 +114,7 @@ actions:
     label: {id: Daftar payout}
     request:
       method: GET
-      url: https://{auth.api_host}/v1/disbursements
+      url: https://{env.api_host}/v1/disbursements
       headers: {x-api-key: '{auth.api_key}'}
     output:
       disbursements: disbursements
@@ -121,7 +125,7 @@ actions:
     label: {id: Daftar rekening}
     request:
       method: GET
-      url: https://{auth.api_host}/v1/bank-accounts
+      url: https://{env.api_host}/v1/bank-accounts
       headers: {x-api-key: '{auth.api_key}'}
     output:
       bank_accounts: bank_accounts
@@ -132,7 +136,7 @@ actions:
     label: {id: Bank tujuan yang didukung}
     request:
       method: GET
-      url: https://{auth.api_host}/v1/beneficiary-banks
+      url: https://{env.api_host}/v1/beneficiary-banks
       headers: {x-api-key: '{auth.api_key}'}
     output:
       beneficiaries: beneficiaries
@@ -142,7 +146,7 @@ actions:
     label: {id: Cek rekening tujuan}
     request:
       method: POST
-      url: https://{auth.api_host}/v1/disbursements/account-inquiry
+      url: https://{env.api_host}/v1/disbursements/account-inquiry
       headers: {x-api-key: '{auth.api_key}', Content-Type: application/json}
       body:
         source_account_id: '{auth.source_account_id}'
@@ -158,7 +162,7 @@ actions:
     label: {id: Callback URL terdaftar}
     request:
       method: GET
-      url: https://{auth.api_host}/v1/callback
+      url: https://{env.api_host}/v1/callback
       headers: {x-api-key: '{auth.api_key}'}
     output:
       callback_urls: callback_urls
@@ -167,7 +171,7 @@ actions:
     label: {id: Daftarkan callback URL}
     request:
       method: PUT
-      url: https://{auth.api_host}/v1/callback
+      url: https://{env.api_host}/v1/callback
       headers: {x-api-key: '{auth.api_key}', Content-Type: application/json}
       body:
         id: '{input.id}'
@@ -187,7 +191,7 @@ actions:
     label: {id: Pengaturan notifikasi}
     request:
       method: GET
-      url: https://{auth.api_host}/v1/notification-setting
+      url: https://{env.api_host}/v1/notification-setting
       headers: {x-api-key: '{auth.api_key}'}
     output:
       events: events

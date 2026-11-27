@@ -35,6 +35,8 @@ check with BRI before sending the same transfer again (no status action yet).
 3. Get the 5-character `CHANNEL-ID` and the production host from BRI. Sandbox host `sandbox.partner.api.bri.co.id`.
 4. Until the kernel fetches the B2B token, paste a fresh `access_token` for tests.
 
+**Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `sandbox.partner.api.bri.co.id`; production uses `partner.api.bri.co.id`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
+
 ## Needs from the kernel
 
 Same gaps as `bni`: B2B token with SHA256withRSA (`experimental.token`) and the service signature (`experimental.sign`:

@@ -35,13 +35,17 @@ vendor: Brick
 docs: https://docs.onebrick.io
 money: true
 hosts: [sandbox.onebrick.io, api.onebrick.io]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: sandbox.onebrick.io}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: api.onebrick.io}
 auth:
   type: token
   fields:
-    - name: api_host
-      label: {id: Server Brick}
-      required: true
-      help: {id: 'sandbox.onebrick.io untuk uji, api.onebrick.io untuk transaksi nyata'}
     - name: client_id
       label: {id: Client ID}
       required: true
@@ -89,7 +93,7 @@ actions:
     label: {id: Kirim payout}
     request:
       method: POST
-      url: https://{auth.api_host}/v2/payments/gs/disbursements
+      url: https://{env.api_host}/v2/payments/gs/disbursements
       headers: {publicAccessToken: 'Bearer {auth.access_token}', Content-Type: application/json}
       body:
         referenceId: '{input.reference_id}'
@@ -123,7 +127,7 @@ actions:
     label: {id: Cek status payout}
     request:
       method: GET
-      url: https://{auth.api_host}/v2/payments/gs/disbursements/{input.payout_ref}
+      url: https://{env.api_host}/v2/payments/gs/disbursements/{input.payout_ref}
       headers: {publicAccessToken: 'Bearer {auth.access_token}'}
     input:
       - {name: payout_ref, type: data, required: true, help: {id: Id disbursement Brick}}
@@ -147,7 +151,7 @@ actions:
     label: {id: Cek payout dari nomor dokumen}
     request:
       method: GET
-      url: https://{auth.api_host}/v2/payments/gs/disbursements/transaction
+      url: https://{env.api_host}/v2/payments/gs/disbursements/transaction
       headers: {publicAccessToken: 'Bearer {auth.access_token}'}
       query:
         referenceId: '{input.reference_id}'
@@ -171,7 +175,7 @@ actions:
     label: {id: Buku besar payout}
     request:
       method: GET
-      url: https://{auth.api_host}/v2/payments/gs/ledger
+      url: https://{env.api_host}/v2/payments/gs/ledger
       headers: {publicAccessToken: 'Bearer {auth.access_token}'}
       query:
         startDate: '{input.start_date}'
@@ -195,7 +199,7 @@ actions:
     label: {id: Saldo Brick}
     request:
       method: GET
-      url: https://{auth.api_host}/v2/payments/gs/balance
+      url: https://{env.api_host}/v2/payments/gs/balance
       headers: {publicAccessToken: 'Bearer {auth.access_token}'}
     output:
       usable_balance: data.balance.usableBalance
@@ -207,7 +211,7 @@ actions:
     label: {id: Riwayat top up}
     request:
       method: GET
-      url: https://{auth.api_host}/v2/payments/gs/get-top-up-history
+      url: https://{env.api_host}/v2/payments/gs/get-top-up-history
       headers: {publicAccessToken: 'Bearer {auth.access_token}'}
       query:
         type: '{input.type}'
@@ -225,7 +229,7 @@ actions:
     label: {id: Ekstrak mutasi dari PDF}
     request:
       method: GET
-      url: https://{auth.api_host}/v2/ocr/bank-statement/extract
+      url: https://{env.api_host}/v2/ocr/bank-statement/extract
       headers: {publicAccessToken: 'Bearer {auth.access_token}'}
       body:
         files: '{input.file}'
@@ -247,7 +251,7 @@ experimental:
   token_exchange:
     per_request: true
     method: GET
-    url: https://{auth.api_host}/v2/payments/auth/token
+    url: https://{env.api_host}/v2/payments/auth/token
     basic: {user: '{auth.client_id}', password: '{auth.client_secret}'}
     token_field: data.accessToken
     store: access_token
