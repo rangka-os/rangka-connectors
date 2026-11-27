@@ -1,22 +1,46 @@
 {
- "get_balance.json": {
-  "balance_eur": 10.28,
-  "auto_reload": false
- },
- "delivery_receipt.json": {
-  "message_ref": "0A0000000123ABCD1",
-  "client_ref": "sms-contoh-1",
-  "status": "delivered",
-  "err_code": "0",
-  "delivered": false,
-  "failed": false
- },
- "delivery_receipt_failed.json": {
-  "message_ref": "0A0000000123ABCD2",
-  "status": "failed",
-  "err_code": "3",
-  "client_ref": null,
-  "delivered": false,
-  "failed": false
- }
+  "get_balance.json": {
+    "balance_eur": 10.28,
+    "auto_reload": false
+  },
+  "delivery_receipt.json": {
+    "message_ref": "0A0000000123ABCD1",
+    "client_ref": "sms-contoh-1",
+    "status": "delivered",
+    "err_code": "0",
+    "delivered": false,
+    "failed": false
+  },
+  "delivery_receipt_failed.json": {
+    "message_ref": "0A0000000123ABCD2",
+    "status": "failed",
+    "err_code": "3",
+    "client_ref": null,
+    "delivered": false,
+    "failed": false
+  },
+  "send_sms.json": {
+    "ok": true,
+    "message_ref": "0A0000000123ABCD1",
+    "status": "0",
+    "message_count": "1"
+  },
+  "send_sms_error.json": {
+    "ok": false,
+    "status": "2",
+    "error_text": "Missing from param"
+  },
+  "send_otp.json": {
+    "ok": true,
+    "request_id": "abcdef0123456789abcdef0123456789"
+  },
+  "check_otp.json": {
+    "verified": true,
+    "status": "0",
+    "currency": "EUR"
+  },
+  "check_otp_wrong.json": {
+    "verified": false,
+    "status": "16"
+  }
 }
