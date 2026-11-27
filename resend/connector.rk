@@ -7,14 +7,12 @@
 # https://resend.com/docs/webhooks/verify-webhooks-requests (Svix signature).
 #
 # Auth: API key as `Authorization: Bearer re_...` (type token applies nothing by itself, so each action puts it in its headers).
-# Webhooks: Resend signs every delivery with Svix: headers svix-id, svix-timestamp, svix-signature ("v1,<base64>"); the signed
-# content is `<svix-id>.<svix-timestamp>.<raw body>` and the HMAC-SHA256 key is the base64-DECODED part of the whsec_ secret.
-# The 0.5 verify.signature.lines cannot express that: there is no placeholder for the raw body in `lines` (only its SHA-256
-# digest, and a "." join is not available: lines are joined with newlines), the key cannot be base64-decoded, and the
-# header may hold several space-separated signatures. Resend offers no static header or basic-auth alternative for its
-# webhooks. So the trigger cannot authenticate (rule 11): delivered, bounced, complained, opened and clicked are the constant
-# `false == true`, the raw `type` is emitted, and the real flags with the verification they need are under experimental.
-# Flows must not rely on the flags from this trigger; they can take the outcome of one message from a status read (see README).
+# Webhooks (rangka-os contract 0086): Resend signs every delivery with Svix: headers svix-id, svix-timestamp, svix-signature
+# ("v1,<base64>", possibly several separated by spaces); the signed content is `<svix-id>.<svix-timestamp>.<raw body>` and the
+# HMAC-SHA256 key is the base64-DECODED part of the whsec_ secret (key_prefix whsec_, key_encoding base64). verify.signature
+# reads every v1 entry with `parse`, signs the three parts (id and timestamp are in the signed message, so the 5 minute window
+# rests on a signed value), and `replay` stores svix-id with the body. Now that the trigger is verified, delivered, bounced,
+# complained, opened and clicked are real flags (email outcomes, not money).
 # Rule 12: Resend lets one webhook URL receive any set of event types (email.delivered, email.bounced, ... email.received),
 # so ONE trigger (email_event) emits every shape, flows filter on `type`. email.received carries metadata only; the body is read
 # with get_received_email.
@@ -41,12 +39,25 @@ auth:
     - name: webhook_secret
       label: {id: Signing secret webhook}
       secret: true
-      help: {id: 'Resend > Webhooks > webhook Anda > Signing Secret (whsec_...). Belum dipakai kernel 0.5; disimpan untuk pemeriksaan tanda tangan nanti'}
+      help: {id: 'Resend > Webhooks > webhook Anda > Signing Secret (whsec_...). Dipakai kernel untuk memeriksa tanda tangan'}
 triggers:
   - name: email_event
     label: {id: Event email Resend}
     via: webhook
-    # No verify: Svix signatures cannot be checked by the 0.5 kernel (see the header and experimental.verify).
+    verify:
+      signature:
+        header: svix-signature
+        parse: {separator: ' ', pair: ',', keys: {v1: signature}}
+        message: '{header.svix-id}.{header.svix-timestamp}.{body.raw}'
+        alg: hmac-sha256
+        key: webhook_secret
+        key_prefix: whsec_
+        key_encoding: base64
+        encoding: base64
+        timestamp: '{header.svix-timestamp}'
+        timestamp_format: unix
+        max_age: 5m
+        replay: '{header.svix-id}'
     emit:
       # email.sent, email.delivered, email.delivery_delayed, email.bounced, email.complained, email.opened, email.clicked,
       # email.failed, email.scheduled, email.suppressed, email.received
@@ -65,12 +76,11 @@ triggers:
       bounce_reason: "type == 'email.bounced' ? data.bounce.message : null"
       # email.clicked only
       link: "type == 'email.clicked' ? data.click.link : null"
-      # unverified (rule 11): constants; the real expressions are under experimental
-      delivered: 'false == true'
-      bounced: 'false == true'
-      complained: 'false == true'
-      opened: 'false == true'
-      clicked: 'false == true'
+      delivered: "type == 'email.delivered'"
+      bounced: "type == 'email.bounced'"
+      complained: "type == 'email.complained'"
+      opened: "type == 'email.opened'"
+      clicked: "type == 'email.clicked'"
 actions:
   # https://resend.com/docs/api-reference/emails/send-email
   - name: send_email
@@ -158,25 +168,3 @@ actions:
       headers: headers
       attachments: attachments
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
-experimental:
-  # Not read by the kernel. Needs: a verify that, per the Svix scheme, takes the raw body, builds
-  # `<svix-id>.<svix-timestamp>.<raw body>` (a placeholder for the raw body and a "." join), base64-decodes the part of
-  # webhook_secret after whsec_ as the HMAC-SHA256 key, and compares the base64 result with any of the space-separated
-  # `v1,<sig>` entries of svix-signature, refusing a svix-timestamp older than a few minutes (replay).
-  # Once it exists the trigger gets this verify and the flag expressions below replace the constants.
-  verify:
-    signature:
-      header: svix-signature
-      prefix: 'v1,'
-      alg: hmac-sha256
-      key: webhook_secret
-      key_encoding: base64 after the whsec_ prefix
-      encoding: base64
-      signed: '{header.svix-id}.{header.svix-timestamp}.{request.body}'
-      max_age: 5m
-  flags:
-    delivered: "type == 'email.delivered'"
-    bounced: "type == 'email.bounced'"
-    complained: "type == 'email.complained'"
-    opened: "type == 'email.opened'"
-    clicked: "type == 'email.clicked'"

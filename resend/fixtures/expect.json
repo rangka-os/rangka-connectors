@@ -2,10 +2,10 @@
  "send_email.json": {"message_ref": "56761188-7520-42d8-8898-ff6fc54ce618"},
  "send_template_email.json": {"message_ref": "56761188-7520-42d8-8898-ff6fc54ce618"},
  "get_received_email.json": {"text": "Sudah saya transfer."},
- "email_event_delivered.json": {"type": "email.delivered", "message_ref": "56761188-7520-42d8-8898-ff6fc54ce618", "recipient": "pelanggan@contoh.example", "delivered": false, "bounced": false, "complained": false, "opened": false, "clicked": false, "bounce_type": null, "link": null},
- "email_event_bounced.json": {"type": "email.bounced", "bounced": false, "delivered": false, "bounce_type": "Permanent", "bounce_reason": "contoh: alamat ada di daftar suppression"},
- "email_event_complained.json": {"type": "email.complained", "complained": false},
- "email_event_opened.json": {"type": "email.opened", "opened": false},
- "email_event_clicked.json": {"type": "email.clicked", "clicked": false, "link": "https://toko-contoh.example/bayar/INV-2026-00007"},
+ "email_event_delivered.json": {"type": "email.delivered", "message_ref": "56761188-7520-42d8-8898-ff6fc54ce618", "recipient": "pelanggan@contoh.example", "delivered": true, "bounced": false, "complained": false, "opened": false, "clicked": false, "bounce_type": null, "link": null},
+ "email_event_bounced.json": {"type": "email.bounced", "bounced": true, "delivered": false, "bounce_type": "Permanent", "bounce_reason": "contoh: alamat ada di daftar suppression"},
+ "email_event_complained.json": {"type": "email.complained", "complained": true},
+ "email_event_opened.json": {"type": "email.opened", "opened": true},
+ "email_event_clicked.json": {"type": "email.clicked", "clicked": true, "link": "https://toko-contoh.example/bayar/INV-2026-00007"},
  "email_event_received.json": {"type": "email.received", "message_ref": "7e4a0000-0000-4000-8000-000000000009", "from": "Pelanggan Contoh <pelanggan@contoh.example>", "recipient": "balas@masuk.toko-contoh.example", "link": null, "tags": null, "template_id": null}
 }
