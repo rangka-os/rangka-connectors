@@ -26,11 +26,17 @@ included), not the whole enterprise (that needs admin log streams). `list_items`
 Share link: `create_shared_link` sets `access` (`open`, `company`, `collaborators`) and returns `url` and `download_url`. `company` and `unshared_at` need a paid account.
 
 ## Webhook URL
-Not enabled. When the kernel supports it the URL would be `/hooks/<org>/box/<trigger>` as the `address` of a webhook created with `POST /webhooks`.
+`/hooks/<org>/box/file_event`, as the `address` of a webhook created with `POST /webhooks` (target folder, triggers such as
+`FILE.UPLOADED`). Requires the rangka-os release carrying contract 0086.
+
+The signature is checked: `BOX-SIGNATURE-PRIMARY` is base64 HMAC-SHA256 of the body followed by `BOX-DELIVERY-TIMESTAMP`, and
+a delivery more than 10 minutes old is refused. Set `primary_key` to the primary key from Developer Console > your app >
+Webhooks > Manage signature keys. The secondary signature is not checked: when you rotate, paste the new primary key (the kernel
+accepts the old one for a day). The delivery timestamp is read as RFC 3339; Box's page gives no format, so confirm it in a
+sandbox and drop `timestamp`/`max_age` if it is another form. A notice names a file; read the file with `get_file` before
+acting on it.
 
 ## Needs from the kernel
-- Webhook v2 signature: HMAC-SHA256 over the body bytes followed by the `BOX-DELIVERY-TIMESTAMP` bytes (base64), two keys (primary or secondary may
-  match) and a 10 minute freshness check. Signature `lines` join with a newline, so this message cannot be written (`experimental.webhook`).
 - Chunked upload sessions for files over 50 MB (not covered by contract 0083).
 
 ## Sources

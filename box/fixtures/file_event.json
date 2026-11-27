@@ -1,0 +1,1 @@
+{"id": "1234567", "type": "webhook_event", "webhook": {"id": "7654321", "type": "webhook"}, "created_at": "2026-11-20T10:00:00-07:00", "trigger": "FILE.UPLOADED", "created_by": {"type": "user", "id": "33333333", "name": "Pemasok Contoh"}, "source": {"id": "22222222", "type": "file", "name": "INV-001.pdf"}}

@@ -17,10 +17,13 @@
 # supplier drops a file in a shared folder". A response holds at most 500 events and may hold fewer than the limit even
 # when more remain; the position still advances, so the next poll continues. Box states events can arrive out of order
 # or twice: event_id is the idempotency key and the kernel dedupes on it.
-# Webhooks v2 (https://developer.box.com/guides/webhooks/v2/): the payload is JSON and its id is stable across retries, but
-# the signature (BOX-SIGNATURE-PRIMARY/SECONDARY, base64 HMAC-SHA256 over the body bytes followed by the
-# BOX-DELIVERY-TIMESTAMP bytes, two keys) cannot be written with verify: signature lines join values with a newline and there
-# is no raw-body part, so the body+timestamp message is not expressible. Under experimental.webhook.
+# Webhooks v2 (https://developer.box.com/guides/webhooks/v2/ and .../signatures-v2/, rangka-os contract 0086): the payload
+# is JSON and its id is stable across retries. BOX-SIGNATURE-PRIMARY is base64 HMAC-SHA256 over the body bytes followed by
+# the BOX-DELIVERY-TIMESTAMP bytes (body first, as the docs say); the message names the timestamp header, so the
+# freshness window (10 minutes, Box's own rule) rests on a signed value. The delivery timestamp is read as RFC 3339 (the
+# page gives no format; its examples parse a date string: if a sandbox shows another form, drop timestamp and max_age).
+# Only the primary key is checked: on a rotation the owner pastes the new primary key and key versions (0017 section 8)
+# keep the old one valid for a day, so the secondary signature is not needed.
 # Idempotency: event_ref = event_id; folder create has no idempotency key (409 item_name_in_use on repeat), retry on 429 only.
 name: box
 label: {id: Box}
@@ -60,6 +63,10 @@ auth:
       label: {id: Berlaku sampai}
       required: false
       help: {id: 'Diisi otomatis oleh kernel'}
+    - name: primary_key
+      label: {id: Primary signature key webhook}
+      secret: true
+      help: {id: 'Developer Console > aplikasi > Webhooks > Manage signature keys. Dipakai untuk memeriksa tanda tangan webhook'}
 triggers:
   # https://developer.box.com/reference/get-events/
   - name: event_occurred
@@ -80,6 +87,28 @@ triggers:
       item_type: "'source' in item ? item.source.type : null"
       name: "'source' in item && 'name' in item.source ? item.source.name : null"
       created_by_id: "'created_by' in item ? item.created_by.id : null"
+  # https://developer.box.com/guides/webhooks/v2/ . Created with POST /2.0/webhooks {target:{id,type:folder},address,
+  # triggers:[FILE.UPLOADED]} (the Developer Console needs the Manage webhooks scope). Register /hooks/<org>/box/file_event.
+  # The body is one webhook event: id, trigger, webhook.id, created_at, created_by, source.
+  - name: file_event
+    label: {id: Webhook Box, file atau folder berubah}
+    via: webhook
+    verify:
+      signature:
+        header: BOX-SIGNATURE-PRIMARY
+        message: '{body.raw}{header.BOX-DELIVERY-TIMESTAMP}'
+        alg: hmac-sha256
+        key: primary_key
+        encoding: base64
+        timestamp: '{header.BOX-DELIVERY-TIMESTAMP}'
+        timestamp_format: rfc3339
+        max_age: 10m
+    emit:
+      event_ref: id
+      trigger: trigger
+      source_id: source.id
+      source_type: source.type
+      source_name: source.name
 actions:
   # https://developer.box.com/reference/post-folders/ . Scope: Read and write all files and folders. parent.id 0 is the root.
   # 409 item_name_in_use when the name exists in that parent (case-insensitive): no vendor idempotency, retry on 429 only.
@@ -208,18 +237,5 @@ actions:
       etag: entries[0].etag
       sha1: entries[0].sha1
     retry: {max: 3, backoff: exponential, on: [429]}
-experimental:
-  # Not read by the kernel. https://developer.box.com/guides/webhooks/v2/ and .../signatures-v2/
-  webhook:
-    via: webhook
-    create: POST https://api.box.com/2.0/webhooks {target:{id,type:folder},address,triggers:[FILE.UPLOADED]} (the Developer Console needs the Manage webhooks scope)
-    url: /hooks/<org>/box/file_event
-    verify: BOX-SIGNATURE-PRIMARY must equal base64(HMAC-SHA256(primary_key, body + BOX-DELIVERY-TIMESTAMP)); BOX-SIGNATURE-SECONDARY the same with the secondary key; either may match; reject a timestamp over 10 minutes old
-    emit:
-      event_ref: id
-      trigger: trigger
-      source_id: source.id
-      source_name: source.name
-    needs: a signature over raw body followed by a header value (not newline joined), a second accepted key, and a timestamp freshness check
 limits:
   note: {id: 'Batas laju per pengguna (429 dicoba ulang). Events maksimal 500 per panggilan.'}

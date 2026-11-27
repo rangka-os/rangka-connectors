@@ -51,5 +51,11 @@
     "size": 48213,
     "etag": "0",
     "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+  },
+  "file_event.json": {
+    "event_ref": "1234567",
+    "trigger": "FILE.UPLOADED",
+    "source_id": "22222222",
+    "source_name": "INV-001.pdf"
   }
 }

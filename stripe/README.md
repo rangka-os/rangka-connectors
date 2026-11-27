@@ -3,7 +3,7 @@
 International card and wallet payments. A PaymentIntent is created on the server, the customer pays in your own front end
 with the `client_secret`, and Stripe sends events. Refunds go through the API.
 
-Status: Spec (public API reference; synthetic fixtures in `fixtures/`; no account used). Runs: trigger `payment_event`, `get_payment_intent`, `get_event`, `create_payment_intent`, `create_refund` (the last two send form bodies and require the rangka-os release carrying contract 0083). The Stripe-Signature check runs too (contract 0086, see "Webhook").
+Status: Spec (public API reference; synthetic fixtures in `fixtures/`; no account used). Runs: trigger `payment_event`, `get_payment_intent`, `get_event`, `create_payment_intent`, `create_refund` (the last two send form bodies and require the rangka-os release carrying contract 0083). The Stripe-Signature check runs too (contract 0086, see "How the webhook is trusted").
 
 ## Covers
 
