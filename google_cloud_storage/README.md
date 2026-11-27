@@ -17,7 +17,7 @@ Category `other`. Docs: https://docs.cloud.google.com/storage/docs/json_api/v1
 - GCS has no folders: a folder is a name prefix ending in `/`. `list_objects` with `delimiter: /` lists one level and returns the sub-folders in `prefixes`.
 - `put_json_object` stores a JSON document (an export, receipt data) as an `application/json` object. A PDF or image goes through `upload_object`.
   `if_generation_match: 0` makes it create-only.
-- `upload_object` stores any file from an attachment id (a PDF or image) with `uploadType=media`: the attachment's bytes are the raw request body and the object takes the attachment's Content-Type. It **requires the rangka-os release carrying contract 0083**. Up to 50 MB per request; `if_generation_match: 0` makes it create-only. The same name and file again gives the same object, so a 5xx is retried.
+- `upload_object` stores any file from an attachment id (a PDF or image) with `uploadType=media`: the attachment's bytes are the raw request body and the object takes the attachment's Content-Type. It **requires the rangka-os release carrying contract 0083**. Up to 50 MB per request; `if_generation_match: 0` makes it create-only. Only a 429 is retried: with `if_generation_match: 0`, a retry after a write that did commit answers 412, and a flow should treat a 412 on such a call as "already uploaded".
 - `get_object` returns metadata and `media_link` (Google's own URL-encoded download link; it needs an `Authorization` header, so it is not a link to hand out; a link for others needs a signed URL, see below). There is no `public_url` field: the kernel's CEL has no URL-encoding, so a link built from the object name would break on spaces or special characters.
 
 ## Watching a prefix

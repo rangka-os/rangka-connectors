@@ -248,7 +248,7 @@ actions:
     input:
       - {name: file, type: file, required: true, help: {id: 'ID lampiran (att_...) yang diunggah. Maksimal 50 MB'}}
       - {name: path, type: data, required: true, help: {id: 'Path lengkap tujuan termasuk nama file, mis. /Rangka/Faktur/INV-2026-00007.pdf'}}
-      - {name: mode, type: data, default: "'add'", help: {id: 'add (bawaan), overwrite atau update'}}
+      - {name: mode, type: data, default: "'add'", help: {id: 'add (bawaan) atau overwrite'}}
       - {name: autorename, type: check, default: 'true', help: {id: 'Bila nama sudah ada, buat "nama (1)" bukan galat'}}
     output:
       file_id: id

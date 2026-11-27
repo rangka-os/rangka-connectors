@@ -154,7 +154,8 @@ actions:
       on: [429]
     idempotency: input.idempotency_key
   # https://www.twilio.com/docs/messaging/api/message-resource#create-a-message-resource
-  # From is the SMS sender number (auth.sms_from) or, when the account uses a Messaging Service, the service SID.
+  # From is the SMS sender number (auth.sms_from). When the account uses a Messaging Service, leave sms_from empty (the renderer
+  # drops an unset From) and give messaging_service_sid: sending both makes Twilio require that the number belongs to the service.
   - name: sms_send
     label: {id: Kirim SMS}
     request:
@@ -173,7 +174,7 @@ actions:
       - {name: to, type: phone, required: true, help: {id: 'Nomor tujuan E.164, misalnya +6281200000001'}}
       - {name: text, type: text, required: true}
       - {name: media_urls, type: json, help: {id: 'Daftar URL media untuk MMS (hanya nomor AS dan Kanada), maksimal 10. Dikirim sebagai MediaUrl berulang'}}
-      - {name: messaging_service_sid, type: data, help: {id: 'SID Messaging Service (MG...) bila tidak memakai nomor pengirim tetap'}}
+      - {name: messaging_service_sid, type: data, help: {id: 'SID Messaging Service (MG...). Kosongkan sms_from bila memakai ini'}}
       - {name: idempotency_key, type: data}
       - {name: status_callback, type: data, help: {id: 'URL /hooks/<org>/twilio/sms_message_status'}}
     output:
@@ -195,6 +196,8 @@ actions:
       method: POST
       url: https://api.twilio.com/2010-04-01/Accounts/{auth.account_sid}/Calls.json
       encoding: form
+      # StatusCallbackEvent is repeated, one parameter per event (Twilio's Calls docs; SDKs take a list)
+      arrays: repeat
       body:
         From: '{auth.voice_from}'
         To: '{input.to}'
@@ -209,7 +212,7 @@ actions:
       - {name: twiml_url, type: data, help: {id: 'URL yang mengembalikan TwiML; dipakai bila twiml kosong'}}
       - {name: timeout, type: data, help: {id: 'Detik dering sebelum dianggap tidak diangkat (default 60, maks 600)'}}
       - {name: status_callback, type: data, help: {id: 'URL /hooks/<org>/twilio/voice_call_status'}}
-      - {name: status_callback_event, type: data, help: {id: 'initiated, ringing, answered, completed (kosong: hanya completed)'}}
+      - {name: status_callback_event, type: json, help: {id: 'Daftar: initiated, ringing, answered, completed, mis. ["initiated","answered"] (kosong: hanya completed)'}}
       - {name: idempotency_key, type: data}
     output:
       call_ref: sid

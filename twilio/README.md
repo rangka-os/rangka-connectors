@@ -6,7 +6,7 @@ Status: the actions run: `get_message`, `get_call` and the four sends `whatsapp_
 refuses non-JSON bodies, so they cannot fire until inbound form bodies are read.
 
 Sends: `ContentVariables` is a `type: json` input sent as one JSON text (`json_fields`); `media_urls` (a JSON list of https
-URLs, WhatsApp takes one, MMS up to 10 in the US and Canada) is sent as repeated `MediaUrl` (`arrays: repeat`). Twilio has no
+URLs, WhatsApp takes one, MMS up to 10 in the US and Canada) is sent as repeated `MediaUrl` (`arrays: repeat`). `status_callback_event` is a JSON list sent as repeated `StatusCallbackEvent` (initiated, ringing, answered, completed). For `sms_send` with a Messaging Service, leave the `sms_from` field empty and set `messaging_service_sid`. Twilio has no
 idempotency key on Messages.json or Calls.json, so a send is retried on 429 only (nothing was created); a 5xx is not retried.
 
 Covers (the triggers are experimental, see Status): `whatsapp_send_template` (ContentSid + ContentVariables), `whatsapp_send_text`

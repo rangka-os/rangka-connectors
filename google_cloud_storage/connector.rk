@@ -162,7 +162,8 @@ actions:
   # https://docs.cloud.google.com/storage/docs/json_api/v1/objects/insert (uploadType=media, name as a query parameter).
   # IAM: storage.objects.create (+ storage.objects.delete to overwrite). The body is the attachment's bytes (request.encoding:
   # raw, rangka-os contract 0083) and the object takes the attachment's Content-Type (sniffed when it was uploaded). The same
-  # name and the same file again is the same object, so a retry after a 5xx is safe; if_generation_match 0 = create only.
+  # name and the same file again is the same object, but with if_generation_match 0 (create only) a retry after a write that did commit
+  # answers 412, so only a 429 is retried; a 412 on such a call means the object was already uploaded.
   # Up to 50 MB per request (the kernel's limit); resumable uploads (Location header) are not covered.
   - name: upload_object
     label: {id: Unggah objek dari lampiran}
@@ -186,7 +187,7 @@ actions:
       content_type: "'contentType' in response ? contentType : null"
       size: size
       updated: updated
-    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+    retry: {max: 3, backoff: exponential, on: [429]}
 experimental:
   # Not read by the kernel. https://docs.cloud.google.com/storage/docs/json_api/v1/objects/insert (uploadType=resumable)
   resumable_upload:
