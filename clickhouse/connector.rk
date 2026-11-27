@@ -8,11 +8,12 @@
 #   insert retries     https://clickhouse.com/docs/guides/developer/deduplicating-inserts-on-retries
 #   Cloud API (other)  https://clickhouse.com/docs/cloud/manage/api/api-overview
 #
-# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-SERVICE HOST: a ClickHouse Cloud service has its own host,
-# <id>.<region>.<provider>.clickhouse.cloud, HTTPS on port 8443 (self-hosted: the owner's host, 8123 or 8443). The kernel
-# matches a request host exactly against hosts:, drops an auth-templated host and refuses to send a secret to it, so this
-# connector declares NO hosts: and the owner enters the host as the auth field host (rule 13). Nothing runs until hosts: accepts a
-# wildcard (*.clickhouse.cloud) or an auth-derived host (experimental.hosts_needed). Same gap as azure_blob.
+# Account host: a ClickHouse Cloud service has its own host, <id>.<region>.<provider>.clickhouse.cloud, HTTPS on port 8443.
+# hosts: lists that pattern with up to 3 labels (rangka-os contract 0082), and the owner enters the part before
+# .clickhouse.cloud (for example abc123.ap-southeast-1.aws) as the auth field service (rule 13). The kernel sends the password
+# only to that service; the port in the URL is not part of the host match. Changing service deletes the stored keys; they are
+# saved for the service shown. Needs the rangka-os release carrying contract 0082. A self-hosted server is on a domain the owner
+# owns: that would be a separate variant with an any_domain host (riskier, a warning), not done here.
 # The ClickHouse Cloud control-plane API (https://api.clickhouse.cloud/v1: organizations, services, API keys) is a fixed host and
 # would be a separate connector; it manages services and does not run SQL, so it is not used here.
 #
@@ -44,13 +45,15 @@ icon: database-2-line
 version: 0.1.0
 vendor: ClickHouse
 docs: https://clickhouse.com/docs/interfaces/http
+hosts:
+  - {pattern: '{auth.service}.clickhouse.cloud', labels: 3}
 auth:
   type: token
   fields:
-    - name: host
-      label: {id: Host layanan}
+    - name: service
+      label: {id: Layanan ClickHouse Cloud, en: ClickHouse Cloud service}
       required: true
-      help: {id: 'Tanpa https:// dan tanpa port, mis. abc123.ap-southeast-1.aws.clickhouse.cloud. Cloud console > Connect'}
+      help: {id: 'Tanpa .clickhouse.cloud. Contoh: abc123.ap-southeast-1.aws. Mengubahnya menghapus kunci tersimpan.'}
     - name: username
       label: {id: Nama pengguna}
       required: true
@@ -63,12 +66,12 @@ auth:
       label: {id: Database}
       help: {id: 'Kosong = database default pengguna'}
 actions:
-  # https://clickhouse.com/docs/interfaces/http : GET https://<host>:8443/?query=<sql>&param_<name>=<value>&default_format=JSON
+  # https://clickhouse.com/docs/interfaces/http : GET https://<service>.clickhouse.cloud:8443/?query=<sql>&param_<name>=<value>&default_format=JSON
   - name: run_query
     label: {id: Jalankan query baca}
     request:
       method: GET
-      url: https://{auth.host}:8443/
+      url: https://{auth.service}.clickhouse.cloud:8443/
       query:
         query: '{input.sql}'
         default_format: JSON
@@ -101,12 +104,12 @@ actions:
       row_count: "'rows' in response ? response.rows : null"
       statistics: "'statistics' in response ? response.statistics : null"
     retry: {max: 3, backoff: exponential, on: [429, 503]}
-  # https://clickhouse.com/docs/interfaces/http : POST https://<host>:8443/?query=INSERT INTO <table> FORMAT JSONEachRow, body = the row
+  # https://clickhouse.com/docs/interfaces/http : POST https://<service>.clickhouse.cloud:8443/?query=INSERT INTO <table> FORMAT JSONEachRow, body = the row
   - name: insert_row
     label: {id: Masukkan satu baris}
     request:
       method: POST
-      url: https://{auth.host}:8443/
+      url: https://{auth.service}.clickhouse.cloud:8443/
       query:
         query: 'INSERT INTO {input.table} FORMAT JSONEachRow'
         database: '{auth.database}'
@@ -124,15 +127,16 @@ actions:
 limits:
   note: {id: 'Query dibatasi panjang URL. Insert hanya satu baris per panggilan. 64-bit integer dikirim sebagai teks di JSON'}
 experimental:
-  hosts_needed: a wildcard (*.clickhouse.cloud) or an auth-derived host in hosts:, because every service has its own host
+  self_hosted:
+    needs: "a variant whose hosts: entry is an any_domain pattern on an auth field host, for a server on the owner's own domain (a warning; public addresses only)"
   actions:
     - name: insert_rows
       docs: https://clickhouse.com/docs/interfaces/http
-      request: 'POST https://<host>:8443/?query=INSERT INTO <table> FORMAT JSONEachRow, body = newline-separated JSON objects'
+      request: 'POST https://<service>.clickhouse.cloud:8443/?query=INSERT INTO <table> FORMAT JSONEachRow, body = newline-separated JSON objects'
       needs: 'a raw text request body (newline-delimited JSON); the kernel sends one JSON value. Whether FORMAT JSON accepts {"data": [...]} as input is not documented on the JSON format page, so it is not used.'
     - name: run_statement
       docs: https://clickhouse.com/docs/interfaces/http
-      request: 'POST https://<host>:8443/ with the SQL as the body, parameters as param_<name> in the URL'
+      request: 'POST https://<service>.clickhouse.cloud:8443/ with the SQL as the body, parameters as param_<name> in the URL'
       needs: 'a raw text request body and dynamic query keys (param_<name>)'
   auth:
     basic: 'HTTP Basic user:password; the kernel basic type sends the first secret with an empty password (needs a user name field)'

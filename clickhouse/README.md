@@ -1,8 +1,9 @@
 # clickhouse: ClickHouse HTTP interface
 
-**BLOCKED until the kernel supports a per-service host (see Needs from the kernel).** Status: **Spec**, checked against nothing live
-(no ClickHouse account). A ClickHouse Cloud service has its own host (`<id>.<region>.<provider>.clickhouse.cloud`, HTTPS port 8443). The port is fixed at 8443 in the connector; a self-hosted server listens on 8123 (HTTP) or 8443 (HTTPS)
-by default and must expose HTTPS on 8443 to fit. Table names: `insert_row` puts `table` into the SQL text, so a flow must
+`hosts:` carries the pattern `<service>.clickhouse.cloud` (up to 3 labels), so the password goes only to the service entered in
+`service`. **Requires the rangka-os release carrying contract 0082** (per-account hosts). Status: **Spec**, checked against nothing
+live (no ClickHouse account). A ClickHouse Cloud service has its own host (`<id>.<region>.<provider>.clickhouse.cloud`, HTTPS port 8443). The port is fixed at 8443 in the connector; a self-hosted server listens on 8123 (HTTP) or 8443 (HTTPS)
+by default; a self-hosted server is not covered (its domain is the owner's, which needs a separate `any_domain` variant). Table names: `insert_row` puts `table` into the SQL text, so a flow must
 pass a fixed name, never user input; ClickHouse's `{t:Identifier}` query parameter could bind it, but the docs do not say
 INSERT accepts it (test on a live server before switching).
 
@@ -11,7 +12,7 @@ Export Rangka data into ClickHouse for BI, and run read queries.
 
 | | Name | ClickHouse API |
 | --- | --- | --- |
-| Action | `run_query {sql, p1..p6, query_id, wait_end_of_query}` | `GET https://<host>:8443/?query=...&default_format=JSON` (GET is read-only) |
+| Action | `run_query {sql, p1..p6, query_id, wait_end_of_query}` | `GET https://<service>.clickhouse.cloud:8443/?query=...&default_format=JSON` (GET is read-only) |
 | Action | `insert_row {table, row, dedup_token}` | `POST /?query=INSERT INTO <table> FORMAT JSONEachRow`, body is one row |
 | No trigger | | |
 
@@ -28,14 +29,17 @@ Multi-row batches (newline-separated objects) need a raw text body: `experimenta
 
 ## Setup (owner)
 1. Create two users: read-only (queries) and insert-only on the export table (loading). Use their name as `username`.
-2. Paste `password` and the service `host` (no scheme, no port). Auth is sent as `X-ClickHouse-User` / `X-ClickHouse-Key` headers, not
+2. Enter `service` first: the part before `.clickhouse.cloud`, for example `abc123.ap-southeast-1.aws` (Cloud console > Connect; no
+   scheme, no port). Then paste `password`. Auth is sent as `X-ClickHouse-User` / `X-ClickHouse-Key` headers, not
    as Basic (the kernel's basic type sends an empty password) and not in the URL (URLs are logged).
+3. Changing `service` later deletes the stored keys (they belong to the service they were entered for), so enter the password
+   again. Keys are saved for the service shown in the form.
 
 The control-plane API (`https://api.clickhouse.cloud/v1`: organizations, services, API keys) is a fixed host that manages services and
 does not run SQL; it is not part of this connector.
 
 ## Needs from the kernel
-- **Per-service host**: a wildcard (`*.clickhouse.cloud`) or auth-derived host in `hosts:` (`experimental.hosts_needed`).
+- **Self-hosted ClickHouse**: a separate variant with an `any_domain` host (`experimental.self_hosted`).
 - Raw text request bodies (multi-row JSONEachRow, SQL as body) and dynamic query keys (`param_<name>`).
 
 ## Sources
