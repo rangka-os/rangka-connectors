@@ -48,6 +48,8 @@ Limit: the search sorts by the modified date only and the cursor is floored to a
 Outbound to HubSpot: put the Rangka code in the unique property (`rangka_code`) and use it as `idProperty`; `change_ref` is
 the Rangka code + revision (for example `LEAD-00012:3`), so a later edit is not answered from the first call.
 
+Ready-made mapping file (contract 0081): `rangka-apps/modules/pipeline/mappings/hubspot_lead.rk` (trigger `contact_modified`, keyed on `phone`). Deals are not mapped yet: `deal.customer` is required and a mapping cannot resolve a link (rangka-apps gap).
+
 ## Webhooks
 
 No webhook trigger is declared. A private app cannot subscribe to CRM webhooks (that needs a public app or a workflow "Send a

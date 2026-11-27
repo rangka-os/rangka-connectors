@@ -44,6 +44,8 @@ Outbound Messages (SOAP/XML) are experimental, and so is the sObject Collections
 | Opportunity `Probability` | not written: `deal.probability` is computed from the stage in Rangka; map `StageName` to `deal.stage` instead and treat the vendor value as informational |
 | Task, Event | `activity`: not covered |
 
+Ready-made mapping file (contract 0081): `rangka-apps/modules/pipeline/mappings/salesforce_lead.rk` (trigger `lead_modified`, keyed on `phone`). Opportunities are not mapped yet: `deal.customer` is required and a mapping cannot resolve a link.
+
 ## Needs from the kernel
 
 - A wildcard or auth-derived host (`*.my.salesforce.com`) so the token may be sent to the org host.

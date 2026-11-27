@@ -57,6 +57,8 @@ Per-person salary amounts are not returned by the endpoints above (the v3 report
 `/payroll/report` and `/payroll/tax-report` per user but they were not specified). A `payroll_run` computed in Rangka and a
 Talenta report for the same month should be compared by a flow, not overwritten.
 
+Ready-made mapping file (contract 0081): `rangka-apps/modules/workforce/mappings/talenta_employee.rk` (action `get_employee` to `worker`, keyed on `employee_no`; no personal data beyond name, phone, number, title). Attendance and `payroll_profile` need a resolved link (`staff_attendance.employee`, `outlet`, `payroll_profile.worker` are required) and are not mapped.
+
 ## Personal data (UU PDP)
 
 Talenta holds personal data of employees. In Indonesia that is regulated by Law 27/2022 on Personal Data Protection (UU PDP): the

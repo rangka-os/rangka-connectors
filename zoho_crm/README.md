@@ -48,6 +48,8 @@ A 207 (partial failure) on upsert is a 2xx, so the call succeeds: flows must rea
 
 Outbound: `change_ref` is the Rangka code + revision (for example `DEAL-00007:2`).
 
+Ready-made mapping file (contract 0081): `rangka-apps/modules/pipeline/mappings/zoho_lead.rk` (trigger `lead_modified`, keyed on `phone`). Deals are not mapped yet: `deal.customer` is required and a mapping cannot resolve a link.
+
 ## Notifications (experimental)
 
 `POST /crm/v8/actions/watch` can push record changes to a URL, but the body carries a `token` the kernel cannot compare, the
