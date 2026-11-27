@@ -62,6 +62,13 @@ triggers:
   - name: order_event
     label: {id: Kejadian pesanan Lalamove}
     via: webhook
+    # Lalamove's first connection test of a new webhook URL is an empty POST that must answer 200 (rangka-os contract 0086);
+    # the handshake answers it and starts nothing. A real push has a body, so it is an ordinary delivery. The push signature
+    # base string is not public, so there is no verify: confirm re-reads the order (see experimental.webhook_verify).
+    handshake:
+      method: POST
+      when: empty
+      respond: {status: 200}
     confirm:
       action: get_order
       input: {shipment_ref: data.order.orderId}

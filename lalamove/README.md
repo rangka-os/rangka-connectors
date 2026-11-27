@@ -12,6 +12,8 @@ types, get a quotation, place an order, read an order, read the driver, cancel. 
 **Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `rest.sandbox.lalamove.com`; production uses `rest.lalamove.com`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
 ## Webhook
+The connection test Lalamove makes when the URL is saved (an empty POST) is answered with 200 by the trigger's `handshake` and starts nothing (requires the rangka-os release carrying contract 0086). The push signature is still not checked, so `confirm` stays.
+
 Register one URL (Partner Portal > Developers, Webhook Version 3, or `PATCH /v3/webhook`):
 `/hooks/<org>/lalamove/order_event`. It carries every event type; flows filter on `event` (`ORDER_STATUS_CHANGED`,
 `DRIVER_ASSIGNED`, `ORDER_AMOUNT_CHANGED`, ...). Flags `delivered`, `failed`, `picked_up` and `status` come from a
