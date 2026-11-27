@@ -6,10 +6,9 @@
 # the staging flow together. Open API needs activating in the Pawoon back office (Aplikasi > Marketplace > Open API >
 # create app); the free plan is capped, see README.
 # Migration use: run Pawoon side by side with the new POS while switching, and carry the history over.
-# Auth: POST /oauth/token with grant_type client_credentials (client_id and client_secret of the Pawoon app) answers
-# {token_type: Bearer, expires_in: 31536000, access_token}, a token valid about one year. The kernel does not run client
-# credentials, so the owner gets that token once (curl or Postman) and pastes it; renewal after a year is also by hand.
-# See experimental.oauth_client_credentials and README "Needs from the kernel".
+# Auth: POST /oauth/token with a JSON body {grant_type: client_credentials, client_id, client_secret} (the Postman collection's
+# "Get Token", read 28 Nov 2026) answers {token_type: Bearer, expires_in: 31536000, access_token}, a token valid about one
+# year. The kernel fetches and renews it (contract 0084, token_body json); the owner enters the app's id and secret only.
 # Ids are UUID texts. Times are ISO with offset (device_timestamp is the till's own clock, created_at the server's):
 # emit turns them into Unix seconds with epoch(). Money in the examples is whole rupiah.
 name: pawoon
@@ -24,12 +23,28 @@ vendor: Pawoon
 docs: https://documenter.getpostman.com/view/2468476/UVRGF4ms
 hosts: [open-api.pawoon.com]
 auth:
-  type: token
+  type: oauth2
+  grant: client_credentials
+  token_url: https://open-api.pawoon.com/oauth/token
+  token_body: json
   fields:
+    - name: client_id
+      label: {id: Client ID}
+      required: true
+      help: {id: 'Back office Pawoon > Aplikasi > Marketplace > Open API > aplikasi Anda'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+      required: true
     - name: access_token
       label: {id: Access token}
       secret: true
-      help: {id: 'Hasil POST /oauth/token (grant_type client_credentials) dengan ID dan secret aplikasi Open API Pawoon; berlaku sekitar satu tahun'}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel; jangan diisi'}
+    - name: expires_at
+      label: {id: Berlaku sampai}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel'}
 triggers:
   # Pawoon has no webhook for sales: the kernel polls GET /transactions per outlet every 5 minutes (each:, list_outlets
   # first). The filter is start_device_timestamp (the till's sale time), so every poll reads the last two days again:
@@ -138,13 +153,5 @@ actions:
       items: data
       next: "meta.page * meta.per_page < meta.total ? meta.page + 1 : null"
     retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
-experimental:
-  # POST https://open-api.pawoon.com/oauth/token, JSON body {grant_type: client_credentials, client_id, client_secret}.
-  # The kernel's oauth2 only refreshes with a refresh_token, refuses a secret in a request body, and has no client
-  # credentials grant, so the token is pasted by the owner and replaced by hand before expires_in (31536000 s) runs out.
-  oauth_client_credentials:
-    token_url: https://open-api.pawoon.com/oauth/token
-    body: {grant_type: client_credentials, client_id: '{auth.client_id}', client_secret: '{auth.client_secret}'}
-    answer: {token_type: Bearer, expires_in: 31536000, access_token: '...'}
 limits:
   note: {id: 'Paket gratis Pawoon dibatasi jumlah transaksi dan outlet (lihat halaman harga Pawoon); batas laju tidak dipublikasikan'}

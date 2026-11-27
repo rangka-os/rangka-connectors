@@ -15,15 +15,12 @@ not checked against a live account).
 ## Auth setup (for the owner)
 1. Pawoon back office > Aplikasi > Marketplace > Open API > create a new app. Pawoon shows the application ID
    (client_id) and secret key (client_secret).
-2. Get a token once: `POST https://open-api.pawoon.com/oauth/token` with JSON
-   `{"grant_type":"client_credentials","client_id":"...","client_secret":"..."}`. The answer holds `access_token`
-   and `expires_in` 31536000 (about one year).
-3. Paste `access_token` into the connector's Access token field. Replace it by hand before the year is up.
+2. Enter `client_id` and `client_secret` in the connector. Leave `access_token` and `expires_at` empty: the kernel posts the
+   JSON `{"grant_type":"client_credentials","client_id":"...","client_secret":"..."}` to
+   `https://open-api.pawoon.com/oauth/token` and renews the token (valid about one year, `expires_in` 31536000) itself.
+   Requires the rangka-os release carrying contract 0084 (OAuth2 grants).
 
 ## Needs from the kernel
-- OAuth client-credentials grant (token request with the app's id and secret, renewal before `expires_in`): the kernel's
-  `oauth2` only refreshes with a refresh token and refuses a secret in a request body. Described under
-  `experimental.oauth_client_credentials`.
 - A poll cannot make a second call per item, so transaction lines come from `list_transaction_items`, called by the
   staging flow for each `transaction_id`.
 
