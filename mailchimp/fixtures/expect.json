@@ -3,5 +3,7 @@
  "member_upsert.json": {"member_id": "0d5b8a4f9c3e2a1b7c6d5e4f3a2b1c0d", "status": "pending", "email": "budi@contoh.example", "tags_count": 1},
  "member_get.json": {"status": "subscribed", "email": "budi@contoh.example", "unsubscribe_reason": null},
  "member_get_unsubscribed.json": {"status": "unsubscribed", "unsubscribe_reason": "N/A"},
- "member_unsubscribe.json": {"status": "unsubscribed", "email": "budi@contoh.example"}
+ "member_unsubscribe.json": {"status": "unsubscribed", "email": "budi@contoh.example"},
+  "list_event.json": {"member_ref": "8a25ff1d98", "type": "unsubscribe", "email": "api@mailchimp.com", "reason": "manual", "first_name": "Budi", "action": "unsub"},
+  "list_event_subscribe.json": {"member_ref": "8a25ff1d99", "type": "subscribe", "reason": null, "first_name": null, "action": null}
 }

@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
 # Mailchimp (marketing email): add or update a contact in an audience (list) with merge fields and tags, read a
-# contact, unsubscribe it, add or remove tags, send a campaign, start a classic automation. EXPERIMENTAL: the list
-# webhook (subscribe, unsubscribe, cleaned) cannot be received by the 0.5 kernel yet, see experimental below and README.
+# contact, unsubscribe it, add or remove tags, send a campaign, start a classic automation. The list webhook (subscribe,
+# unsubscribe, cleaned) is the trigger list_event: form body and HMAC signature (rangka-os contract 0086, see below).
 # Docs (Marketing API reference, read 27 Nov 2026; every page also exists as .md):
 #   authentication  https://mailchimp.com/developer/marketing/api-concepts/authentication
 #   audiences       https://mailchimp.com/developer/marketing/api/lists/list
@@ -32,6 +32,15 @@
 # lowercase email in the path (enter it in lowercase). The tags page names only the hash, so member_tags_set is under
 # experimental.actions (needs md5). member_upsert's `tags` adds tags today.
 #
+# List webhook (rangka-os contract 0086): the body is application/x-www-form-urlencoded (the docs page says so, although its
+# examples look like JSON: if a sandbox delivery is JSON, change `body: form` to json and the emit paths to data.email ...),
+# with the nested names type, fired_at, data[id], data[list_id], data[email], data[merges][FNAME] ... kept as sent. Signing
+# is OPTIONAL at Mailchimp and the secret is shown once when it is enabled: the trigger needs it (a webhook created
+# without signing is refused with 401). X-Mailchimp-Signature is "t=<unix>,v1=<hex>", HMAC-SHA256(secret, "<t>.<raw body>"):
+# verify.signature reads t and v1 with `parse`, signs "{timestamp}.{body.raw}" and refuses a t more than 5 minutes off.
+# Mailchimp checks a new webhook URL with a GET that must answer 200: `handshake` answers any GET with an empty 200 (the
+# docs page read does not describe that check; it is harmless without a body). The webhook carries no money.
+#
 # Idempotency: PUT member and PATCH member are idempotent by nature; tags set a state; campaign_send uses the campaign
 # id (Mailchimp refuses a second send of the same campaign).
 name: mailchimp
@@ -55,6 +64,43 @@ auth:
     - name: dc
       label: {id: Data center (dc)}
       help: {id: 'Akhiran API key setelah tanda minus, misalnya us19. Belum dipakai: menunggu host per akun di kernel'}
+    - name: signing_secret
+      label: {id: Secret tanda tangan webhook}
+      secret: true
+      help: {id: 'Nilai secret yang ditampilkan sekali saat HMAC signing webhook diaktifkan. Wajib untuk trigger list_event'}
+triggers:
+  # Audience > Settings > Webhooks (or POST /lists/{list_id}/webhooks, signing_enabled true): register
+  # /hooks/<org>/mailchimp/list_event (one URL receives every event the owner ticked: subscribe, unsubscribe, profile,
+  # cleaned, upemail, campaign; rule 12, so one trigger and a flow filter on type).
+  # https://mailchimp.com/developer/marketing/api-concepts/webhooks
+  - name: list_event
+    label: {id: Kejadian audience Mailchimp}
+    via: webhook
+    body: form
+    handshake:
+      method: GET
+      when: 'true'
+      respond: {status: 200}
+    verify:
+      signature:
+        header: X-Mailchimp-Signature
+        parse: {separator: ',', pair: '=', keys: {t: timestamp, v1: signature}}
+        message: '{timestamp}.{body.raw}'
+        alg: hmac-sha256
+        key: signing_secret
+        encoding: hex
+        max_age: 5m
+    emit:
+      # the member id (MD5 of the lowercase email) plus the type and the time: a repeated delivery is the same event
+      member_ref: "body['data[id]']"
+      type: type
+      fired_at: fired_at
+      list_id: "body['data[list_id]']"
+      email: "body['data[email]']"
+      reason: "'data[reason]' in body ? body['data[reason]'] : null"
+      first_name: "'data[merges][FNAME]' in body ? body['data[merges][FNAME]'] : null"
+      last_name: "'data[merges][LNAME]' in body ? body['data[merges][LNAME]'] : null"
+      action: "'data[action]' in body ? body['data[action]'] : null"
 actions:
   # GET /lists: the account's audiences (id is the list_id every other action takes).
   - name: audiences_list
@@ -241,35 +287,5 @@ experimental:
         max: 3
         backoff: exponential
         on: [429, 500, 502, 503]
-  # Not read by the kernel. The list webhook (Audience > Settings > Webhooks, or POST /lists/{list_id}/webhooks):
-  # events subscribe, unsubscribe, profile, cleaned (bounce), upemail, campaign; sources user, admin, api.
-  # Refused by the 0.5 kernel for two reasons, so it is not declared under triggers: (1) the body is
-  # application/x-www-form-urlencoded, not JSON (the kernel refuses a form body), with the nested shape type, fired_at,
-  # data[id], data[list_id], data[email], data[merges][FNAME], data[reason] ... (2) the optional HMAC (signing_enabled,
-  # secret shown once) is header X-Mailchimp-Signature: t=<unix seconds>,v1=<hex>, HMAC-SHA256(key=secret,
-  # message="<t>.<raw body>"), which verify: cannot express (a prefix-joined timestamp and a t=,v1= header).
-  webhook:
-    url: /hooks/<org>/mailchimp/list_event
-    one_url: true   # one URL per webhook receives every event the owner ticked (rule 12): one trigger, a type flow filter
-    body: application/x-www-form-urlencoded
-    verify:
-      header: X-Mailchimp-Signature
-      format: 't=<unix seconds>,v1=<hex>'
-      alg: hmac-sha256
-      key: signing_secret
-      message: '{t}.{raw_body}'
-      tolerance: 5m
-    trigger:
-      name: list_event
-      emit:
-        member_ref: data.id
-        type: type
-        fired_at: fired_at
-        list_id: data.list_id
-        email: data.email
-        reason: data.reason
-        first_name: data.merges.FNAME
-        last_name: data.merges.LNAME
-        action: data.action
   md5:
     note: 'md5(lower(email)) as a CEL function, or the contact_id from member_get, for member_tags_set.'
