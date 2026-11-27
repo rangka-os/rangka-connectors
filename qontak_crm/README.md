@@ -1,6 +1,6 @@
 # qontak_crm: Mekari Qontak CRM
 
-**CANNOT AUTHENTICATE until the kernel signs Mekari's HMAC header.** Status: **Spec**, no Qontak account used, synthetic fixtures trimmed from the Postman sample answers. Separate from `qontak/` (the WhatsApp and omnichannel API).
+**Requires the rangka-os release that carries contracts 0077 and 0085 (request signing, composed signatures); an older kernel cannot sign the request.** Status: **Spec**, no Qontak account used, synthetic fixtures trimmed from the Postman sample answers. Separate from `qontak/` (the WhatsApp and omnichannel API).
 
 ## Environment
 
@@ -43,19 +43,24 @@ Every request also needs the header `X-Crm-User-Sso-Id` (the `sso_id` auth field
 | deal `crm_lead_ids`, `crm_company_id` | `deal.contact_person`, `deal.customer` |
 | task `name`, `due_date`, `detail`, `crm_task_status_id` | `activity.subject`, `due_date`, `notes`, `done` |
 
+## Signing
+
+`auth.sign` (HMAC-SHA256): `Authorization: hmac username="<client id>", algorithm="hmac-sha256", headers="date request-line", signature="<base64>"`,
+a `Date` header (`{request.date_rfc7231}`) and a `Digest: SHA-256=<base64>` header. The signed text is `date: <Date>` and the request
+line `<METHOD> <path?query> HTTP/1.1` (`{request.target_query}`, `{request.http_version}`, which sends the call over HTTP/1.1 only).
+`client_id` is a plain field, `client_secret` is secret. The call goes out on `api.mekari.com` as in Mekari's guide.
+
+Sandbox checks before relying on it (no Mekari account was used):
+1. Path only or path plus query: the signed line uses `{request.target_query}` (Mekari's guide and its published example sign the query).
+   Qontak's Postman script signs `url.getPath()` only. The two differ on the `list_*` calls only; if the gateway accepts only the
+   path there, change the line in `auth.sign.lines` to `{request.target}`.
+2. Digest on GET: sent on every call (the hash of nothing without a body); Mekari asks for it on POST/PUT/PATCH/DELETE only and
+   Qontak's script sends none. If a GET is refused, remove the `Digest` entry from `auth.sign.headers`.
+3. OAuth2 for Qontak CRM was not checked (the public collection documents HMAC only).
+Every call also carries `X-Crm-User-Sso-Id` (the `sso_id` field), set in each action's headers.
+
 ## Needs from the kernel
 
-- Mekari HMAC facts (same in `jurnal` and `mekari_sign`): (a) no RFC 7231 date placeholder and no way to put the signature inside
-  the composed `hmac ...` value, so signing stays experimental; (b) `Digest: SHA-256={request.digest}` IS expressible through
-  `auth.sign.headers` (Mekari's general HMAC page requires it on POST/PUT/PATCH/DELETE; Qontak's Postman script sends none, so
-  which the server enforces is unconfirmed); (c) signed request line: Mekari's general HMAC page signs path plus query, Qontak's
-  Postman script signs the path only, `{request.target}` excludes the query: here the Postman script is copied, confirm with a
-  sandbox, and `list_*` calls would need `{request.target_query}` if the general page wins; (d) OAuth2: the public Qontak CRM
-  collection documents HMAC only, OAuth2 for Qontak CRM was not checked.
-- Mekari HMAC: `Authorization: hmac username="<id>", algorithm="hmac-sha256", headers="date request-line", signature="<s>"` with
-  `s = base64(HMAC-SHA256(secret, "date: <Date>\n<METHOD> <path> HTTP/1.1"))` and a matching RFC 7231 `Date` header. Needed: an RFC
-  7231 date placeholder shared by the header and the signed line, and a signature placeholder inside a templated header value
-  (`auth.sign.prefix` only goes before). Written under `experimental.sign`.
 - Webhooks (for example `qontak.crm.deal.create`) are documented at developers.mekari.com but the payload and signature sections
   were not readable, so no trigger is declared.
 

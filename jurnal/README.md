@@ -30,7 +30,7 @@ product endpoints are not reachable by HMAC, and it publishes an OAuth2 authenti
    `kb/product-api`) and decide OAuth2 versus HMAC for the Jurnal endpoints.
 2. Read the Jurnal endpoint reference (api-doc.jurnal.id or the Mekari portal's Jurnal section, or the public Postman collection once it renders).
 3. Write the spec as `mekari_sign/` was written from its Postman collection: journal entries, customers, vendors, products, accounts;
-   fixtures per action. If it is OAuth2, no kernel change is needed; if HMAC only, the gaps below apply.
+   fixtures per action. If it is OAuth2, no kernel change is needed; if HMAC, use the `auth.sign` block described below.
 
 ## What exists
 Jurnal (Mekari) has a public REST API behind the Mekari API gateway: sandbox `https://sandbox-api.mekari.com`,
@@ -52,19 +52,12 @@ developers.mekari.com/docs/kb/hmac-authentication answered with a "We'll be righ
 1. **Field-level docs unreadable (see "What was tried").** The reference (api-doc.jurnal.id, a Swagger UI; the Stoplight copy at
    jurnal-mekari.stoplight.io and the Postman collection) could not be fetched. Without it the journal entry, customer, vendor,
    product and account bodies and answers would be guessed, which the catalogue rules forbid. Only the paths above are confirmed.
-2. **If HMAC is the only route, signing is not expressible in 0.5.** `auth.sign` (sign.go) joins lines with a newline, which fits the string to sign, but:
-   the `Date` header must be an RFC 7231 date and the kernel only offers `{request.timestamp}` as ISO `...Z`; `{request.target}`
-   leaves out the query string, which Mekari signs; the signature must sit inside a longer `Authorization` value that ends with
-   a closing quote, and `prefix` can only come before the signature, is not templated, and nothing can come after it.
-   Mekari HMAC facts, the same in `qontak_crm` and `mekari_sign`: (a) no RFC 7231 date placeholder and no way to put the signature
-   inside the composed `hmac username=..., algorithm=..., headers=..., signature=...` value, so signing stays experimental;
-   (b) `Digest: SHA-256={request.digest}` IS expressible through `auth.sign.headers` (Mekari's HMAC page requires it on
-   POST/PUT/PATCH/DELETE; it would also go out on bodyless calls); (c) signed request line: Mekari's general HMAC page signs path
-   plus query (the third-party repo above agrees); Qontak's Postman script signs the path only, and `{request.target}` excludes
-   the query; for Jurnal the general page applies, unconfirmed against a sandbox; (d) OAuth2: Mekari's pages for Jurnal were not
-   readable, so what Mekari documents for Jurnal is unknown; the OAuth2 claim is third-party only.
-   Needs from the kernel: an HTTP-date placeholder (`{request.date_rfc7231}`), the query in a target placeholder (`{request.target_query}`),
-   a `suffix`, and a templated `prefix` (or a whole-header template with `{signature}`).
+2. **If HMAC is the route, signing is expressible** once the rangka-os release with contracts 0077 and 0085 is out: the same `auth.sign`
+   block as `talenta`, `qontak_crm` and `mekari_sign` (HMAC-SHA256, `Date` from `{request.date_rfc7231}`, request line with
+   `{request.target_query}` and `{request.http_version}`, `Authorization` through `value` with `{signature}`). Mekari's general HMAC page
+   signs path plus query (the third-party repo above agrees), so `{request.target_query}` is the line to use; unconfirmed against a sandbox.
+   Whether Jurnal is HMAC at all is not settled (see "Auth: open question"): the HMAC claim and the OAuth2 claim are both third-party,
+   Mekari's own pages for Jurnal were not readable, so no `connector.rk` is written and the choice stays open.
 
 ## How to get access
 Create an application in the Mekari Developer Center (Owner/Admin), pick scopes, copy Client ID and Client Secret. Sandbox

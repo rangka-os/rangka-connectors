@@ -1,6 +1,6 @@
 # talenta: Mekari Talenta (HRIS)
 
-**CANNOT AUTHENTICATE until the kernel signs Mekari's HMAC header.** Status: **Spec**, no Talenta account used, synthetic fixtures trimmed from the Postman sample answers. Webhooks are documented by Mekari but cannot be verified (see Webhooks).
+**Requires the rangka-os release that carries contracts 0077 and 0085 (request signing, composed signatures); an older kernel cannot sign the request.** Status: **Spec**, no Talenta account used, synthetic fixtures trimmed from the Postman sample answers. Webhooks are documented by Mekari but cannot be verified (see Webhooks).
 
 ## What exists
 
@@ -103,8 +103,20 @@ maintenance page on 27 Nov 2026, so the pages were read from their public source
 **What is not documented (cannot verify):** how an app subscribes a callback URL (one URL for all events or one per event), whether a
 signature, secret or token header is sent, the retry policy. The pages say nothing about authenticity. Because the kernel cannot check
 the sender, the triggers are written under `experimental.triggers` in `connector.rk` and nothing here accepts them: do not register
-a Rangka hook URL with Mekari. Needs from Mekari: the signing scheme; then from the kernel a `verify:` that can express it. Poll
+a Rangka hook URL with Mekari. Needs from Mekari: how a callback is signed; then a `verify:` that can express it. Poll
 `list_employees` (`modified_start_date`) and `list_attendance_activities` meanwhile.
+
+## Signing
+
+`auth.sign` (HMAC-SHA256): `Authorization: hmac username="<client id>", algorithm="hmac-sha256", headers="date request-line", signature="<base64>"`,
+a `Date` header (`{request.date_rfc7231}`) and a `Digest: SHA-256=<base64>` header. The signed text is `date: <Date>` and the request
+line `<METHOD> <path?query> HTTP/1.1` (`{request.target_query}`, `{request.http_version}`, which sends the call over HTTP/1.1 only).
+`client_id` is a plain field, `client_secret` is secret. Talenta's script signs Node's `url.parse(url).path` (path plus query), which is what `{request.target_query}` gives.
+
+Sandbox checks before relying on it (no Mekari account was used):
+1. Digest on GET: the kernel sends `Digest` on every call (the hash of nothing when there is no body); Mekari's guide asks for it on
+   POST/PUT/PATCH/DELETE only and Talenta's Postman script sends none. If the gateway refuses it on a GET, remove the `Digest` entry from `auth.sign.headers`.
+2. OAuth2: the Talenta collection documents HMAC only; OAuth2 for Talenta is unconfirmed (Mekari's OAuth2 page was behind the maintenance page).
 
 ## Auth setup for the owner
 
@@ -119,19 +131,10 @@ Never type the secret on a command line.
 
 ## Needs from the kernel
 
-- Mekari HMAC facts (same in `jurnal`, `mekari_sign` and `qontak_crm`; the placeholder is named `{request.date_rfc7231}` everywhere): (a) no RFC 7231 date placeholder and no way to put the
-  signature inside the composed `hmac ...` value, so signing stays experimental; (b) `Digest: SHA-256={request.digest}` IS
-  expressible through `auth.sign.headers` (Mekari's general HMAC page requires it on POST/PUT/PATCH/DELETE; Talenta's Postman
-  script sends none, so which the server enforces is unconfirmed); (c) signed request line: Talenta's Postman script signs Node's
-  `url.parse(url).path`, which includes the query string, and Mekari's general HMAC page also signs path plus query, while
-  `{request.target}` excludes the query: every list action here needs `{request.target_query}`; (d) OAuth2: the Talenta collection
-  documents HMAC only, Mekari's OAuth2 page was behind the maintenance page on 27 Nov 2026 and is reported to cover only some
-  product APIs, so OAuth2 for Talenta is unconfirmed.
-- Mekari HMAC: `Authorization: hmac username="<id>", algorithm="hmac-sha256", headers="date request-line", signature="<s>"` with
-  `s = base64(HMAC-SHA256(secret, "date: <Date>\n<METHOD> <path+query> HTTP/1.1"))` and a matching RFC 7231 `Date` header. Needed: an
-  RFC 7231 date placeholder shared by the header and the signed line, and a signature placeholder inside a templated header value
-  (`auth.sign.prefix` only goes before). Written under `experimental.sign`.
-- Multipart request body of `POST /v3/live-attendance` (push a clock event: latitude, longitude, status `checkin`, `checkout`, `startbreak`, `endbreak`, user_id, optional selfie file): covered by rangka-os contract 0083 (`request.encoding: multipart`, `file` as an attachment id), declared under `experimental.actions.clock_event`. It stays experimental only because of the Mekari HMAC header above, the one remaining blocker.
+- Multipart request body of `POST /v3/live-attendance` (push a clock event: latitude, longitude, status `checkin`, `checkout`,
+  `startbreak`, `endbreak`, user_id, optional selfie file): covered by rangka-os contract 0083 (`request.encoding: multipart`,
+  `file` as an attachment id) and signed by `auth.sign` like every call, but declared under `experimental.actions.clock_event`
+  until a sandbox call confirms Mekari accepts the signature with a multipart body (see "Signing").
 - Not specified (bodies not read): `POST /v2/attendance/import-fingerprint`, `PUT /v3/attendance/{id}/update`, time-off submit and
   approval, payroll component updates, reimbursements, employee transfer and resign.
 

@@ -401,8 +401,8 @@ experimental:
     # POST /v3/live-attendance: the collection says the body is multipart/form-data (latitude, longitude, status
     # checkin|checkout|startbreak|endbreak, user_id, optional description, file = selfie). Declared here with the shape the
     # kernel reads once it is moved (request.encoding: multipart, rangka-os contract 0083; `file` is an attachment id), but it
-    # stays experimental: the one remaining blocker is Mekari's HMAC Authorization and Date headers (experimental.sign), without
-    # which no Talenta call is accepted. Personal data (a selfie and coordinates): send only with the employee's consent.
+    # stays experimental until a sandbox call confirms Mekari accepts the auth.sign HMAC (contracts 0077, 0085) on a multipart
+    # body. Personal data (a selfie and coordinates): send only with the employee's consent.
     clock_event:
       request:
         method: POST
@@ -422,7 +422,7 @@ experimental:
         - {name: longitude, type: data, required: true}
         - {name: description, type: data}
         - {name: file, type: file, help: {id: 'ID lampiran (att_...) berisi swafoto'}}
-      needs: [Mekari HMAC Authorization and Date headers (experimental.sign)]
+      needs: [a sandbox call confirming the auth.sign HMAC with a multipart body]
     # POST /v2/attendance/import-fingerprint and PUT /v3/attendance/{id}/update exist in the collection (write attendance
     # logs and corrections); their bodies were not read, so they are not specified.
 limits:

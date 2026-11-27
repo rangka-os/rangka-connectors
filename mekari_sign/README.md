@@ -2,6 +2,8 @@
 
 e-Signature, e-Meterai and e-KYC invitation through the Mekari eSign Open API v1 (HMAC flavour). Category `other`.
 
+**Requires the rangka-os release that carries contracts 0077 and 0085 (request signing, composed signatures); an older kernel cannot sign the request.**
+
 ## What it covers
 
 | Action | Does |
@@ -30,18 +32,21 @@ There is no `expired` status in the documents read.
 
 **Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `sandbox-api.mekari.com`; production uses `api.mekari.com`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
+## Signing
+
+`auth.sign` (HMAC-SHA256): `Authorization: hmac username="<client id>", algorithm="hmac-sha256", headers="date request-line", signature="<base64>"`,
+a `Date` header (`{request.date_rfc7231}`) and a `Digest: SHA-256=<base64>` header. The signed text is `date: <Date>` and the request
+line `<METHOD> <path?query> HTTP/1.1` (`{request.target_query}`, `{request.http_version}`, which sends the call over HTTP/1.1 only).
+`client_id` is a plain field, `client_secret` is secret. This product follows Mekari's general HMAC page; the Postman collection documents an OAuth2 authorization-code flavour (`/v2/esign/v1`) too, not written here.
+
+Sandbox checks before relying on it (no Mekari account was used):
+1. Digest on GET: sent on every call (`get_document`, `download_document` are GETs and carry the hash of nothing); Mekari asks for it on bodies.
+   If the gateway refuses it on a GET, remove the `Digest` entry from `auth.sign.headers`.
+2. Path plus query: the signed line uses `{request.target_query}` as Mekari's guide does (not compared with a Mekari Sign script).
+
 ## Needs from the kernel
 
-`experimental.sign`: Mekari's HMAC header is `Authorization: hmac username="<id>", algorithm="hmac-sha256",
-headers="date request-line", signature="<base64>"` with an RFC 7231 `Date` header and, on bodies, a `Digest:
-SHA-256=<base64>` header. Mekari HMAC facts, the same in `qontak_crm` and `jurnal`:
-(a) the kernel has no RFC 7231 date placeholder and cannot put the signature inside the composed `hmac username=..., algorithm=...,
-headers=..., signature=...` value, so signing stays experimental;
-(b) `Digest: SHA-256={request.digest}` IS expressible through `auth.sign.headers` (it would also be sent on bodyless calls);
-(c) the signed request line: Mekari's general HMAC page signs path plus query, and the kernel's `{request.target}` excludes the
-query, so a query-carrying call would need a `{request.target_query}`; this product follows the general page;
-(d) OAuth2: the Postman collection documents both an HMAC flavour (`/v2/esign-hmac/v1`, written here) and an OAuth2 authorization-code
-flavour (`/v2/esign/v1`, not written). `experimental.verify`: the callback URL may carry a
+`experimental.verify`: the callback URL may carry a
 self-chosen `?validation_key=` (the Postman samples do); the kernel would compare it. Binary answer of
 `download_document` (PDF) stored as an attachment.
 
