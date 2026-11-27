@@ -6,7 +6,7 @@
     "severity": null,
     "recipient": "pelanggan@contoh.id",
     "smtp_code": 250,
-    "delivered": false,
+    "delivered": true,
     "bounced": false,
     "complained": false,
     "opened": false
@@ -16,21 +16,27 @@
     "severity": "permanent",
     "reason": "suppress-bounce",
     "smtp_code": 550,
-    "bounced": false
+    "bounced": true
   },
   "email_event_opened.json": {
     "event": "opened",
     "message_ref": "20261127100000.1.CONTOH0000000001@mg.contoh.id",
     "reason": null,
     "smtp_code": null,
-    "opened": false
+    "opened": true
   },
   "email_event_complained.json": {
     "event": "complained",
-    "complained": false
+    "complained": true
   },
   "send_email.json": {
     "message_id": "<20261127100000.1.CONTOH0000000001@mg.contoh.id>",
     "message": "Queued. Thank you."
+  },
+  "inbound_message.json": {
+    "message_ref": "contohtoken0000000000000000000000000000000000000002",
+    "sender": "pemasok@contoh.id",
+    "text": "Terlampir faktur.",
+    "message_id": "<contoh-001@contoh.id>"
   }
 }

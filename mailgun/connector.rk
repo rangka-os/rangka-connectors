@@ -18,14 +18,18 @@
 # message_ref as the custom variable v:message_ref; it comes back in every event as user-variables.message_ref, and the
 # kernel's `idempotency: input.message_ref` stops the same call being run twice. Retry only on 429.
 #
-# Webhooks: Mailgun posts JSON {signature: {timestamp, token, signature}, event-data: {...}} to the URL of each event type
-# (one URL per event in the control panel). The signature is HMAC-SHA256(webhook signing key, timestamp + token), hex, and sits
-# INSIDE the body. The 0.5 verify block checks headers or a hash over the raw body, not a value inside the body (rule 11), so
-# the trigger cannot authenticate and its flags are the constant `false == true`; the raw `event` and `severity` are emitted
-# and the real flags plus the verification are under experimental. Flows must not act on money or stock from this trigger.
-# Rule 12: the owner may register the SAME URL for delivered, permanent_fail, temporary_fail, opened, complained,
-# unsubscribed, so ONE trigger emits every shape, flows filter on `event`.
-# Inbound routes (Routes > forward) post multipart/form-data or form fields, which the kernel refuses: README.
+# Webhooks (rangka-os contract 0086): Mailgun posts JSON {signature: {timestamp, token, signature}, event-data: {...}} to the
+# URL of each event type (one URL per event in the control panel). The signature is HMAC-SHA256(webhook signing key,
+# timestamp + token), hex, and sits INSIDE the body: verify.signature reads it with field and signs
+# '{body.signature.timestamp}{body.signature.token}'. NOTE what the signature does not cover: event-data (the event itself).
+# Two things close that hole: the timestamp is signed and must be within 15 minutes, and `replay` stores the token with a
+# hash of the body, so a token seen with one body is refused with another (a vendor retry, same body, goes on and the event
+# dedupe handles it). Within those limits a captured delivery cannot carry a rewritten event-data. The real flags
+# (delivered, bounced, complained, opened) are restored because the trigger is now verified; they are informational
+# (an email outcome, not money). Rule 12: the owner may register the SAME URL for every event type, so ONE trigger emits
+# every shape and flows filter on `event`.
+# Inbound routes (Routes > forward) post form fields to a second trigger, inbound_message (body: form, text fields only:
+# attachments are dropped by the kernel); it shares the signing key and the replay store with email_event.
 name: mailgun
 label: {id: Mailgun}
 summary:
@@ -56,13 +60,24 @@ auth:
     - name: webhook_signing_key
       label: {id: Webhook signing key}
       secret: true
-      help: {id: 'Settings > API security > HTTP webhook signing key. Belum dibaca kernel, lihat README'}
+      help: {id: 'Settings > API security > HTTP webhook signing key. Dipakai kernel untuk memeriksa tanda tangan webhook'}
 triggers:
   # Sending > Webhooks > add the URL for each event. https://documentation.mailgun.com/docs/mailgun/user-manual/tracking-messages/
   - name: email_event
     label: {id: Kejadian email Mailgun}
     via: webhook
     for_each: event-data
+    verify:
+      signature:
+        field: signature.signature
+        message: '{body.signature.timestamp}{body.signature.token}'
+        alg: hmac-sha256
+        key: webhook_signing_key
+        encoding: hex
+        timestamp: '{body.signature.timestamp}'
+        timestamp_format: unix
+        max_age: 15m
+        replay: '{body.signature.token}'
     emit:
       # event-data.id is unique per event: the idempotency key of the event
       event_ref: item.id
@@ -76,11 +91,35 @@ triggers:
       reason: "'reason' in item ? item.reason : null"
       smtp_code: "'delivery-status' in item ? item['delivery-status'].code : null"
       timestamp: item.timestamp
-      # unverified (rule 11): constants; the real expressions are under experimental
-      delivered: 'false == true'
-      bounced: 'false == true'
-      complained: 'false == true'
-      opened: 'false == true'
+      delivered: "item.event == 'delivered'"
+      bounced: "item.event == 'failed' && item.severity == 'permanent'"
+      complained: "item.event == 'complained'"
+      opened: "item.event == 'opened'"
+  # Routes > Create route > forward("https://<site>/hooks/<org>/mailgun/inbound_message"): the message as form fields. The
+  # text fields only; the signature fields timestamp, token and signature sit at the top level of the form.
+  - name: inbound_message
+    label: {id: Email masuk lewat Route Mailgun}
+    via: webhook
+    body: form
+    verify:
+      signature:
+        field: signature
+        message: '{body.timestamp}{body.token}'
+        alg: hmac-sha256
+        key: webhook_signing_key
+        encoding: hex
+        timestamp: '{body.timestamp}'
+        timestamp_format: unix
+        max_age: 15m
+        replay: '{body.token}'
+    emit:
+      # the signature token is unique per delivery and the idempotency key
+      message_ref: token
+      sender: sender
+      recipient: recipient
+      subject: subject
+      text: "body['stripped-text']"
+      message_id: "body['Message-Id']"
 actions:
   # https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/messages/post-v3--domain-name--messages
   - name: send_email
@@ -120,31 +159,10 @@ actions:
     retry: {max: 2, backoff: exponential, on: [429]}
     idempotency: input.message_ref
 experimental:
-  # Not read by the kernel. Needs: a verify that reads signature.timestamp, signature.token and signature.signature out of
-  # the JSON body and checks hex(HMAC-SHA256(webhook_signing_key, timestamp + token)), a freshness window on timestamp and
-  # a seen-token store. Once it exists the trigger gets this verify and the flag expressions below.
-  webhook_verify:
-    trigger: email_event
-    alg: hmac-sha256
-    key: webhook_signing_key
-    message: "signature.timestamp + signature.token"
-    compare: signature.signature
-    encoding: hex
-    max_age: 15m
-    reject_seen_token: true
-  webhook_flags:
-    delivered: "item.event == 'delivered'"
-    bounced: "item.event == 'failed' && item.severity == 'permanent'"
-    complained: "item.event == 'complained'"
-    opened: "item.event == 'opened'"
   # The private API key as Basic password with the fixed user name api.
   basic_user:
     user: api
     password: api_key
-  # Routes forward(): form fields (sender, recipient, subject, body-plain, ..., timestamp, token, signature at the top level)
-  inbound_route:
-    webhook_body_encoding: form
-    verify: same HMAC, fields at the top level of the form
 limits:
   note: {id: 'Mailgun menolak pengiriman yang melewati batas akun dengan 429; sandbox domain hanya mengirim ke penerima yang sudah disahkan'}
 
