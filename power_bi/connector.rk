@@ -16,14 +16,17 @@
 # Retirement notice: Microsoft will stop creating new real-time (push, streaming, PubNub) semantic models after 31 Oct 2027;
 # existing ones keep working. Microsoft recommends Real-Time Intelligence in Microsoft Fabric for new work.
 #
-# Auth: Microsoft Entra ID OAuth 2.0, delegated, resource Power BI Service (api.powerbi.com). This connector needs its OWN refresh
-# token, minted with only https://analysis.windows.net/powerbi/api/Dataset.ReadWrite.All and offline_access: the kernel's refresh
-# sends no scope, so the audience stays the one consented at first; a Graph refresh token gives 401 here, and a token minted with
-# mixed resources returns only one resource's token. Never share a token with microsoft_teams. The kernel refreshes the owner's
-# pasted refresh token at the fixed token_url with grant_type=refresh_token, client_id and client_secret (no consent screen,
-# no client-credentials grant; README, steps). token_url is the "organizations" endpoint (the kernel does not template a
-# tenant id): a multi-tenant app registration is needed. Scopes: Dataset.ReadWrite.All (create, add rows, clear, list) or
-# Dataset.Read.All (list only), both under https://analysis.windows.net/powerbi/api/.
+# Auth: Microsoft Entra ID OAuth 2.0 client credentials (a service principal), resource Power BI Service (api.powerbi.com):
+# POST https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token with scope https://analysis.windows.net/powerbi/api/.default
+# (the Entra token flow is on https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-client-creds-grant-flow, read
+# 28 Nov 2026; the scope value is from community and vendor guides, not a Microsoft page, to confirm on a real tenant). The
+# kernel fetches and renews the token (contract 0084, the tenant in the token URL path). Microsoft's service principal page
+# (https://learn.microsoft.com/en-us/power-bi/developer/embedded/embed-service-principal): the app needs no API permissions
+# (adding them can break it), a Power BI admin enables "Allow service principals to use Power BI APIs", the service principal
+# is a member or admin of the workspace, and **My workspace is not supported**: the actions without a workspace
+# (list_datasets, create_push_dataset, add_rows, clear_rows) fail for a service principal, use the *_in_group ones with a
+# group_id. A connector holds one grant, so the earlier delegated route (a pasted refresh token, My workspace) is no longer
+# offered here.
 #
 # Idempotency: add rows has no request id, so a retried POST can add the rows twice. Retries are limited to 429 and a flow
 # derives rows that carry a key column of its own (for example the invoice number) so a report can drop repeats.
@@ -47,8 +50,14 @@ docs: https://learn.microsoft.com/en-us/rest/api/power-bi/push-datasets
 hosts: [api.powerbi.com, login.microsoftonline.com]
 auth:
   type: oauth2
-  token_url: https://login.microsoftonline.com/organizations/oauth2/v2.0/token
+  grant: client_credentials
+  token_url: 'https://login.microsoftonline.com/{auth.tenant}/oauth2/v2.0/token'
+  scope: https://analysis.windows.net/powerbi/api/.default
   fields:
+    - name: tenant
+      label: {id: Tenant (domain atau ID)}
+      required: true
+      help: {id: 'Nama domain tenant (contoh.onmicrosoft.com) atau tenant ID Entra'}
     - name: client_id
       label: {id: Application (client) ID}
       required: true
@@ -61,12 +70,12 @@ auth:
     - name: access_token
       label: {id: Access token}
       secret: true
-      help: {id: 'Diisi pemilik setelah persetujuan, lalu diperbarui kernel dari refresh token'}
-    - name: refresh_token
-      label: {id: Refresh token}
-      secret: true
-      required: true
-      help: {id: 'Dari persetujuan dengan scope offline_access. Lihat README'}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel; jangan diisi'}
+    - name: expires_at
+      label: {id: Berlaku sampai}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel'}
     - name: stream_tenant_id
       label: {id: ID tenant (dataset streaming)}
       help: {id: 'Hanya untuk stream_rows: GUID setelah /beta/ di URL push dataset streaming'}
@@ -205,9 +214,3 @@ actions:
 limits:
   rate: 120/minute
   note: {id: 'Push: 10.000 baris per permintaan, 1.000.000 baris per jam. Streaming: 5 permintaan per detik, 15 KB'}
-experimental:
-  # App-only access (client credentials, service principal) is possible on the Power BI side for some admin settings, but the
-  # kernel's oauth2 only refreshes a pasted refresh token. Service principal profiles do not work with push datasets.
-  client_credentials:
-    status: needs kernel
-    needs: grant_type=client_credentials against the tenant's own token endpoint, scope https://analysis.windows.net/powerbi/.default

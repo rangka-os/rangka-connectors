@@ -8,13 +8,16 @@ Actions: `list_datasets`, `list_datasets_in_group`, `create_push_dataset`, `crea
 `add_rows_in_group`, `clear_rows`, `clear_rows_in_group`, `stream_rows`.
 
 ## Auth setup (owner)
-1. Entra admin center > App registrations > New registration, MULTI-TENANT (work or school accounts in any organizational directory; required, the token URL is fixed), add a client secret.
-2. API permissions > Power BI Service (delegated): `Dataset.ReadWrite.All` (create, add rows, clear, list) or
-   `Dataset.Read.All` (list only), and `offline_access`. In the Power BI admin portal allow service/app access to the REST API if required.
-**Own token (important):** this connector needs its OWN refresh token, minted with only `https://analysis.windows.net/powerbi/api/Dataset.ReadWrite.All` and `offline_access`. The kernel's refresh sends no scope, so a Graph token fails with 401 here and mixed-resource tokens return only one resource's token. Never share tokens with `microsoft_teams`.
-3. Make the first access and refresh token once (authorization-code flow) through the authorize endpoint
-   (`https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize`, scopes
-   `https://analysis.windows.net/powerbi/api/Dataset.ReadWrite.All offline_access`), POST the returned `code` to `https://login.microsoftonline.com/organizations/oauth2/v2.0/token` (`grant_type=authorization_code`, `client_id`, `client_secret`, `code`, `redirect_uri`, same `scope`), paste `access_token` and `refresh_token`.
+Requires the rangka-os release carrying contract 0084 (OAuth2 grants). The connector uses app-only access (a service principal, client
+credentials); the earlier delegated route with a pasted refresh token (and My workspace) is no longer offered, because a connector holds one grant.
+1. Entra admin center > App registrations > New registration (single tenant is fine: the tenant is in the token URL), add a client secret.
+   Do **not** add API permissions for Power BI to the app: Microsoft says a service principal needs none and extra ones can break it.
+2. Power BI admin portal > Tenant settings > Developer settings: enable **Allow service principals to use Power BI APIs** (for a security group
+   that holds the app). Add the app (its service principal) to each workspace as a **Member** or **Admin**.
+3. Fill `tenant` (domain or tenant id), `client_id`, `client_secret`; leave `access_token` and `expires_at` empty: the kernel posts
+   `grant_type=client_credentials` with scope `https://analysis.windows.net/powerbi/api/.default` and renews the token itself.
+   **My workspace is not supported for a service principal**: use the `*_in_group` actions with a workspace `group_id`; `list_datasets`,
+   `create_push_dataset`, `add_rows` and `clear_rows` (no workspace) fail under app-only access.
 4. Streaming dataset (optional, UNVERIFIED: the URL shape is from community posts and `stream_rows` is untested): in the Power BI service create a streaming dataset (API). From its push URL
    `https://api.powerbi.com/beta/<tenant>/datasets/<dataset>/rows?key=<key>` fill `stream_tenant_id`, `stream_dataset_id`, `stream_key`.
    One streaming dataset per connection; the key goes in the query (warning kept on purpose).
@@ -26,7 +29,7 @@ dataset, 4,000 characters per string. Streaming: 5 requests per second, 15 KB. A
 None: no triggers.
 
 ## Needs from the kernel
-- Per-tenant token_url: `auth.token_url` cannot be templated (oauth.go), so the fixed `organizations` endpoint is used and a single-tenant registration will not work. Also client-credentials grant (experimental.client_credentials).
+- The scope value `https://analysis.windows.net/powerbi/api/.default` comes from community and vendor guides, not a Microsoft page: confirm on a real tenant.
 - The streaming push URL shape is from community posts, not Microsoft's page: confirm on a real tenant.
 
 ## Sources
