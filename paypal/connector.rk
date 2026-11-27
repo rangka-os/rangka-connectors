@@ -9,9 +9,9 @@
 #
 # Hosts: api-m.paypal.com (live) and api-m.sandbox.paypal.com (sandbox), chosen by the environment.
 # Auth: OAuth 2.0 client credentials. POST /v1/oauth2/token with Basic auth client_id:client_secret and the form body
-# grant_type=client_credentials answers a short-lived Bearer access_token (expires_in seconds). The 0.5 oauth2 type
-# refreshes with a refresh token, not with this grant, so the token fetch is described under experimental.token (see
-# README, "Needs from the kernel"); actions send `Authorization: Bearer {auth.access_token}`.
+# grant_type=client_credentials answers a short-lived Bearer access_token (expires_in seconds). The kernel fetches and
+# renews it itself (grant: client_credentials, client_auth: basic, contract 0084); the owner enters only the client id,
+# the secret; the environment picks the host. Actions send `Authorization: Bearer {auth.access_token}`.
 #
 # Amounts: PayPal takes a currency code (currency_code, upper case ISO 4217) and the value as a DECIMAL TEXT in the major
 # unit ("150.00", two decimals; HUF, JPY and TWD have none). This is not a minor-unit API. This connector emits `amount`
@@ -58,6 +58,9 @@ environments:
     values: {api_host: api-m.paypal.com}
 auth:
   type: oauth2
+  grant: client_credentials
+  token_url: 'https://{env.api_host}/v1/oauth2/token'
+  client_auth: basic
   fields:
     - name: client_id
       label: {id: Client ID}
@@ -70,7 +73,12 @@ auth:
     - name: access_token
       label: {id: Access token}
       secret: true
-      help: {id: 'Diisi kernel dari grant client_credentials (lihat README, belum didukung kernel 0.5)'}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel dari grant client_credentials; jangan diisi'}
+    - name: expires_at
+      label: {id: Berlaku sampai}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel'}
     - name: webhook_id
       label: {id: ID webhook}
       help: {id: 'Dashboard developer PayPal > aplikasi > Webhooks > ID webhook. Dipakai verify-webhook-signature (belum dibaca kernel)'}
@@ -250,16 +258,6 @@ experimental:
   # Select the payment link by rel. The kernel's CEL has filter, but tests/check_fixtures.py does not evaluate macros, so
   # the expression cannot be an output here yet (README, Needs from the kernel).
   payment_url: "links.filter(l, l.rel == 'payer-action').size() > 0 ? links.filter(l, l.rel == 'payer-action')[0].href : (links.filter(l, l.rel == 'approve').size() > 0 ? links.filter(l, l.rel == 'approve')[0].href : null)"
-  token:
-    # https://developer.paypal.com/api/rest/authentication/
-    grant: client_credentials
-    method: POST
-    url: https://{env.api_host}/v1/oauth2/token
-    auth: {type: basic, user: client_id, password: client_secret}
-    headers: {Content-Type: application/x-www-form-urlencoded}
-    body: grant_type=client_credentials
-    store: {access_token: access_token, expires_in: expires_in}
-    refresh_before_seconds: 300
   # https://developer.paypal.com/api/rest/webhooks/rest/ (postback verification): needs the request's headers, which a
   # confirm action over the body cannot read. The kernel would call it before get_event, and refuse the delivery unless
   # verification_status is SUCCESS.

@@ -19,8 +19,13 @@ Status: Spec (public API reference; synthetic fixtures in `fixtures/`; no accoun
 
 ## Setup (owner)
 
-1. developer.paypal.com > Apps & Credentials: create a REST app (Sandbox first). Put `client_id` and `client_secret` in the
-   fields.
+Requires the rangka-os release carrying contract 0084 (OAuth2 grants): the kernel fetches and renews the PayPal token itself.
+
+1. developer.paypal.com > Apps & Credentials: create a REST app (Sandbox first). Enter `client_id` and `client_secret`, and
+   choose the `sandbox` or `production` environment (`api-m.sandbox.paypal.com` or `api-m.paypal.com`). That is all: the
+   kernel posts `grant_type=client_credentials` to `https://<api host>/v1/oauth2/token` with HTTP Basic and keeps
+   `access_token` and `expires_at` itself (leave both empty). Sandbox and live keys are separate apps: change the keys
+   when you switch the environment.
 2. App > Webhooks > Add webhook. URL: `https://<your-rangka-host>/hooks/<org>/paypal/payment_event`. Subscribe to the
    events above. Copy the webhook id into `webhook_id`.
 
@@ -42,9 +47,6 @@ PayPal signs with RSA headers (`PAYPAL-TRANSMISSION-SIG`, `-CERT-URL` ...), veri
 
 ## Needs from the kernel
 
-- **client_credentials token** (`experimental.token`): `POST /v1/oauth2/token`, Basic `client_id:client_secret`, form body
-  `grant_type=client_credentials`, store `access_token` and refresh before `expires_in`. The 0.5 `oauth2` type refreshes
-  with a refresh token only.
 - **Webhook postback verification** (`experimental.webhook_verify`): call `verify-webhook-signature` with the delivery's
   `PAYPAL-*` headers, the `webhook_id` and the raw event, and refuse the delivery unless `verification_status` is `SUCCESS`.
   Mock events from the PayPal simulator cannot be verified this way.
