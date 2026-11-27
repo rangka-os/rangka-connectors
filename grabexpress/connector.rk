@@ -6,11 +6,10 @@
 # Hosts: staging https://partner-api.grab.com/grab-express-sandbox, production https://partner-api.grab.com/grab-express,
 # token https://partner-api.grab.com/grabid/v1/oauth2/token (same for both).
 #
-# Status: spec, no flow calls it yet. Auth is OAuth 2.0 client credentials (POST the token URL with client_id,
-# client_secret, grant_type=client_credentials, scope=grab_express.partner_deliveries; the token lasts about 7 days and
-# is sent as Authorization: Bearer). The 0.5 kernel only refreshes a stored token with grant_type=refresh_token, it does not
-# fetch one with client credentials. So the owner pastes the current access_token (renewed by hand every week) and
-# experimental.oauth says what the kernel must do to renew it alone. client_id and client_secret are kept for that.
+# Status: spec, no flow calls it yet. Auth is OAuth 2.0 client credentials: POST (JSON, read 28 Nov 2026 on
+# https://developer.grab.com/docs/grab-express/) client_id, client_secret, grant_type=client_credentials and
+# scope=grab_express.partner_deliveries to the token URL; the answer has access_token, token_type Bearer and expires_in
+# (default 604799, 7 days). The kernel fetches and renews the token itself (contract 0084); the owner enters no token.
 #
 # Webhook: one URL for every state change (the merchant notification URL Grab sets up with the partner), so ONE trigger,
 # delivery_status. The public text only lists optional Authorization-Id / Authorization headers and no signature, so the
@@ -46,12 +45,16 @@ environments:
     label: {id: Produksi, en: Production}
     values: {api_path: grab-express}
 auth:
-  type: token
+  type: oauth2
+  grant: client_credentials
+  token_url: https://partner-api.grab.com/grabid/v1/oauth2/token
+  token_body: json
+  scope: grab_express.partner_deliveries
   fields:
     - name: client_id
       label: {id: Client ID}
       required: true
-      help: {id: 'Dari Grab setelah perjanjian kemitraan; dipakai untuk meminta token'}
+      help: {id: 'Dari Grab setelah perjanjian kemitraan'}
     - name: client_secret
       label: {id: Client secret}
       secret: true
@@ -60,8 +63,12 @@ auth:
     - name: access_token
       label: {id: Access token}
       secret: true
-      required: true
-      help: {id: 'Token dari POST /grabid/v1/oauth2/token (scope grab_express.partner_deliveries). Berlaku sekitar 7 hari: ganti sebelum habis'}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel; jangan diisi'}
+    - name: expires_at
+      label: {id: Berlaku sampai}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel'}
 triggers:
   # https://developer.grab.com/docs/grab-express/ (Tracking webhook): POST on every state change, answer 200 or 204
   - name: delivery_status
@@ -184,16 +191,10 @@ actions:
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
     idempotency: "'cancel:' + input.shipment_ref"
 experimental:
-  # Not read by the kernel. Token renewal with OAuth 2.0 client credentials (README "Needs from the kernel").
-  oauth:
-    grant: client_credentials
-    token_url: https://partner-api.grab.com/grabid/v1/oauth2/token
-    body: {client_id: '{auth.client_id}', client_secret: '{auth.client_secret}', grant_type: client_credentials, scope: grab_express.partner_deliveries}
-    store: access_token
-    expires_in_field: expires_in
+  # Not read by the kernel.
   webhook_verify:
     note: 'Grab documents only optional Authorization-Id and Authorization headers on the push, no signature. If the owner and Grab agree on a fixed Authorization value, verify: {header: authorization, equals: auth.webhook_token} would let the flags read the push directly.'
   split_triggers:
     note: 'One merchant notification URL for all states, so one trigger; flows filter on status and the flags.'
 limits:
-  note: {id: 'Token berlaku sekitar 7 hari; batal hanya sebelum paket diambil'}
+  note: {id: 'Token berlaku sekitar 7 hari dan diperbarui kernel; batal hanya sebelum paket diambil'}

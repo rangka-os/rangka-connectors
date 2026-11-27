@@ -7,9 +7,11 @@ driver, tracking URL), cancel. One trigger, `delivery_status`.
 1. Sign a partnership with Grab (GrabExpress API is not self-serve); Grab issues staging and production credentials.
 2. Enter Client ID and Client secret, and the API address: `partner-api.grab.com/grab-express-sandbox` (staging) or
    `partner-api.grab.com/grab-express` (live).
-3. Request a token: `POST https://partner-api.grab.com/grabid/v1/oauth2/token` with `client_id`, `client_secret`,
-   `grant_type=client_credentials`, `scope=grab_express.partner_deliveries`. Paste the `access_token` into Access
-   token. It lasts about 7 days (`expires_in` 604799): renew it by hand until the kernel does.
+3. Leave Access token and Expires at empty: the kernel posts the JSON `{client_id, client_secret, grant_type:
+   client_credentials, scope: grab_express.partner_deliveries}` to `https://partner-api.grab.com/grabid/v1/oauth2/token`
+   and renews the token (about 7 days) itself, also once when Grab answers 401.
+
+Requires the rangka-os release carrying contract 0084 (OAuth2 grants).
 
 **Environment.** You do not type a host. Choose `sandbox` (test) or `production` in the Console, or with `PUT /api/v1/connectors/<connector>/environment` (`{"environment": "production"}`). A new install starts in `sandbox`. Sandbox uses `grab-express-sandbox`; production uses `grab-express`. There is one key set per connector for now, so set the production keys when you switch. Requires the rangka-os release carrying contract 0079.
 
@@ -20,8 +22,6 @@ public docs describe no signature. `driver_name`, `driver_plate`, `tracking_url`
 48 hours) are the pushed values, for people to read. Key work on `shipment_ref` + `status`.
 
 ## Needs from the kernel
-- OAuth 2.0 client credentials token fetch and renewal (0.5 only refreshes a stored token with `refresh_token`).
-  See `experimental.oauth`.
 - Ask Grab what `Authorization-Id` / `Authorization` carry on the push (the docs mark them Not Required and give no value). If it is a fixed token the owner and Grab agree, add `verify: {header: authorization, equals: auth.webhook_token}` and the flags may read the push directly. Until that is confirmed the trigger stays on `confirm`.
 - Optionally a fixed shared `Authorization` header on the push (`experimental.webhook_verify`), if Grab agrees one.
 
