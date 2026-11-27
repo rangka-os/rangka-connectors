@@ -15,11 +15,13 @@
 # (error 26033 "ExternalID has existed"), so a retried call cannot ship twice. Read it back with get_order.
 # Webhook (docs, "Webhook Configuration"): the owner sets one URL in Dashboard > API > Set Webhook (type JSON). Shipper
 # POSTs order_id, tracking_id, external_id, status_date, awb (only once attached), external_status {code, name} and an
-# `auth` field = md5(api_key + endpoint_url + "json"). The kernel's body-field signature knows no md5 (webhook.go
-# hashOf: sha1, sha256, sha512), so the body cannot be verified today (experimental.verify). The trigger therefore
-# confirms every callback with get_order (a GET, as Midtrans does): the outcome flags and the status code come from
-# Shipper's own answer for that order id, never from the unsigned body (rule 11). Shipper expects no answer body and
-# does not retry on the response (the docs say the engine ignores it). A flow keys on shipment_ref + status_code.
+# `auth` field = md5(api_key + endpoint_url + "json") (rangka-os contract 0086 allows md5 for a body-field plain hash with
+# concat). The trigger checks it: verify.signature field auth, alg md5, concat of the API key, the webhook URL (the auth
+# field webhook_url, the exact URL entered at Shipper, so the owner must set both alike) and the text "json". That value is a
+# per-organisation constant, as strong as a shared token and no stronger (anyone who sees one delivery can replay it, and
+# there is no timestamp), so the trigger STILL confirms every callback with get_order (a GET, as Midtrans does): the outcome
+# flags and the status code come from Shipper's own answer for that order id, never from the body. Shipper expects no
+# answer body and does not retry on the response (the docs say the engine ignores it). A flow keys on shipment_ref + status_code.
 name: shipper
 label: {id: Shipper}
 summary:
@@ -47,12 +49,20 @@ auth:
       secret: true
       required: true
       help: {id: 'Dashboard Shipper > menu API. Sandbox dan produksi punya kunci berbeda'}
+    - name: webhook_url
+      label: {id: URL webhook di Shipper}
+      help: {id: 'Persis sama dengan URL yang diisi di Dashboard > API > Set Webhook (https://<situs>/hooks/<org>/shipper/order_status)'}
 triggers:
   # Order status changed. Registered in Dashboard > API > Set Webhook with the URL of this trigger.
   - name: order_status
     label: {id: Status pengiriman Shipper berubah}
     via: webhook
-    # no verify: the body hash is md5, which the kernel cannot check (experimental.verify); confirm re-reads the order
+    verify:
+      signature:
+        field: auth
+        alg: md5
+        key: api_key
+        concat: ['{auth.api_key}', '{auth.webhook_url}', 'json']
     confirm:
       action: get_order
       input: {order_id: order_id}
@@ -268,14 +278,5 @@ actions:
     output: {order_id: data.cancel_order.order_id, cancelled: data.cancel_order.cancel}
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
     idempotency: "'cancel:' + input.order_id"
-experimental:
-  # Needs from the kernel: the webhook `auth` field is md5(api_key + endpoint_url + "json"). With md5 in hashOf and the
-  # endpoint URL as a non-secret auth field (webhook_url), this would verify the callback and confirm could go:
-  verify:
-    signature:
-      field: auth
-      alg: md5
-      key: api_key
-      concat: ['{auth.api_key}', '{auth.webhook_url}', 'json']
 limits:
   note: {id: 'Sandbox tidak mengirim paket nyata; COD perlu persetujuan Shipper'}
