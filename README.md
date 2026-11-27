@@ -106,7 +106,7 @@ Part of the Rangka family: [rangka-os](https://github.com/rangka-os/rangka-os) Â
 | [`jne`](jne/README.md) | JNE: partner API by contract, no public docs; available through biteship | none | none | Research note |
 | [`jnt`](jnt/README.md) | J&T Express: public portal documents fields, but endpoint URLs are dashboard-only and the MD5 signature is not expressible; available through biteship | none | none | Research note |
 | [`sicepat`](sicepat/README.md) | SiCepat: partner API by contract, no public docs; available through biteship | none | none | Research note |
-| [`ninja_xpress`](ninja_xpress/connector.rk) | Ninja Xpress (Ninja Van): Ship with Ninja Xpress (Ninja Van Indonesia): price estimate, create and cancel orders, and parcel status updates. | `order_status` | `get_rates`, `create_order`, `cancel_order` | Spec (needs kernel features, see README) |
+| [`ninja_xpress`](ninja_xpress/connector.rk) | Ninja Xpress (Ninja Van): Ship with Ninja Xpress (Ninja Van Indonesia): price estimate, create and cancel orders, and parcel status updates. | `order_status` | `get_rates`, `create_order`, `cancel_order` | Spec (needs the rangka-os release carrying contract 0084 (OAuth2 grants), see README) |
 | [`lion_parcel`](lion_parcel/connector.rk) | Lion Parcel: Ship with Lion Parcel: corporate rates, booking (STT), tracking and status updates. | `status_updated` | `get_rates`, `create_booking`, `get_tracking` | Spec (needs kernel features, see README) |
 | [`pos_indonesia`](pos_indonesia/README.md) | Pos Indonesia: corporate partner API, no public docs; available through biteship | none | none | Research note |
 | [`id_express`](id_express/README.md) | ID Express: no official public API docs; available through biteship | none | none | Research note |

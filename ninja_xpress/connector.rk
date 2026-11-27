@@ -10,10 +10,10 @@
 # Access: not self-service. The owner needs a Ninja Van Postpaid Pro account, then Ninja Van integration audit (three sandbox
 # test orders sent by the integration, not Postman) before the live Order API opens. Client ID and Client Key come from the
 # Ninja Dashboard > Settings > IT Settings > REGENERATE CLIENT ID & KEY (separate pairs for sandbox and live).
-# Auth: OAuth 2.0 client_credentials. POST /{cc}/2.0/oauth/access_token {client_id, client_secret, grant_type} answers
-# access_token, expires, expires_in (at least one hour, refresh five minutes before or on a 401). The 0.5 kernel only
-# refreshes with a refresh token, so the grant is under experimental.token and the actions read auth.access_token, which the
-# kernel must fill (README "Needs from the kernel"). Nothing here is faked with a supported key.
+# Auth: OAuth 2.0 client_credentials. POST /{cc}/2.0/oauth/access_token with the JSON {client_id, client_secret, grant_type}
+# answers access_token, expires (epoch) and expires_in (at least one hour; the docs say renew five minutes before or on a 401),
+# read from the OpenAPI file above on 28 Nov 2026. The kernel fetches and renews the token itself (contract 0084:
+# token_body json, the country code in the token URL path, a retry after 401 built in); the owner enters no token.
 # Webhook: Ninja Van signs every delivery with base64 HMAC-SHA256 of the raw JSON body, key = the Client Secret, in
 # X-Ninjavan-Hmac-Sha256. The kernel verifies that, so the flags below are real. The owner subscribes one event at a time in the
 # Ninja Dashboard (or POST /{cc}/plugins/2.1/shippers/webhooks with version "2.0"); every event may share the one URL, so ONE
@@ -44,6 +44,9 @@ environments:
     values: {api_host: api.ninjavan.co}
 auth:
   type: oauth2
+  grant: client_credentials
+  token_url: 'https://{env.api_host}/{auth.country_code}/2.0/oauth/access_token'
+  token_body: json
   fields:
     - name: client_id
       label: {id: Client ID}
@@ -57,7 +60,12 @@ auth:
     - name: access_token
       label: {id: Access token}
       secret: true
-      help: {id: 'Diisi kernel dari grant client_credentials (lihat README, belum didukung kernel 0.5)'}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel; jangan diisi'}
+    - name: expires_at
+      label: {id: Berlaku sampai}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel'}
     - name: country_code
       label: {id: Kode negara di URL}
       required: true
@@ -262,14 +270,3 @@ actions:
 limits:
   rate: 'Price estimate 20 calls a minute; OAuth token and waybill endpoints are rate limited (429 blocks for hours)'
   note: {id: 'Cache access token sampai 5 menit sebelum expires. Webhook dicoba ulang sampai 2 hari; balas 200 dalam 3 detik'}
-experimental:
-  # Not read by the kernel. What it must do for Ninja Van (https://api-docs.ninjavan.co/en, OAuth API).
-  token:
-    grant: client_credentials
-    method: POST
-    url: https://{env.api_host}/{auth.country_code}/2.0/oauth/access_token
-    headers: {Content-Type: application/json}
-    body: {client_id: '{auth.client_id}', client_secret: '{auth.client_secret}', grant_type: client_credentials}
-    store: {access_token: access_token, expires_in: expires_in}
-    refresh_before_seconds: 300
-    refresh_on: [401]

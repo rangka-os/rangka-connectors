@@ -22,8 +22,11 @@ Status: Spec (public API reference; synthetic fixtures in `fixtures/`; no accoun
    account in sandbox and production.
 2. Ninja Dashboard > Settings > IT Settings > REGENERATE CLIENT ID & KEY. Put the Client ID in `client_id` and the Client
    Key in `client_secret`. Sandbox and production have separate pairs.
-3. Choose the environment (sandbox or production). `country_code` = `id` for live; the docs say
-   sandbox requests always go through `sg`.
+3. `api_host` = `api-sandbox.ninjavan.co` (test) or `api.ninjavan.co` (live). `country_code` = `id` for live; the docs say
+   sandbox requests always go through `sg`. Leave `access_token` and `expires_at` empty: the kernel posts the JSON
+   `{client_id, client_secret, grant_type: client_credentials}` to `https://<api_host>/<country_code>/2.0/oauth/access_token`
+   and renews the token (minimum one hour) itself, also after a 401. Requires the rangka-os release carrying contract 0084
+   (OAuth2 grants).
 4. Pass Ninja Van's integration audit (three sandbox test orders sent by the integration) to get the live Order API.
 5. Webhook: subscribe each event you want (at least Pending Pickup and every terminal event) in the Ninja Dashboard, or
    through `POST /{cc}/plugins/2.1/shippers/webhooks` with `version` `2.0`, all to one URL:
@@ -46,9 +49,7 @@ idempotent on `tracking_number`. `cash_on_delivery_currency` defaults to `IDR` (
 
 ## Needs from the kernel
 
-- **client_credentials token** (`experimental.token`): `POST https://{env.api_host}/{country_code}/2.0/oauth/access_token`
-  with `{client_id, client_secret, grant_type: client_credentials}`, store `access_token`, refresh five minutes before
-  `expires_in` (minimum one hour) or on a 401. The 0.5 `oauth2` type refreshes with a refresh token only.
+Nothing beyond the release carrying contract 0084 (the token grant above).
 
 ## Sources
 
