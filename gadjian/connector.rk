@@ -303,8 +303,6 @@ actions:
       - {name: change_ref, type: data, required: true, help: {id: 'idk + tanggal + revisi'}}
     retry: {max: 3, backoff: exponential, on: [429]}
     idempotency: input.change_ref
-experimental:
-  # Not read by the kernel.
   # Documented in the collection but not specified here: GET /me (admin object for client credentials, employee object for the
   # password grant: carries KTP, address, bank account), GET /v2/employees/auto_suggest (a v1 path in the example), PUT
   # /v2/employees/{idk}/file (document upload, base64 data URI in JSON, type cv/transkrip/ktp/other) and
