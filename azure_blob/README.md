@@ -1,7 +1,9 @@
 # azure_blob: Azure Blob Storage
 
-**BLOCKED until the kernel supports a per-account or wildcard host (see Needs from the kernel).** Status: **Spec**, checked
-against nothing live (no Azure account). Mostly experimental: only JSON documents are in `actions:`.
+`hosts:` carries the account pattern `<account>.blob.core.windows.net` and the Entra token host, so the token goes only to the
+storage account entered in `account`. **Requires the rangka-os release carrying contract 0082** (per-account hosts). Status:
+**Spec**, checked against nothing live (no Azure account). Mostly experimental: only JSON documents are in `actions:`; files,
+XML listings, Shared Key and SAS stay blocked (see Needs from the kernel).
 
 ## What it covers
 
@@ -18,17 +20,18 @@ cannot be stored (see below). `get_json_blob` returns the JSON object itself; a 
 ## Setup for the owner
 
 1. Azure portal: create or pick a storage account and container. Note the account name (without `.blob.core.windows.net`).
+   Enter `account` first: a key cannot be saved before the account is set.
 2. Entra admin center > App registrations: register an app, give it the role **Storage Blob Data Contributor** (write) or
    **Storage Blob Data Reader** (read) on the container or account.
 3. Get the first tokens outside Rangka with scopes `https://storage.azure.com/.default offline_access`, and paste
    `client_id`, `client_secret` (if any), `access_token`, `refresh_token`, `account` into the connector. The kernel refreshes at
    `https://login.microsoftonline.com/organizations/oauth2/v2.0/token` (fixed, multi-tenant `organizations`: a personal
    Microsoft account or a tenant that needs its own endpoint is not served).
+4. Changing `account` later deletes the stored keys (they belong to the account they were entered for), so enter them again.
+   Keys are saved for the account shown in the form.
 
 ## Needs from the kernel
 
-- **Per-account host (blocks the connector).** Same gap as `infobip`: `<account>.blob.core.windows.net` is the only
-  documented host; `hosts:` needs a wildcard (`*.blob.core.windows.net`) or an auth-derived host.
 - **Binary request body** (Put Blob of a file) and **binary answer** (Get Blob of a file): the kernel marshals JSON and reads
   answers as JSON or text (rule 14).
 - **XML answers**: List Blobs has no JSON form; the kernel keeps a non-JSON answer as one text.

@@ -9,11 +9,11 @@
 #   Entra ID       https://learn.microsoft.com/en-us/rest/api/storageservices/authorize-with-azure-active-directory
 #   SAS            https://learn.microsoft.com/en-us/rest/api/storageservices/delegate-access-with-shared-access-signature
 #
-# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-ACCOUNT HOST: every storage account has its own host,
-# <account>.blob.core.windows.net, and Microsoft documents no shared one. The kernel matches a request host exactly against
-# hosts: (render.go allowedHosts) and refuses to send a token to a host it cannot match, so this connector declares NO hosts:
-# and the owner enters the account name as the auth field account (rule 13). The token is refused until hosts: accepts a
-# wildcard (*.blob.core.windows.net) or an auth-derived host (experimental.hosts_needed). Same gap as infobip.
+# Account host: every storage account has its own host, <account>.blob.core.windows.net. hosts: lists that pattern (rangka-os
+# contract 0082) and the Entra token host, so the kernel sends the token only to the one storage account the owner entered in
+# the auth field account (rule 13). Changing account deletes the stored keys; they are saved for the account shown. Needs the
+# rangka-os release carrying contract 0082. Storage account names are anyone's under the shared suffix, so the rule that a
+# changed account drops the keys is what keeps a token on the owner's account.
 #
 # Auth: Microsoft Entra ID OAuth (Microsoft's recommended way): the owner pastes an access and refresh token for the scope
 # https://storage.azure.com/.default (offline_access); the kernel refreshes it at the multi-tenant `organizations`
@@ -39,10 +39,17 @@ icon: database-2-line
 version: 0.1.0
 vendor: Microsoft
 docs: https://learn.microsoft.com/en-us/rest/api/storageservices/blob-service-rest-api
+hosts:
+  - '{auth.account}.blob.core.windows.net'
+  - login.microsoftonline.com
 auth:
   type: oauth2
   token_url: https://login.microsoftonline.com/organizations/oauth2/v2.0/token
   fields:
+    - name: account
+      label: {id: Nama storage account}
+      required: true
+      help: {id: 'Hanya nama, tanpa .blob.core.windows.net. Contoh: tokocontoh. Mengubahnya menghapus kunci tersimpan.'}
     - name: client_id
       label: {id: Application (client) ID}
       required: true
@@ -59,10 +66,6 @@ auth:
       label: {id: Refresh token}
       secret: true
       help: {id: 'Minta scope offline_access juga'}
-    - name: account
-      label: {id: Nama storage account}
-      required: true
-      help: {id: 'Hanya nama, tanpa .blob.core.windows.net. Azure portal > Storage accounts'}
 actions:
   # https://learn.microsoft.com/en-us/rest/api/storageservices/put-blob
   # PUT https://<account>.blob.core.windows.net/<container>/<blob>; x-ms-blob-type BlockBlob is required; 201 Created, empty body.
@@ -103,7 +106,6 @@ limits:
   note: {id: 'Biaya per transaksi dan per GB ditanggung akun Azure pemilik.'}
 experimental:
   # Not read by the kernel. Each entry says what it needs first.
-  hosts_needed: a wildcard (*.blob.core.windows.net) or an auth-derived host in hosts:, because every storage account has its own host
   actions:
     - name: list_blobs
       docs: https://learn.microsoft.com/en-us/rest/api/storageservices/list-blobs
