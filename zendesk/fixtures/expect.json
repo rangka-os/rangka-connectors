@@ -1,9 +1,35 @@
 {
-  "ticket_changed": {"ticket_ref": 4101, "ticket_id": 4101, "external_id": "INV-2026-00007", "status": "open", "solved": false},
-  "ticket_changed_solved": {"status": "solved", "solved": true, "external_id": null},
-  "list_changed_tickets": {"after_cursor": "contoh-cursor-1", "end_of_stream": true},
-  "list_changed_tickets_empty": {"tickets": [], "after_cursor": "contoh-cursor-2"},
-  "create_ticket": {"ticket_ref": 4101, "external_id": "INV-2026-00007", "status": "new"},
-  "get_ticket": {"ticket_ref": 4101, "status": "open"},
-  "add_comment": {"ticket_ref": 4101, "status": "open"}
+  "ticket_changed.json": {
+    "ticket_ref": 4101,
+    "ticket_id": 4101,
+    "external_id": "INV-2026-00007",
+    "status": "open",
+    "solved": false
+  },
+  "ticket_changed_solved.json": {
+    "status": "solved",
+    "solved": true,
+    "external_id": null
+  },
+  "list_changed_tickets.json": {
+    "after_cursor": "contoh-cursor-1",
+    "end_of_stream": true
+  },
+  "list_changed_tickets_empty.json": {
+    "tickets": [],
+    "after_cursor": "contoh-cursor-2"
+  },
+  "create_ticket.json": {
+    "ticket_ref": 4101,
+    "external_id": "INV-2026-00007",
+    "status": "new"
+  },
+  "get_ticket.json": {
+    "ticket_ref": 4101,
+    "status": "open"
+  },
+  "add_comment.json": {
+    "ticket_ref": 4101,
+    "status": "open"
+  }
 }

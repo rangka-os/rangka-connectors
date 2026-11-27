@@ -355,6 +355,10 @@ def check(name):
     spec = yaml.safe_load(open(os.path.join(ROOT, name, "connector.rk")))
     fx = os.path.join(ROOT, name, "fixtures")
     expect = json.load(open(os.path.join(fx, "expect.json"))) if os.path.exists(os.path.join(fx, "expect.json")) else {}
+    # every expect.json key must name a fixture file, or its values are never compared
+    for k in expect:
+        if not os.path.exists(os.path.join(fx, k)):
+            errs.append(f"expect.json: {k} names no fixture file (keys are file names, e.g. {k}.json)")
     auth = {f["name"] for f in (spec.get("auth") or {}).get("fields", [])}
     settings = {f["name"] for f in spec.get("settings", [])}
 

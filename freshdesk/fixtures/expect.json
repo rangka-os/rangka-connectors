@@ -1,8 +1,31 @@
 {
-  "ticket_event": {"ticket_ref": 501, "event": "Ticket is updated", "status": 2, "resolved": false},
-  "ticket_event_resolved": {"status": 4, "resolved": true, "event": null},
-  "create_ticket": {"ticket_ref": 501, "status": 2, "priority": 1},
-  "get_ticket": {"ticket_ref": 501, "status": 3},
-  "reply_ticket": {"reply_ref": 90001, "ticket_ref": 501},
-  "add_note": {"note_ref": 90002, "ticket_ref": 501, "private": true}
+  "ticket_event.json": {
+    "ticket_ref": 501,
+    "event": "Ticket is updated",
+    "status": 2,
+    "resolved": false
+  },
+  "ticket_event_resolved.json": {
+    "status": 4,
+    "resolved": true,
+    "event": null
+  },
+  "create_ticket.json": {
+    "ticket_ref": 501,
+    "status": 2,
+    "priority": 1
+  },
+  "get_ticket.json": {
+    "ticket_ref": 501,
+    "status": 3
+  },
+  "reply_ticket.json": {
+    "reply_ref": 90001,
+    "ticket_ref": 501
+  },
+  "add_note.json": {
+    "note_ref": 90002,
+    "ticket_ref": 501,
+    "private": true
+  }
 }

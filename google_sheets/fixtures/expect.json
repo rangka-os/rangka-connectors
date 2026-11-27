@@ -1,24 +1,24 @@
 {
-  "get_values": {
+  "get_values.json": {
     "range": "Sheet1!A2:C3"
   },
-  "get_values_empty": {
+  "get_values_empty.json": {
     "values": []
   },
-  "append_values": {
+  "append_values.json": {
     "updated_range": "Sheet1!A4:C4",
     "updated_rows": 1,
     "updated_cells": 3
   },
-  "update_values": {
+  "update_values.json": {
     "updated_range": "Sheet1!B5:D5",
     "updated_rows": 1
   },
-  "add_sheet": {
+  "add_sheet.json": {
     "sheet_id": 123456,
     "title": "Laporan Nov"
   },
-  "create_spreadsheet": {
+  "create_spreadsheet.json": {
     "spreadsheet_id": "1contohSheet0002"
   }
 }

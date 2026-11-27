@@ -1,67 +1,67 @@
 {
-  "create_folder": {
+  "create_folder.json": {
     "item_id": "01CONTOHFOLDER0001",
     "name": "Laporan contoh"
   },
-  "list_children": {
+  "list_children.json": {
     "has_more": true
   },
-  "get_item": {
+  "get_item.json": {
     "item_id": "01CONTOHFILE0001",
     "size": 20480,
     "is_folder": false
   },
-  "create_link": {
+  "create_link.json": {
     "permission_id": "contohPerm0001",
     "link_type": "view",
     "link_scope": "organization"
   },
-  "list_changes": {
+  "list_changes.json": {
     "next_link": "https://graph.microsoft.com/v1.0/drives/b!contoh/root/delta(token=contohPage2)",
     "delta_link": null
   },
-  "list_changes_last": {
+  "list_changes_last.json": {
     "items": [],
     "next_link": null,
     "delta_link": "https://graph.microsoft.com/v1.0/drives/b!contoh/root/delta?token=contohToken9"
   },
-  "poll_changes": {
+  "poll_changes.json": {
     "next_link": "https://graph.microsoft.com/v1.0/me/drive/root/delta(token=contohPage2)",
     "delta_link": null
   },
-  "poll_changes_last": {
+  "poll_changes_last.json": {
     "next_link": null,
     "delta_link": "https://graph.microsoft.com/v1.0/me/drive/root/delta?token=contohToken9"
   },
-  "item_changed": {
+  "item_changed.json": {
     "item_ref": "01CONTOHFILE0001:2026-11-20T03:00:00Z",
     "deleted": false,
     "is_folder": false,
     "size": 20480
   },
-  "item_changed_deleted": {
+  "item_changed_deleted.json": {
     "item_ref": "01CONTOHFILE0002:deleted",
     "deleted": true,
     "name": null,
     "modified_time": null
   },
-  "item_changed_folder": {
+  "item_changed_folder.json": {
     "is_folder": true,
     "deleted": false
   },
-  "poll_changes_shape_a": {
+  "poll_changes_shape_a.json": {
     "delta_link": "https://graph.microsoft.com/v1.0/me/drive/root/delta?token=contohTok%3D"
   },
-  "poll_changes_shape_b": {
+  "poll_changes_shape_b.json": {
     "delta_link": "https://graph.microsoft.com/v1.0/me/drive/root/delta?(token='contohTok')"
   },
-  "poll_changes_shape_c": {
+  "poll_changes_shape_c.json": {
     "delta_link": "https://graph.microsoft.com/v1.0/me/drive/delta(token=contohTok)"
   },
-  "poll_changes_shape_d": {
+  "poll_changes_shape_d.json": {
     "delta_link": "https://graph.microsoft.com/v1.0/me/drive/root/delta(token='contohTok')"
   },
-  "poll_changes_shape_e": {
+  "poll_changes_shape_e.json": {
     "delta_link": "https://graph.microsoft.com/v1.0/me/drive/delta?token=contohTok"
   }
 }

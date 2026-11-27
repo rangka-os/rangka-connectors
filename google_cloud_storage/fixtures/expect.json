@@ -1,9 +1,38 @@
 {
-  "list_objects": {"next_page_token": "contohToken1", "prefixes": ["masuk/2026-11/"]},
-  "list_objects_last": {"items": [], "prefixes": [], "next_page_token": null},
-  "get_object": {"name": "masuk/INV-001.pdf", "generation": "1732075200000001", "size": "20480", "md5_hash": "contohmd5==", "media_link": "https://storage.googleapis.com/download/storage/v1/b/rangka-dokumen-contoh/o/masuk%2FINV-001.pdf?generation=1732075200000001&alt=media"},
-  "put_json_object": {"name": "ekspor/2026-11.json", "generation": "1732075300000002", "size": "512"},
-  "list_watch_objects": {"next_page_token": null},
-  "list_watch_objects_empty": {"items": [], "next_page_token": null},
-  "object_listed": {"object_ref": "rangka-dokumen-contoh/masuk/INV-001.pdf#1732075200000001", "name": "masuk/INV-001.pdf", "content_type": "application/pdf", "size": "20480"}
+  "list_objects.json": {
+    "next_page_token": "contohToken1",
+    "prefixes": [
+      "masuk/2026-11/"
+    ]
+  },
+  "list_objects_last.json": {
+    "items": [],
+    "prefixes": [],
+    "next_page_token": null
+  },
+  "get_object.json": {
+    "name": "masuk/INV-001.pdf",
+    "generation": "1732075200000001",
+    "size": "20480",
+    "md5_hash": "contohmd5==",
+    "media_link": "https://storage.googleapis.com/download/storage/v1/b/rangka-dokumen-contoh/o/masuk%2FINV-001.pdf?generation=1732075200000001&alt=media"
+  },
+  "put_json_object.json": {
+    "name": "ekspor/2026-11.json",
+    "generation": "1732075300000002",
+    "size": "512"
+  },
+  "list_watch_objects.json": {
+    "next_page_token": null
+  },
+  "list_watch_objects_empty.json": {
+    "items": [],
+    "next_page_token": null
+  },
+  "object_listed.json": {
+    "object_ref": "rangka-dokumen-contoh/masuk/INV-001.pdf#1732075200000001",
+    "name": "masuk/INV-001.pdf",
+    "content_type": "application/pdf",
+    "size": "20480"
+  }
 }
