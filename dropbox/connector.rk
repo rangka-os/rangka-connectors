@@ -6,8 +6,9 @@
 # accepts both there is unverified); it does not run the consent screen (README "Needs from the kernel"). Dropbox refresh tokens do not
 # expire and are not rotated.
 # RPC endpoints (api.dropboxapi.com, POST with a JSON body) are plain actions. Uploading file bytes goes to
-# content.dropboxapi.com with the arguments in the Dropbox-API-Arg header and an octet-stream body: the kernel sends JSON
-# only, so upload is under experimental: and not an action.
+# content.dropboxapi.com with the arguments in the Dropbox-API-Arg header and an octet-stream body: the upload action sends
+# it with request.encoding: raw and a map-valued Dropbox-API-Arg header (rangka-os contract 0083, the release carrying it
+# is required); the file is an attachment id.
 # Root folder: Dropbox names the root with the empty string "". The renderer keeps an empty string in a request BODY (only
 # empty query, header and URL values are dropped), so a flow can pass path "" to list_folder and get_latest_cursor to list the
 # root. Root support in get_metadata is not confirmed (its path is "path of a file or folder"). The poll cannot watch the root:
@@ -32,10 +33,10 @@ summary:
   en: Create folders, list a folder, create share links and watch a drop folder for new files in Dropbox.
 category: other
 icon: dropbox-line
-version: 0.1.0
+version: 0.2.0
 vendor: Dropbox
 docs: https://www.dropbox.com/developers/documentation/http/documentation
-hosts: [api.dropboxapi.com]
+hosts: [api.dropboxapi.com, content.dropboxapi.com]
 auth:
   type: oauth2
   token_url: https://api.dropboxapi.com/oauth2/token
@@ -225,6 +226,38 @@ actions:
     output:
       entries: "'entries' in response ? entries : []"
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # https://www.dropbox.com/developers/documentation/http/documentation#files-upload . Scope: files.content.write. The host is
+  # content.dropboxapi.com; the arguments travel as JSON in the Dropbox-API-Arg header (a map header, built and \uXXXX-escaped by
+  # the kernel, rangka-os contract 0083) and the body is the attachment's bytes with Content-Type application/octet-stream
+  # (request.encoding: raw). mode add + autorename true makes "name (1)" on a conflict, so a repeat would duplicate the file:
+  # retry on 429 only. Up to 150 MiB by Dropbox but 50 MB by the kernel's per-request limit; upload sessions are not covered.
+  - name: upload
+    label: {id: Unggah file}
+    request:
+      method: POST
+      url: https://content.dropboxapi.com/2/files/upload
+      encoding: raw
+      headers:
+        Content-Type: application/octet-stream
+        Dropbox-API-Arg:
+          path: '{input.path}'
+          mode: '{input.mode}'
+          autorename: '{input.autorename}'
+          mute: false
+      body: '{input.file}'
+    input:
+      - {name: file, type: file, required: true, help: {id: 'ID lampiran (att_...) yang diunggah. Maksimal 50 MB'}}
+      - {name: path, type: data, required: true, help: {id: 'Path lengkap tujuan termasuk nama file, mis. /Rangka/Faktur/INV-2026-00007.pdf'}}
+      - {name: mode, type: data, default: "'add'", help: {id: 'add (bawaan), overwrite atau update'}}
+      - {name: autorename, type: check, default: 'true', help: {id: 'Bila nama sudah ada, buat "nama (1)" bukan galat'}}
+    output:
+      file_id: id
+      name: name
+      path: path_display
+      rev: rev
+      size: size
+      content_hash: content_hash
+    retry: {max: 3, backoff: exponential, on: [429]}
 experimental:
   # NOT enabled: needs a cursor seeded by list_folder/get_latest_cursor on the first poll (a poll cannot chain two actions).
   # Deleted entries (.tag deleted) and folders appear in this feed.
@@ -240,14 +273,10 @@ experimental:
     emit:
       change_ref: "item['.tag'] + ':' + item.id + ':' + ('rev' in item ? item.rev : 'x')"
     needs: seeding the first cursor
-  # Not read by the kernel. https://www.dropbox.com/developers/documentation/http/documentation#files-upload
-  upload:
-    url: POST https://content.dropboxapi.com/2/files/upload
-    headers: {Authorization: 'Bearer <token>', Dropbox-API-Arg: '{"path":"/Rangka/Faktur/INV-001.pdf","mode":"add","autorename":true,"mute":false}', Content-Type: application/octet-stream}
-    body: the file bytes
-    scope: files.content.write
-    note: files over 150 MiB use upload sessions (files/upload_session/start, append_v2, finish)
-    needs: a binary request body, a custom per-call header carrying JSON, and the content.dropboxapi.com host
+  # Not read by the kernel. https://www.dropbox.com/developers/documentation/http/documentation#files-upload_session-start
+  upload_session:
+    note: files over 150 MiB use upload sessions (files/upload_session/start, append_v2, finish); the kernel's request limit is 50 MB
+    needs: chunked bodies (contract 0083 covers single requests up to 50 MB only)
   # Not read by the kernel. https://www.dropbox.com/developers/reference/webhooks
   push_received:
     via: webhook

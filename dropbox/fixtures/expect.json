@@ -37,13 +37,6 @@
   "list_watch_folder.json": {
     "entries": [
       {
-        ".tag": "folder",
-        "id": "id:contohFolder0002",
-        "name": "Arsip",
-        "path_lower": "/rangka/masuk/arsip",
-        "path_display": "/Rangka/Masuk/Arsip"
-      },
-      {
         ".tag": "file",
         "id": "id:contohFile0001",
         "name": "INV-001.pdf",
@@ -72,5 +65,13 @@
     "name": "INV-001.pdf",
     "path": "/Rangka/Masuk/INV-001.pdf",
     "size": 20480
+  },
+  "upload.json": {
+    "file_id": "id:contohUpload0001",
+    "name": "INV-2026-00007.pdf",
+    "path": "/Rangka/Faktur/INV-2026-00007.pdf",
+    "rev": "015contohrev0002",
+    "size": 48213,
+    "content_hash": "contohhash0001"
   }
 }

@@ -22,8 +22,9 @@ Enable the poll trigger `file_listed` (every 5 minutes). It lists `watch_path` (
 file id + `rev`, so a new file or a new revision fires once. Subfolders are listed too: their events have `is_folder: true`, `file_ref` `<id>:folder` and null
 `rev` and `size`, so flows should skip them. The poll reads one `list_folder` page (`limit` 2000, the maximum) and does not follow `has_more`, so entries
 beyond the first 2000 in the folder (folders count) are never seen: keep the drop folder small or move processed files out. The first poll emits all files already in the folder. The kernel forgets seen events after 30
-days, so a file left in the folder fires again then: make flows idempotent on `file_ref`, or move processed files out. Storing a document: Dropbox needs
-the file bytes (see below), so a flow can create the folder and the share link but not upload yet.
+days, so a file left in the folder fires again then: make flows idempotent on `file_ref`, or move processed files out. 
+
+Upload: `upload` sends the bytes of an attachment (`type: file`, an `att_...` id) to `content.dropboxapi.com/2/files/upload` as a raw `application/octet-stream` body, with `path`, `mode`, `autorename` as JSON in the `Dropbox-API-Arg` header (built by the kernel, non-ASCII escaped). It **requires the rangka-os release carrying contract 0083**. Up to 50 MB per request (Dropbox allows 150 MiB; upload sessions are not covered). `autorename` makes `name (1)` on a conflict, so a repeat would duplicate the file and only a 429 is retried. Scope `files.content.write`.
 
 Share links: `create_shared_link` returns `url`, `file_id` (the file's id, not a link id), `name`, `expires`. It answers 409 `shared_link_already_exists` when a link exists; call `list_shared_links` with the path then.
 
@@ -33,7 +34,7 @@ Not enabled (see below). When the kernel allows it: `/hooks/<org>/dropbox/push_r
 
 ## Needs from the kernel
 - OAuth consent flow (authorization code) so the owner does not paste tokens.
-- Binary request body plus a JSON `Dropbox-API-Arg` header on `content.dropboxapi.com` for `files/upload` (`experimental.upload`).
+- Upload sessions (chunked bodies) for files over 50 MB (`experimental.upload_session`).
 - Seeding a poll cursor (`get_latest_cursor` when the cursor is null) for the real change feed (`experimental.cursor_poll`).
 - A per-delivery value in webhook `emit`: the notification body only lists changed accounts and repeats identically, so the dedupe would drop every
   notification after the first. Also the `X-Content-Type-Options: nosniff` header on the challenge answer (the kernel sends `text/plain` only).
