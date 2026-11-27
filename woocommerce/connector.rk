@@ -7,10 +7,12 @@
 #   webhooks        #webhooks (topics, headers, X-WC-Webhook-Signature, delivery and the disabling after 5 failures)
 #   orders #order-properties, products #product-properties, variations #product-variation-properties
 #
-# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-SITE HOST: the API lives on the owner's own domain, entered as the auth field
-# site_host. The kernel matches a request host exactly against hosts: (render.go allowedHosts) and refuses to send a secret
-# to a host it cannot match, so this connector declares NO hosts: (as infobip), and the keys are refused until hosts:
-# accepts an auth-derived host (experimental.hosts_needed). Sites also need pretty permalinks for /wp-json/ to resolve.
+# Owner domain host: the API lives on the owner's own domain, entered as the auth field site_host. hosts: lists it as an
+# any_domain entry (rangka-os contract 0082 section 4): the value is a whole host name, https only, and the request dials
+# through the public egress policy (no loopback, private or link-local address). It is the riskier kind: the keys go to a
+# domain the owner typed, so the validator warns (account_host_any_domain) and the catalogue shows host_risk any_domain. Changing
+# site_host deletes the stored keys; they are saved for the site shown. Needs the rangka-os release carrying contract 0082.
+# Sites also need pretty permalinks for /wp-json/ to resolve.
 #
 # AUTH GAP, query keys instead of Basic: auth.type basic uses the first secret field as the user name and an EMPTY password
 # (render.go), while WooCommerce Basic needs the secret as the password. So every action sends consumer_key and
@@ -41,9 +43,15 @@ icon: store-2-line
 version: 0.1.0
 vendor: WooCommerce
 docs: https://woocommerce.github.io/woocommerce-rest-api-docs/
+hosts:
+  - {pattern: '{auth.site_host}', any_domain: true}
 auth:
   type: token
   fields:
+    - name: site_host
+      label: {id: Alamat situs}
+      required: true
+      help: {id: 'Domain situs tanpa https://, mis. toko.contoh.co.id. HTTPS wajib. Mengubahnya menghapus kunci tersimpan.'}
     - name: consumer_key
       label: {id: Consumer key}
       secret: true
@@ -59,10 +67,6 @@ auth:
       secret: true
       required: true
       help: {id: 'Teks bebas yang sama dengan kolom Secret di setiap webhook (WooCommerce > Settings > Advanced > Webhooks)'}
-    - name: site_host
-      label: {id: Alamat situs}
-      required: true
-      help: {id: 'Domain situs WordPress, misalnya toko.contoh.co.id (tanpa https://), HTTPS wajib'}
 triggers:
   # order.created and order.updated (one URL). The payload is the order exactly as GET /orders/<id> returns it.
   # status: pending, processing, on-hold, completed, cancelled, refunded, failed (trash).
@@ -351,5 +355,4 @@ limits:
   rate: not published
   note: {id: 'Webhook dinonaktifkan WooCommerce setelah 5 kali gagal berturut-turut (bukan 2xx)'}
 experimental:
-  hosts_needed: 'an auth-derived host in hosts: (the site_host auth field), because every site has its own domain'
   basic_auth: 'auth.type basic with a user (consumer_key) and a password (consumer_secret); the kernel basic sends the first secret with an empty password'

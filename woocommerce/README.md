@@ -1,6 +1,6 @@
 # woocommerce: a WooCommerce store on the owner's own site
 
-**BLOCKED until the kernel supports a per-site host (see Needs from the kernel).** Status: **Spec**, checked against synthetic fixtures only (no site yet). REST API v3 (`/wp-json/wc/v3`), docs https://woocommerce.github.io/woocommerce-rest-api-docs/.
+`hosts:` lists the owner's domain as an `any_domain` entry (the auth field `site_host`). **Requires the rangka-os release carrying contract 0082** (per-account hosts). Everything declared can run once it is in; the keys stay in the query until the kernel can send Basic with a user and a password. **Risk:** the keys go to the domain the owner types (https only, public addresses only; the validator warns `account_host_any_domain` and the catalogue shows `host_risk: any_domain`). A store on a LAN needs `RANGKA_CONNECTOR_EGRESS_ALLOW` on a self-hosted kernel. Status: **Spec**, checked against synthetic fixtures only (no site yet). REST API v3 (`/wp-json/wc/v3`), docs https://woocommerce.github.io/woocommerce-rest-api-docs/.
 
 ## What it covers
 
@@ -18,7 +18,7 @@
 ## Setup for the owner
 
 1. The site must serve `/wp-json/` (pretty permalinks) over HTTPS. WooCommerce > Settings > Advanced > REST API > Add key: permission Read, or Read/Write when stock and status are pushed. Copy `ck_...` and `cs_...` (shown once).
-2. Fill the auth fields `consumer_key`, `consumer_secret`, `site_host` (`toko.contoh.co.id`) and `webhook_secret` (any text you choose).
+2. Fill `site_host` first (a key cannot be saved before it is set): the domain only, `toko.contoh.co.id`, without `https://`, port or path. Then `consumer_key`, `consumer_secret` and `webhook_secret` (any text you choose). Changing `site_host` later deletes the stored keys (they belong to the site they were entered for), so paste them again. Keys are saved for the site shown in the form.
 3. WooCommerce > Settings > Advanced > Webhooks > Add webhook, Status Active, **Secret = the same text as `webhook_secret`**, API version WP REST API Integration v3:
 
    | Topics | Delivery URL |
@@ -37,7 +37,6 @@
 
 ## Needs from the kernel
 
-- **Per-site host (blocks the connector).** The API is on the owner's domain, so `hosts:` is left out and the keys are refused until `hosts:` accepts an auth-derived host.
 - **HTTP Basic with a user and a password.** WooCommerce Basic is `consumer_key:consumer_secret`; the kernel's `basic` sends the first secret with an empty password. Until then every action sends the keys as query parameters (documented for HTTPS), with `allow_secret_in: [query]` and the validator's `secret_in_query` warning (8 warnings, one per action). Use the least permission each task needs.
 - Response headers (`X-WP-Total`, `X-WP-TotalPages`, `Link`) for paging.
 
