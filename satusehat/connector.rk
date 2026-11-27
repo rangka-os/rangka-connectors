@@ -2,7 +2,7 @@
 # SATUSEHAT (Kemenkes, Indonesia): the national health data exchange. A clinic or hospital (a registered fasyankes) sends
 # its visits and results to the Kemenkes FHIR R4 server, and looks up the SATUSEHAT patient number (IHS number) and
 # practitioner number from the national identity number (NIK). This connector covers the core of the outpatient module:
-# get token (experimental.token), Patient and Practitioner by NIK, create Encounter, create Observation (vital signs), Organization and Location
+# get token (kernel-run client credentials), Patient and Practitioner by NIK, create Encounter, create Observation (vital signs), Organization and Location
 # by id.
 # Official docs (the old satusehat.kemkes.go.id/platform/docs pages moved here):
 #   documentation   https://dokumentasisatusehat-stg.dto.kemkes.go.id/ (index for tools: /llms.txt)
@@ -12,15 +12,11 @@
 # Hosts: staging api-satusehat-stg.dto.kemkes.go.id and production api-satusehat.kemkes.go.id, chosen by the environment
 # (api_host). Auth server: https://{env.api_host}/oauth2/v1, FHIR server: https://{env.api_host}/fhir-r4/v1.
 # Auth: OAuth 2.0 client credentials. POST {auth}/accesstoken?grant_type=client_credentials with the form body client_id and
-# client_secret answers a Bearer access_token with a lifetime in expires_in (about an hour). The 0.5 oauth2 type refreshes
-# with a refresh token, not with this grant, so the automatic fetch is described under experimental.token (README, "Needs
-# from the kernel"); until then the owner pastes a token into access_token (the kernel validator refuses a secret in an action body, so there is no get_token action). Actions send
-# `Authorization: Bearer {auth.access_token}`. The token fetch is not an official page read in full: the URL shape comes from
-# the Kemenkes Postman collection and the KYC technical guide (see README, Sources).
-# TOKEN HANDLING TODAY: auth.type oauth2 has no token_url here, and the kernel's oauth refresh only works with a
-# refresh_token and an https token_url, so it cannot fetch this token. The owner pastes an access token into access_token; it
-# lasts about an hour (assumed, see experimental.token); it must be pasted again each time; when it expires the kernel finds
-# no way to refresh, deletes it and the connector shows needs_auth. Client-credentials support stays a kernel need.
+# client_secret answers a Bearer access_token and expires_in (a text, sample "3599": about an hour). Read on 28 Nov 2026 at
+# https://satusehat.kemkes.go.id/platform/docs/id/api-catalogue/authentication/apis/token/ (staging host; the production
+# host is the one in hosts). The kernel fetches and renews the token itself (contract 0084): grant_type stays in the URL
+# query (token_params drops it from the body) and the owner enters no token. Docs: a failed client_secret limits the client
+# to one token request per minute. Actions send `Authorization: Bearer {auth.access_token}`.
 # No webhooks: SATUSEHAT does not push events, so this connector has no triggers.
 # Health data: every call carries personal data of a patient. The clinic is the data controller; the README states the
 # consent, UU PDP and Kemenkes rules. Nothing here stores or logs a NIK; outputs return the IHS number and ids only (no name,
@@ -51,6 +47,9 @@ environments:
     values: {api_host: api-satusehat.kemkes.go.id}
 auth:
   type: oauth2
+  grant: client_credentials
+  token_url: 'https://{env.api_host}/oauth2/v1/accesstoken?grant_type=client_credentials'
+  token_params: {grant_type: null}
   fields:
     - name: client_id
       label: {id: Client ID}
@@ -63,24 +62,16 @@ auth:
     - name: access_token
       label: {id: Access token}
       secret: true
-      help: {id: 'Diisi kernel dari grant client_credentials (belum didukung kernel 0.5; lihat README)'}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel; jangan diisi'}
+    - name: expires_at
+      label: {id: Berlaku sampai}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel'}
     - name: organization_id
       label: {id: ID organisasi fasyankes (IHS)}
       required: true
       help: {id: 'Nomor organisasi klinik/RS di SATUSEHAT (Organization IHS number). Dipakai sebagai serviceProvider dan sistem identifier kunjungan'}
-experimental:
-  # Not read by the kernel. ASSUMED, not documented on the pages read: the response field names access_token and expires_in,
-  # the lifetime of about an hour, and refresh_before_seconds below.
-  token:
-    # https://satusehat.kemkes.go.id/platform/docs/id/index.html (auth); Kemenkes Postman module: {{auth_url}}/accesstoken?grant_type=client_credentials
-    grant: client_credentials
-    method: POST
-    url: https://{env.api_host}/oauth2/v1/accesstoken
-    query: {grant_type: client_credentials}
-    headers: {Content-Type: application/x-www-form-urlencoded}
-    body: client_id={auth.client_id}&client_secret={auth.client_secret}
-    store: {access_token: access_token, expires_in: expires_in}
-    refresh_before_seconds: 300
 actions:
   # https://dokumentasisatusehat-stg.dto.kemkes.go.id/resource-and-terminologi/daftar-resources-and-terminologi/patient
   # (identifier system https://fhir.kemkes.go.id/id/nik; search form system|value as in the SATUSEHAT SDK wiki example)

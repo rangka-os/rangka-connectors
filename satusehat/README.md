@@ -36,24 +36,20 @@ This is patient health data, which UU No. 27 Tahun 2022 (UU PDP) treats as speci
 - Use staging with synthetic data only. Never test with real patient data.
 - This note is not legal advice; have the clinic's counsel or DPO confirm the current rules.
 
-## Token today: paste it, re-paste it
+## Setup (owner)
 
-`auth.type` is `oauth2` but there is no `token_url`, and the kernel only refreshes with a `refresh_token` and an https
-`token_url`. So: the owner gets a token (Postman or curl against the auth URL) and pastes it into `access_token`. It lasts about
-an hour (assumed). When it expires the kernel cannot refresh it, deletes it and the connector shows `needs_auth` until a new
-token is pasted. This is not usable for unattended production until the kernel supports the client-credentials grant.
-
-## Needs from the kernel
-
-- **client_credentials token** (`experimental.token`): `POST /oauth2/v1/accesstoken?grant_type=client_credentials`, form body
-  `client_id` and `client_secret`, store `access_token`, refresh before `expires_in`. The 0.5 `oauth2` type refreshes with a
-  refresh token only, and the validator refuses a secret in an action body, so there is no `get_token` action. Until then
-  the owner pastes a token (see above). `expires_in`, the response field names and the refresh margin are assumed.
+Requires the rangka-os release carrying contract 0084 (OAuth2 grants). Enter `client_id`, `client_secret` (the integration
+credentials of the SATUSEHAT developer portal), `api_host` (`api-satusehat-stg.dto.kemkes.go.id` for staging,
+`api-satusehat.kemkes.go.id` for production) and `organization_id`. Leave `access_token` and `expires_at` empty: the kernel
+posts the form `client_id` and `client_secret` to `https://<api_host>/oauth2/v1/accesstoken?grant_type=client_credentials`
+and renews the token (about an hour) itself. Staging and production credentials are separate: change them together with
+`api_host`. SATUSEHAT limits a client to one token request per minute after a failed secret: a wrong `client_secret`
+should be fixed once, not retried.
 
 ## Not verified against the docs
 
-- The token URL and body come from the Kemenkes Postman module and KYC guide as quoted by search results, not from a page
-  read in full; the `expires_in` and response field names are the commonly documented ones.
+- The production token host: the official token page shows the staging host only; production is taken to be the same path
+  on `api-satusehat.kemkes.go.id`.
 - Required elements of `POST Encounter` beyond those sent, `Practitioner?identifier=` (from a regional health office's
   sandbox guide), and the shape of error answers (OperationOutcome).
 - Organization and Location are read by id only; search parameters were not on the pages read.

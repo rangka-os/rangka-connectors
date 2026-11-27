@@ -25,7 +25,7 @@ enum here was read from the OpenAPI spec of Grab's official SDKs (`grab/grabfood
 
 1. Ask Grab (your GrabFood account manager or integration team) for a GrabFood Partner API app: you get `client_id` and
    `client_secret`, the scope `food.partner_api`, and your store's `merchantID` (like `1-CYNGRUNGSBCCC`). Start on staging.
-2. Fill the connector: `client_id`, `client_secret`, and `merchant_id`, and choose the environment (`sandbox` first). Leave
+2. Fill the connector: `client_id`, `client_secret` and `merchant_id`, and choose the environment (`sandbox` first). Leave
    `access_token` and `expires_at` empty: the kernel posts the JSON `{client_id, client_secret, grant_type:
    client_credentials, scope: food.partner_api}` to `https://api.grab.com/grabid/v1/oauth2/token` and renews the 7 day
    token itself. Requires the rangka-os release carrying contract 0084 (OAuth2 grants).
