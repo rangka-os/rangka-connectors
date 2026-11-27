@@ -1,4 +1,8 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# CONTRACT 0077 (request signing, rangka-os): the RSA token signature and the transaction line (`{request.digest_hex}`, `:` joined
+# in one line, `timestamp_offset: '+07:00'`) are now expressible. Still missing, so nothing here moved: fetching and storing the B2B
+# token (and a placeholder for it in the signature), an action-level `sign:` (RSA for the token call, HMAC-SHA512 for the
+# rest), and inbound verification. Behaviour unchanged; see README.
 # BNI (Bank Negara Indonesia), SNAP BI: balance inquiry, account inquiry, transfer to a BNI account and to another bank,
 # and transfer status, on the BNI Digital Services API platform. SNAP BI is the Bank Indonesia national open API standard;
 # its common rules (headers, signatures, response codes) are described once in snap_bi/README.md.

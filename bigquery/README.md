@@ -15,6 +15,12 @@ Export Rangka rows to a warehouse and read them back: `insert_rows` (tabledata.i
 - Service-account JWT bearer (RS256-signed assertion at `https://oauth2.googleapis.com/token`): `experimental.service_account`. Until then the owner pastes a user OAuth token.
 - The exactly-once Storage Write API is gRPC: not expressible.
 
+## Contract 0077 (request signing): what closed, what remains
+
+RSA signing now exists (`rsa-sha256`), which is not enough here: the service-account flow posts an RS256 JWT assertion
+(`grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer`) to the token URL and uses the answer as the bearer. That is a
+token-acquisition step with `base64url` JWT encoding, listed as a follow-up in contract 0077, so `experimental.service_account` stays.
+
 ## Sources
 - https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/tabledata/insertAll
 - https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/jobs/query

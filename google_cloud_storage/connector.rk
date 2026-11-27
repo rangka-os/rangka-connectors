@@ -4,7 +4,7 @@
 # token URL (as google_drive); the kernel stores an owner-pasted access and refresh token and does not run the consent
 # screen. Scopes: https://www.googleapis.com/auth/devstorage.read_only (list, get) or devstorage.read_write (put), or
 # cloud-platform; the signed-in user needs the IAM roles (storage.objects.list, .get, .create; .delete to overwrite).
-# Service account JWT (the usual server set-up) needs RSA signing: experimental.service_account.
+# Service account JWT (the usual server set-up) needs the jwt-bearer token step (RSA signing exists since contract 0077, JWT assertions are a follow-up): experimental.service_account.
 # One bucket per connector (auth.bucket): the poll cannot read a flow value, and one place keeps Rangka documents together.
 # GCS has no real folders: a "folder" is a name prefix ending in "/". There is no create-folder action.
 # Object names go in the URL path as ONE segment, so the renderer percent-encodes "/" as %2F, which is what the API wants
@@ -14,7 +14,7 @@
 # object; a PDF or image needs a binary body (experimental.upload). A repeat to the same name overwrites it (idempotent);
 # ifGenerationMatch=0 makes it create-only (412 if the object exists).
 # Share links: a public object is readable at https://storage.googleapis.com/<bucket>/<object>. A signed URL (V4) needs an
-# RSA-SHA256 signature of a canonical request with a service account key: kernel gap, experimental.signed_url.
+# RSA-SHA256 signature of a canonical request with a service account key: signed URLs are out of scope of contract 0077, experimental.signed_url.
 # Poll: objects.list has no "updated after" filter (results are ordered by name), so the trigger object_listed lists the
 # owner's prefix (auth.watch_prefix) on every poll, following nextPageToken, and relies on the kernel's dedupe: one event per
 # (name, generation), so a new or overwritten object fires once. The first poll emits every object already there. Dedupe keys
@@ -170,10 +170,10 @@ experimental:
   # Not read by the kernel. https://docs.cloud.google.com/storage/docs/access-control/signing-urls-manually
   signed_url:
     algorithm: GOOG4-RSA-SHA256 over a canonical request, signed with a service account private key
-    needs: RSA signing (or the IAM signBlob call with a service account token, plus the canonical-request builder)
+    needs: a canonical-request builder over the RSA signer of contract 0077 (or the IAM signBlob call with a service account token, plus the canonical-request builder)
   service_account:
     flow: sign a JWT (RS256) with the key, POST it to https://oauth2.googleapis.com/token with grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer
-    needs: RSA signing and a jwt-bearer token request in the kernel
+    needs: a jwt-bearer token request (RSA signing exists since contract 0077; base64url JWT claims and the token step are a follow-up)
   # Not read by the kernel. https://docs.cloud.google.com/storage/docs/pubsub-notifications : a Pub/Sub push subscription
   # POSTs {message:{data (base64), attributes:{eventType, bucketId, objectId, objectGeneration}}, subscription} with an
   # Authorization: Bearer <OIDC JWT> that the receiver must verify (RS256, Google's public keys).

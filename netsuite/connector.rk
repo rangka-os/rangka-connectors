@@ -31,8 +31,8 @@
 # Auth, why it is not usable today. The three routes Oracle documents:
 #   Token-Based Authentication: OAuth 1.0a with an HMAC-SHA256 signature over method, URL and a nonce per request. Not
 #                     expressible (auth.sign covers fixed lines and no nonce or percent-encoded parameter sort).
-#   OAuth 2.0 client credentials (M2M): a JWT assertion signed with PS256 or ES256 (RSA/EC private key). The kernel has no
-#                     asymmetric signing and no client-credentials grant.
+#   OAuth 2.0 client credentials (M2M): a JWT assertion signed with PS256 or ES256 (RSA/EC private key). Contract 0077 adds RSA PKCS#1 v1.5 (RS256) only, not PSS (PS256) or EC (ES256), and the kernel has no
+#                     JWT assertion step and no client-credentials grant.
 #   OAuth 2.0 authorization code: the owner consents once and pastes the refresh token. This is the only route the kernel's
 #                     oauth2 could run, but it refreshes at a fixed auth.token_url and the NetSuite token URL contains the account id
 #                     (per-account). So token_url is left out and the access token (valid 1 hour) cannot be renewed.

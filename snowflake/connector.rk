@@ -165,7 +165,7 @@ limits:
 experimental:
   hosts_needed: a wildcard (*.snowflakecomputing.com) or an auth-derived host in hosts:, because every account has its own host
   key_pair_jwt:
-    note: Key-pair authentication (the usual service-user route) sends a JWT signed RS256 with the user's private key; the kernel has no RSA signing.
+    note: Key-pair authentication (the usual service-user route) sends a JWT signed RS256 with the user's private key; RSA signing exists since contract 0077, but building and base64url-encoding the JWT claims is a token-acquisition step the kernel does not have yet.
     docs: https://docs.snowflake.com/en/developer-guide/sql-api/authenticating
     header: 'Authorization: Bearer <jwt>; X-Snowflake-Authorization-Token-Type: KEYPAIR_JWT'
     needs: an RS256 signer over a JWT built at render time (valid at most one hour), from a private-key auth field

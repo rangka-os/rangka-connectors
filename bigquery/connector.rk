@@ -140,7 +140,7 @@ limits:
   note: {id: 'Query maks 10 MB per halaman. insertAll menjawab 200 walau baris ditolak: cek insert_errors'}
 experimental:
   service_account:
-    note: Warehouse access normally uses a service account key; the kernel does not sign the JWT bearer assertion (RS256) yet.
+    note: Warehouse access normally uses a service account key; RSA signing exists since contract 0077, but the JWT bearer assertion (RS256, base64url claims, posted to the token URL) is a token-acquisition step that is a follow-up.
     token_url: https://oauth2.googleapis.com/token
     grant_type: urn:ietf:params:oauth:grant-type:jwt-bearer
     scope: https://www.googleapis.com/auth/bigquery

@@ -15,7 +15,13 @@
 # (and a sandbox http://api.sandbox.dana.id, UNVERIFIED and not listed here). The host comes from the environments: block.
 # Auth (SNAP): DANA's SDK takes the partner id, an RSA private key and an origin, no client secret, so requests are RSA signed;
 # the notification is signed by DANA (X-SIGNATURE, asymmetric, verified with DANA's public key over the relative path
-# /v1.0/debit/notify, X-TIMESTAMP and the raw body). The 0.5 kernel can sign or verify neither: experimental.sign below.
+# /v1.0/debit/notify, X-TIMESTAMP and the raw body). The 0.5 kernel can verify the notification not at all.
+# CONTRACT 0077 (rangka-os): the transaction signature is now expressible as auth.sign rsa-sha256 (lines
+# ['{request.method}:{request.target}:{request.digest_hex}:{request.timestamp}'], encoding base64, timestamp_offset '+07:00'),
+# but it is NOT moved: the DANA pages were unreadable, so whether a B2B access-token step is needed is unverified (the SDK takes
+# only partner id, private key and origin, which suggests none), X-EXTERNAL-ID wants a numeric per-request id while
+# {request.id} is a dashed UUID, and CHANNEL-ID is unknown. Move it after a sandbox call settles those three; if a token step
+# exists the remaining gap is the token fetch and store. Notification verification (inbound RSA) is still missing.
 # Webhook (rule 11): register https://<site>/hooks/<org>/dana/payment_notified as the order's urlParams NOTIFICATION url. DANA
 # only sends it when the order has that url param. The kernel cannot verify the RSA signature and a confirm: needs a GET
 # action while DANA's status call is a POST, so the trigger is unverifiable and its money flags are the constant

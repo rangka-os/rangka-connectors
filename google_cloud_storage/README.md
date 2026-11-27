@@ -35,6 +35,13 @@ None. Cloud Storage notifications go through Pub/Sub; a push subscription authen
 - RSA signing for V4 signed URLs and for the service account JWT (jwt-bearer token request): `experimental.signed_url`, `experimental.service_account`.
 - RS256 JWT verification of the Pub/Sub push token.
 
+## Contract 0077 (request signing): what closed, what remains
+
+RSA signing now exists (`rsa-sha256`), which is not enough here: the service-account flow posts an RS256 JWT assertion
+(`grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer`) to the token URL and uses the answer as the bearer. That is a
+token-acquisition step with `base64url` JWT encoding, listed as a follow-up in contract 0077, so `experimental.service_account` stays.
+GCS V4 signed URLs (`GOOG4-RSA-SHA256`) and inbound Pub/Sub JWT verification are also out of scope of 0077.
+
 ## Sources
 - https://docs.cloud.google.com/storage/docs/json_api/v1/objects/list, `.../objects/get`, `.../objects/insert`
 - https://docs.cloud.google.com/storage/docs/access-control/signing-urls-manually

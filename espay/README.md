@@ -110,5 +110,13 @@ get_status_expired (response):
 - `create_payment_page`: the archived request table is flat, so the nesting of `payOptionDetails` follows the sample names only (UNVERIFIED).
 - Two Espay pages disagree on the notification content type (JSON header, form samples).
 
+## Contract 0077 (request signing): what closed, what remains
+
+The SNAP BI calls (`create_qris`, `create_payment_page`) sign every request asymmetrically (`experimental.sign_snap`). Contract 0077
+makes an RSA request signature expressible (`rsa-sha256`, `{request.digest_hex}`, `timestamp_offset`), but Espay's string to sign
+is on the "Asymmetric Signature" page, which was not read, so nothing moved. Read it, then write it as `auth.sign` only if it
+has no token step and fits one rule for every action (the hash-based `signature` of the older calls does not: it is a body field).
+The form-urlencoded webhook and the computed answer are unchanged gaps.
+
 ## Sources
 https://docs.espay.id/pembayaran/direct-api/non-snap/virtual-account/en/, https://docs.espay.id/api-opsional/non-snap/payment-notification/en, https://docs.espay.id/pembayaran/direct-api/snap/qris/en/, https://docs.espay.id/pembayaran/direct-api/snap/payment-host-to-host/en/, https://sandbox-kit.espay.id/docs/v2/docespay/en/signaturepg.php, https://sandbox-kit.espay.id/docs/v2/docespay/en/checkps.php

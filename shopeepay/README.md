@@ -24,6 +24,14 @@ The 0.5 kernel cannot yet do any of the three ShopeePay signatures; `experimenta
 Also to confirm in the sandbox: the doc pages elide the path prefix (`.../v1.1/debit/payment-host-to-host`); the spec uses no prefix. The value of
 `additionalInfo.transactionType` for a refund is in ShopeePay's Common Objects (transaction types), so it is an input.
 
+## Contract 0077 (request signing): what closed, what remains
+
+Behaviour unchanged (still `experimental:`). Of the three signatures, contract 0077 makes the token one expressible (`rsa-sha256`
+over `client_id|X-TIMESTAMP`, `timestamp_offset: '+07:00'`) and the transaction one almost (`{request.digest_hex}`; ShopeePay's
+string uses `path+query`, and the query is not in `{request.target}`). Still missing: the token fetch and store with a placeholder
+for the stored token, an action-level `sign:` (RSA for the token call, HMAC-SHA512 for the rest) and RSA verification of the
+notification (inbound RSA is out of scope of 0077).
+
 ## Sources (read 26 Nov 2026)
 - https://product.shopeepay.co.id/integration/api/checkout-with-shopeepay/
 - https://product.shopeepay.co.id/integration/api/notify-transaction-status/

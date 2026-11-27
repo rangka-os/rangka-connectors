@@ -14,6 +14,12 @@ Contract with OVO as a partner; app-id and key are issued by OVO, and production
 ## What the connector would do
 Push to Pay: `push_to_pay` (phone, invoice, amount), `reverse`, `get_status`, with the reversal timers handled by a flow (no webhook trigger exists). Needs the missing paths and the HMAC encoding confirmed with OVO first, and a long-held request (60 s) the kernel may not allow.
 
+## Contract 0077 (request signing): what closed, what remains
+
+The SNAP part of OVO (B2B and B2B2C tokens, per-request signatures) is unchanged and stays unspecified. Contract 0077 makes the
+RSA token signature and the transaction line (`{request.digest_hex}`, `+07:00` timestamp) expressible, but the token fetch and
+store, an action-level `sign:` and inbound verification are still missing (see `bca/README.md` for the full list).
+
 ## Sources
 - https://ovo.id/partner-integration/push-to-pay/tech-doc, .../faq, .../integration-high-level, .../additional-guidance
 - https://ovo.id/partner-integration/payment-api/tech-doc

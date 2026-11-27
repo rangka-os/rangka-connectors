@@ -71,25 +71,26 @@ on the ASPI site and each bank's own list; never assume a code means the same th
 A 5xx or timeout on a transfer means unknown: BCA says to check the account statement (or run the transfer status
 inquiry) before retrying (`5001701`, `5001801`); NICEPay and Midtrans say the same.
 
-## 5. What the 0.5 kernel can express
-Source: rangka-os/kernel/internal/connectors/sign.go and rangka-os/schema/0.5/connector.json `auth.sign`.
-`alg` allows `hmac-sha512`, `encoding` allows `base64`, a `header`, a `prefix` and `lines`, so the shape of the symmetric
-signature exists. It cannot be written, because of five gaps:
+## 5. What the kernel can express (updated for contract 0077)
+Source: rangka-os contract 0077 and schema 0.5 `auth.sign`. Before 0077 the transaction signature had five gaps and the token
+signature could not be written at all. Now:
 
-1. Lines are joined with `\n`, SNAP joins with `:`.
-2. `{request.digest}` is base64(SHA-256(body)); SNAP wants lowercase hex.
-3. The body is hashed as sent; SNAP hashes the minified JSON.
-4. `{request.timestamp}` is UTC `2006-01-02T15:04:05Z`; SNAP needs `X-TIMESTAMP` in ISO 8601 with offset
-   (`+07:00`), and the same value inside the string.
-5. There is no placeholder for the bearer access token (and the token is a short-lived value the kernel would have to
-   fetch and refresh).
+1. Lines joined with `\n`: closed, write one line with `:` literals.
+2. `{request.digest}` base64: closed, `{request.digest_hex}` is lowercase hex (of the empty string without a body).
+3. Minified body: closed, the body the kernel sends is compact JSON.
+4. `{request.timestamp}` UTC `Z`: closed, `timestamp_offset: '+07:00'`.
+5. No placeholder for the bearer access token: **open**, and the token itself must be fetched, stored and refreshed.
+6. The B2B token signature (SHA256withRSA over `client_id|X-TIMESTAMP`): expressible with `alg: rsa-sha256`, `encoding: base64`,
+   `header: X-SIGNATURE`, `lines: ['{auth.client_id}|{request.timestamp}']`, but only on a request the kernel signs, and
+   `auth.sign` is connector-wide: **per-action signing is open** (RSA for the token call, HMAC-SHA512 for the transactions).
 
-Not expressible at all: the B2B token (SHA256withRSA signature, no asymmetric signing, no token endpoint refresh that
-signs; `auth.type: oauth2` refreshes with `grant_type=refresh_token` only). Every SNAP connector therefore keeps the
-signature, the timestamp header and the token under `experimental:` and lists "Needs from the kernel" as this section.
-Inbound SNAP webhooks (VA inquiry and payment, transfer notifications) are signed with the same recipe and cannot be
-verified: per rule 11 their money flags are the constant `"false == true"`, raw amounts are emitted as `*_raw`
-(`"10000.00"` strings), and flows take money from a status action.
+What remains for a SNAP connector to run: the token fetch and store (an `auth.token` step reusing the signer, own contract),
+the token placeholder, an action-level `sign:`, and `{request.target}` carrying the query where a call has one. Banks that sign
+every request asymmetrically with no token ("Asymmetric Without Get Token", Winpay) are not blocked: see `winpay`.
+Inbound SNAP webhooks (VA inquiry and payment, transfer notifications) are still unverifiable (inbound verification is out of
+scope of 0077): per rule 11 their money flags are the constant `"false == true"`, raw amounts are emitted as `*_raw`
+(`"10000.00"` strings), and flows take money from a status action. Every SNAP connector therefore keeps the signature, the
+timestamp header and the token under `experimental:` until those land.
 
 ## 6. Notes for other banks
 BSI's interface may be proprietary rather than SNAP (unconfirmed). Vendors that do publish SNAP-shaped APIs (BRI, BNI,

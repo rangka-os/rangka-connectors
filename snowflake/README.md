@@ -37,6 +37,11 @@ the first is in the answer, read the others with `get_statement partition=n`.
 - **Key-pair JWT** (RS256, `KEYPAIR_JWT`), the usual service-account route: an RSA signer (`experimental.key_pair_jwt`).
 - OAuth token refresh at a per-account token URL.
 
+## Contract 0077 (request signing): what closed, what remains
+
+RSA signing now exists (`rsa-sha256`), which is not enough here: Snowflake key-pair authentication sends an RS256 JWT as the bearer (`KEYPAIR_JWT`). The JWT is built from claims with `base64url` encoding, which `auth.sign` does not produce (JWT assertions are a follow-up in
+contract 0077), so `experimental.key_pair_jwt` stays. The per-account host block above is a separate, unchanged gap.
+
 ## Sources
 - https://docs.snowflake.com/en/developer-guide/sql-api/submitting-requests
 - https://docs.snowflake.com/en/developer-guide/sql-api/handling-responses

@@ -50,6 +50,12 @@ The status call needs its own `A-Correlation-ID` (32 alphanumeric, unique per ca
 
 Customer ids, beneficiary ids and account numbers are personal data; keep them out of logs.
 
+## Contract 0077 (request signing): what closed, what remains
+
+v2 (SNAP) stays unspecified. Contract 0077 makes the RSA B2B token signature and the transaction line expressible
+(`rsa-sha256`, `{request.digest_hex}`, `timestamp_offset`); still missing: the token fetch and store, an action-level `sign:`
+(v2 mixes a token signature and per-request signatures) and the client-credentials token (see `bca/README.md`).
+
 ## Sources
 
 - https://docs.payments.of.ayoconnect.id/reference/merchantbalance
