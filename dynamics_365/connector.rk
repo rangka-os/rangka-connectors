@@ -17,11 +17,12 @@
 # consent flow is not run by the kernel: the owner makes the refresh token once (README). Client credentials (app-only user)
 # are not supported by the kernel (experimental.auth).
 #
-# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-ACCOUNT HOST: every Dataverse environment lives on its own host
-# (<org>.crm.dynamics.com, regional variants crm4, crm5 ...). The kernel matches a request host exactly against hosts: and
-# refuses to send a secret to one it cannot match, so this connector declares NO hosts: (as infobip), the owner enters the
-# host as the auth field org_host, and calls are refused until hosts: accepts a wildcard (*.crm*.dynamics.com) or an
-# auth-derived host (experimental.hosts_needed).
+# Account host: every Dataverse environment lives on its own host (<name>.crm.dynamics.com, regional variants crm4, crm5 ...).
+# hosts: lists {auth.environment}.dynamics.com with up to 2 labels (rangka-os contract 0082) and the Entra token host, so the
+# kernel sends the tokens only to the one environment the owner entered in the auth field environment (for example
+# contoso.crm5), never to another. Changing environment deletes the stored keys; they are saved for the environment shown.
+# Needs the rangka-os release carrying contract 0082. A per-tenant token_url (a tenant field in the path) is not used: the
+# multi-tenant organizations endpoint stays.
 #
 # Upsert: PATCH <set>(<alternate key>='<value>') with If-None-Match: null creates or updates; the key must be an alternate
 # key defined on the table (Power Apps > table > Keys), its columns are not repeated in the body (docs). Prefer:
@@ -51,14 +52,17 @@ icon: building-line
 version: 0.1.0
 vendor: Microsoft
 docs: https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/overview
+hosts:
+  - {pattern: '{auth.environment}.dynamics.com', labels: 2}
+  - login.microsoftonline.com
 auth:
   type: oauth2
   token_url: https://login.microsoftonline.com/organizations/oauth2/v2.0/token
   fields:
-    - name: org_host
-      label: {id: Host environment Dataverse}
+    - name: environment
+      label: {id: Environment Dataverse, en: Dataverse environment}
       required: true
-      help: {id: 'Host environment dari Power Platform admin center, misalnya contoh.crm.dynamics.com (tanpa https://)'}
+      help: {id: 'Tanpa .dynamics.com. Contoh: contoh.crm atau contoh.crm5. Mengubahnya menghapus kunci tersimpan.'}
     - name: client_id
       label: {id: Application (client) ID Entra}
       required: true
@@ -75,7 +79,7 @@ auth:
       label: {id: Refresh token}
       secret: true
       required: true
-      help: {id: 'Dari persetujuan dengan scope https://<org_host>/user_impersonation dan offline_access. Lihat README'}
+      help: {id: 'Dari persetujuan dengan scope https://<environment>.dynamics.com/user_impersonation dan offline_access. Lihat README'}
 triggers:
   # Polls list_accounts for rows changed since the cursor. The first poll (no cursor) reads the whole table in pages of 500
   # (@odata.nextLink is followed by the kernel), later polls only rows with modifiedon >= the cursor. The cursor is the
@@ -152,7 +156,7 @@ actions:
     label: {id: Upsert akun (kunci alternatif), en: Upsert an account by alternate key}
     request:
       method: PATCH
-      url: https://{auth.org_host}/api/data/v9.2/accounts({input.key_name}='{input.key_value}')
+      url: https://{auth.environment}.dynamics.com/api/data/v9.2/accounts({input.key_name}='{input.key_value}')
       headers:
         Authorization: 'Bearer {auth.access_token}'
         OData-MaxVersion: '4.0'
@@ -196,7 +200,7 @@ actions:
     label: {id: Upsert kontak (kunci alternatif), en: Upsert a contact by alternate key}
     request:
       method: PATCH
-      url: https://{auth.org_host}/api/data/v9.2/contacts({input.key_name}='{input.key_value}')
+      url: https://{auth.environment}.dynamics.com/api/data/v9.2/contacts({input.key_name}='{input.key_value}')
       headers:
         Authorization: 'Bearer {auth.access_token}'
         OData-MaxVersion: '4.0'
@@ -237,7 +241,7 @@ actions:
     label: {id: Buat lead, en: Create a lead}
     request:
       method: POST
-      url: https://{auth.org_host}/api/data/v9.2/leads
+      url: https://{auth.environment}.dynamics.com/api/data/v9.2/leads
       headers:
         Authorization: 'Bearer {auth.access_token}'
         OData-MaxVersion: '4.0'
@@ -278,7 +282,7 @@ actions:
     label: {id: Daftar akun, en: List accounts}
     request:
       method: GET
-      url: https://{auth.org_host}/api/data/v9.2/accounts
+      url: https://{auth.environment}.dynamics.com/api/data/v9.2/accounts
       headers:
         Authorization: 'Bearer {auth.access_token}'
         OData-MaxVersion: '4.0'
@@ -296,7 +300,7 @@ actions:
     label: {id: Daftar kontak, en: List contacts}
     request:
       method: GET
-      url: https://{auth.org_host}/api/data/v9.2/contacts
+      url: https://{auth.environment}.dynamics.com/api/data/v9.2/contacts
       headers:
         Authorization: 'Bearer {auth.access_token}'
         OData-MaxVersion: '4.0'
@@ -314,7 +318,7 @@ actions:
     label: {id: Daftar lead, en: List leads}
     request:
       method: GET
-      url: https://{auth.org_host}/api/data/v9.2/leads
+      url: https://{auth.environment}.dynamics.com/api/data/v9.2/leads
       headers:
         Authorization: 'Bearer {auth.access_token}'
         OData-MaxVersion: '4.0'
@@ -331,9 +335,8 @@ actions:
 limits:
   rate: 'Service protection limits per user, HTTP 429 with Retry-After (https://learn.microsoft.com/en-us/power-apps/developer/data-platform/api-limits)'
 experimental:
-  hosts_needed: a wildcard (*.crm*.dynamics.com) or an auth-derived host in hosts:, because every environment has its own host
   auth:
-    client_credentials: app-only access through an application user (grant_type=client_credentials, scope https://<org_host>/.default) is not run by the kernel
+    client_credentials: app-only access through an application user (grant_type=client_credentials, scope https://<environment>.dynamics.com/.default) is not run by the kernel
     consent_flow: authorization-code consent with PKCE is not run by the kernel; the owner pastes a refresh token
   delta_tracking:
     request: 'GET <set>?$select=... with Prefer: odata.track-changes returns @odata.deltaLink (…&$deltatoken=…); GET that link returns changes and $deletedEntity rows'

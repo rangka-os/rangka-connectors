@@ -1,6 +1,6 @@
 # dynamics_365: Microsoft Dynamics 365 (Dataverse Web API v9.2)
 
-**BLOCKED until the kernel supports a per-account host (see Needs from the kernel).** Status: **Spec**, checked against synthetic fixtures only (no Dataverse environment yet). Category sales, icon `building-line`. Rangka is the outlet layer: it pushes customers and leads to the head-office CRM and reads changes back.
+`hosts:` carries the pattern `<environment>.dynamics.com` (up to 2 labels) and the Entra token host, so the tokens go only to the environment entered in `environment`. **Requires the rangka-os release carrying contract 0082** (per-account hosts). Status: **Spec**, checked against synthetic fixtures only (no Dataverse environment yet). Category sales, icon `building-line`. Rangka is the outlet layer: it pushes customers and leads to the head-office CRM and reads changes back.
 
 ## What it covers
 
@@ -19,14 +19,15 @@ Upsert needs an **alternate key** defined on the table (Power Apps > table > Key
 
 1. Entra admin center > App registrations: register an app, **account type: multi-tenant** ("Accounts in any organizational directory"). This is required because the kernel refreshes tokens at the fixed endpoint `https://login.microsoftonline.com/organizations/oauth2/v2.0/token` (it cannot put your tenant id in the URL). A single-tenant app is refused there.
 2. API permissions: Dynamics CRM > Delegated `user_impersonation`. Make a client secret (optional).
-3. Do the authorization-code consent once with scopes `https://<org_host>/user_impersonation offline_access`, copy the `refresh_token`.
-4. Fill the connector fields: `org_host` (e.g. `contoh.crm.dynamics.com`), `client_id`, `client_secret`, `refresh_token`.
+3. Do the authorization-code consent once with scopes `https://<environment>.dynamics.com/user_impersonation offline_access`, copy the `refresh_token`.
+4. Fill the connector fields, `environment` first: the host without `.dynamics.com` (for `contoh.crm.dynamics.com` enter `contoh.crm`; a regional one is `contoh.crm5`), then `client_id`, `client_secret`, `refresh_token`. A key cannot be saved before the environment is set.
+5. Changing `environment` later deletes the stored keys (they belong to the environment they were entered for), so enter them again. Keys are saved for the environment shown in the form.
 
 Permissions (Dataverse security role of the signed-in user): Create/Write/Read on Account, Contact and Lead.
 
 ## Notes
 
-- The refresh token is bound to one resource (`https://<org_host>/user_impersonation`); it is not interchangeable with the Business Central one.
+- The refresh token is bound to one resource (`https://<environment>.dynamics.com/user_impersonation`); it is not interchangeable with the Business Central one.
 - First poll of a table larger than 50 pages x page size (500 rows each) is cut at MaxPollPages, the cursor does not move and the same window is re-read forever. Pass an initial filter or seed the cursor.
 - A row with null `modifiedon` stalls the cursor.
 
@@ -36,8 +37,7 @@ None. Dataverse webhooks are service-endpoint registrations (Plug-in Registratio
 
 ## Needs from the kernel
 
-- **Per-account host (blocks the connector).** Each environment has its own host (`<org>.crm.dynamics.com`, regions crm4, crm5 ...). `hosts:` is left out; wildcard or an auth-derived host is needed.
-- **Per-tenant `token_url`.** `auth.token_url` cannot be templated with a tenant (oauth.go), so the multi-tenant `organizations` endpoint is used and the app registration must be multi-tenant.
+- **Per-tenant `token_url`.** Contract 0082 now allows a tenant field in the path of `auth.token_url`, but this connector does not use it yet, so the multi-tenant `organizations` endpoint is used and the app registration must be multi-tenant.
 - Consent flow and client credentials (application user) are not run by the kernel.
 - **Delta tracking.** `Prefer: odata.track-changes` returns `@odata.deltaLink` (`...&$deltatoken=...`); deletions come as `$deletedEntity`. The kernel cannot cut the `$deltatoken` out of the link nor reuse a stored link, so polling uses `modifiedon` and never sees deletions.
 - Scope is not sent on refresh; Entra returns the originally granted scopes.
