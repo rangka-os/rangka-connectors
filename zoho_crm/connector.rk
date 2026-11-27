@@ -15,8 +15,12 @@
 # `Authorization: Zoho-oauthtoken <token>` instead of Bearer, so each action sets it (the kernel keeps an action's own header).
 # The kernel refreshes at ONE auth.token_url: accounts.zoho.com, the US data center. An organization in another data center
 # needs its own accounts host there (see experimental.refresh and README "Needs from the kernel").
-# Notifications (POST /actions/watch) carry a `token` INSIDE the JSON body that the kernel cannot compare, and a channel lives
-# one week at most (one hour by default), so polling is the supported route and the notification is experimental.
+# Notifications (POST /actions/watch, rangka-os contract 0086) carry a `token` INSIDE the JSON body: the trigger record_changed
+# compares it with the auth field channel_token (verify.field + equals, constant-time). Zoho signs nothing and sends no
+# timestamp, so that shared token is the only check, and the notification is thin (module, ids, operation): a flow reads
+# the records. A channel lives one week at most (one hour by default) and must be renewed, and the watch call carries the
+# secret token in its request body (refused today), so the owner enables and renews the channel outside Rangka. Polling
+# (the triggers below) stays the dependable route.
 # Idempotency: upsert repeats safely on the duplicate check fields; the key is the caller's change_ref (model code + revision).
 name: zoho_crm
 label: {id: Zoho CRM}
@@ -69,6 +73,10 @@ auth:
       label: {id: Domain API data center}
       required: true
       help: {id: 'www.zohoapis.com, .eu, .in, .com.au, .jp, .com.cn atau .ca (api_domain dari jawaban token)'}
+    - name: channel_token
+      label: {id: Token kanal notifikasi}
+      secret: true
+      help: {id: 'Teks acak (maks 50 karakter), sama dengan token di actions/watch. Dipakai untuk memeriksa notifikasi'}
 triggers:
   # https://www.zoho.com/crm/developer/docs/api/v8/COQL-Overview.html: Modified_Time > 'yyyy-MM-ddTHH:mm:ss+HH:mm', oldest first.
   # Zoho users report 204 with no body when nothing matches (the COQL page does not mention 204); the kernel treats an empty body as no events.
@@ -149,6 +157,22 @@ triggers:
       account: "'Account_Name' in item ? item.Account_Name : null"
       contact: "'Contact_Name' in item ? item.Contact_Name : null"
       owner: "'Owner' in item ? item.Owner : null"
+  # Notifications of POST /crm/v8/actions/watch: register /hooks/<org>/zoho_crm/record_changed as notify_url. The body is
+  # {server_time, query_params, module, resource_uri, ids, affected_fields, operation, channel_id, token}; the content type
+  # is not stated in the docs (JSON assumed). https://www.zoho.com/crm/developer/docs/api/v8/notifications/enable.html
+  - name: record_changed
+    label: {id: Zoho memberi tahu ada perubahan record}
+    via: webhook
+    verify:
+      field: token
+      equals: channel_token
+    emit:
+      # server_time (epoch ms) makes each notification its own event (a record can change again)
+      module: module
+      operation: operation
+      record_ids: ids
+      channel_id: channel_id
+      server_time: server_time
 actions:
   # POST /crm/v8/{module}/upsert, up to 100 records; duplicate_check_fields sets the match order; trigger [] skips
   # workflows. Partial failure answers 207 with one result per record.
@@ -221,8 +245,8 @@ experimental:
   refresh:
     needs: 'a per-data-center token_url (accounts.zoho.eu, .in, .com.au, .jp, .com.cn, accounts.zohocloud.ca), for example a templated {auth.accounts_host}'
   notifications:
+    # the trigger record_changed receives these; the watch call carries the secret token in its body (refused today)
     enable: 'POST https://{auth.api_domain}/crm/v8/actions/watch {"watch": [{"channel_id": <long>, "events": ["Leads.all"], "notify_url": "https://<kernel>/hooks/<org>/zoho_crm/record_changed", "token": "<up to 50 characters>", "channel_expiry": "<ISO 8601, at most one week ahead>"}]}, scope ZohoCRM.notifications.ALL'
     payload: 'POST with server_time, query_params, module, resource_uri, ids, affected_fields, operation, channel_id and token'
-    verify: 'compare body.token with the token given at enable time; the kernel has no check of a value inside the body'
     note: 'the callback Content-Type is not stated in the docs; the channel must be renewed before channel_expiry (default one hour)'
-    needs: [a check of a value inside the JSON body, a scheduled renewal of the watch channel]
+    needs: [a secret in a request body for the watch call, a scheduled renewal of the watch channel]

@@ -50,17 +50,22 @@ Outbound: `change_ref` is the Rangka code + revision (for example `DEAL-00007:2`
 
 Ready-made mapping file (contract 0081): `rangka-apps/modules/pipeline/mappings/zoho_lead.rk` (trigger `lead_modified`, keyed on `phone`). Deals are not mapped yet: `deal.customer` is required and a mapping cannot resolve a link.
 
-## Notifications (experimental)
+## Notifications (webhook)
 
-`POST /crm/v8/actions/watch` can push record changes to a URL, but the body carries a `token` the kernel cannot compare, the
-callback content type is not documented, and a channel lives one hour by default (one week at most) and must be renewed. No
-trigger is declared; use the polls. Details under `experimental.notifications` in `connector.rk`.
+`record_changed` receives the push of `POST /crm/v8/actions/watch` (requires the rangka-os release carrying contract 0086).
+Register `https://<your site>/hooks/<org>/zoho_crm/record_changed` as `notify_url` and put the same random text (up to 50
+characters) in the `token` of the watch call and in the `channel_token` field. The kernel compares the body `token` with
+`channel_token` in constant time; Zoho signs nothing and sends no timestamp, so this shared token is the only check. The
+notification is thin (module, ids, operation): a flow reads the records. The callback content type is not documented
+(JSON assumed). A channel lives one hour by default (one week at most) and must be renewed; the watch call carries the
+secret token in its request body, which the kernel refuses, so enable and renew the channel outside Rangka. The polls remain
+the dependable route.
 
 ## Needs from the kernel
 
 - A per-data-center `token_url` (`accounts.zoho.eu`, `.in`, `.com.au`, `.jp`, `.com.cn`, `accounts.zohocloud.ca`): the refresh is
   fixed to `accounts.zoho.com`. Until then, an organization outside the US pastes a fresh access token every hour, and worse: a failed refresh at `accounts.zoho.com` deletes the stored access token and marks the connector `needs_auth`.
-- A check of a value inside the JSON body (notification `token`) and a scheduled renewal of the watch channel.
+- A secret in a request body for the watch call and a scheduled renewal of the watch channel.
 
 ## To confirm in a Zoho org
 

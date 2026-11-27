@@ -22,5 +22,6 @@
   "upsert_records.json": {"first_id": "4000000100001", "first_action": "insert"},
   "upsert_records_update.json": {"first_id": "4000000100001", "first_action": "update"},
   "coql_query.json": {"more_records": false},
-  "get_record.json": {"zoho_id": "4000000400001", "modified_at": "2026-11-26T12:00:00+07:00"}
+  "get_record.json": {"zoho_id": "4000000400001", "modified_at": "2026-11-26T12:00:00+07:00"},
+  "record_changed.json": {"module": "Leads", "operation": "update", "channel_id": "1000000068001"}
 }

@@ -2,4 +2,4 @@
 # 7914073381342284::TestMerchant:TestPayment-1407325143704:1130:EUR:AUTHORISATION:true
 # hmacSignature = base64(HMAC-SHA256(unhexlify(hmac_key), signed string)). The fixtures here hold a placeholder in
 # additionalData.hmacSignature because no real key is used; the kernel's verify test uses
-# Adyen's published sample, not these files; it should test against Adyen's published sample, not against these files.
+# Adyen's published sample, not these files.
