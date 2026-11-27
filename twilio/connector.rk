@@ -14,16 +14,18 @@
 #
 # Auth: HTTP Basic, Account SID as the user name and the Auth Token as the password (an API key SID and secret work
 # too, but the Account SID is also part of every URL, so the account_sid field is used for both here).
-# Requests are form-encoded (encoding: form, rangka-os contract 0083; the release carrying it is required); responses are JSON. The sends run through form bodies; the inbound triggers stay experimental (Twilio posts form webhooks).
+# Requests are form-encoded (encoding: form, rangka-os contract 0083; the release carrying it is required); responses are JSON. The sends, get_message, get_call and the five triggers run.
 #
-# Webhooks: Twilio posts application/x-www-form-urlencoded and signs with X-Twilio-Signature = base64(HMAC-SHA1(auth
-# token, full URL + every POST parameter name and value, sorted by name)). The 0.5 verify block signs the raw body or
-# canonical lines of headers and path only, so it cannot express this (see README, "Needs from the kernel"). Until
-# then each trigger authenticates by asking Twilio: confirm: get_message fetches the Message by MessageSid with the
-# account's own credentials, and every status flag is taken from that answer, never from the posted body. A forged
-# body naming a sid that is not ours finds nothing and starts nothing. Delivery and read are reported per message
-# (StatusCallback), so the same sid arrives several times with a new status: message_ref is the sid, flows keep one
-# claim per message_ref and update it, or dedupe on message_ref + status.
+# Webhooks (rangka-os contract 0086): Twilio posts application/x-www-form-urlencoded (body: form) and signs with
+# X-Twilio-Signature = base64(HMAC-SHA1(auth token, full URL + every POST parameter name and value, sorted by name)).
+# verify.signature signs '{request.url}{form.sorted}': the URL is the site's auth.issuer (its PUBLIC https origin,
+# set in system.rk) plus the path and query as Twilio called them, so the webhook URL entered in Twilio must be exactly
+# the hook URL and auth.issuer must match its scheme and host (without it the kernel guesses from the Host header and
+# the validators warn). Twilio sends no timestamp, so there is no freshness window; on top of the signature each trigger
+# still asks Twilio: confirm: get_message fetches the Message by MessageSid with the account's own credentials, and every
+# status flag is taken from that answer (a replayed old callback only confirms what Twilio says now). Delivery and read are
+# reported per message (StatusCallback), so the same sid arrives several times with a new status: message_ref is the sid,
+# flows keep one claim per message_ref and update it, or dedupe on message_ref + status.
 # Two webhook URLs exist at Twilio (the sender's "when a message comes in" URL, and the StatusCallback of the sender
 # or of each message), so two triggers are right: register each URL on its own trigger.
 name: twilio
@@ -59,6 +61,138 @@ auth:
     - name: voice_from
       label: {id: Nomor pemanggil suara}
       help: {id: 'Nomor Twilio atau caller ID terverifikasi untuk voice_call, E.164'}
+triggers:
+  # Sender settings > "When a message comes in". Fields: https://www.twilio.com/docs/messaging/guides/webhook-request
+  - name: whatsapp_message_received
+    label: {id: Pesan WhatsApp masuk (Twilio)}
+    via: webhook
+    body: form
+    verify:
+      signature:
+        header: X-Twilio-Signature
+        message: '{request.url}{form.sorted}'
+        alg: hmac-sha1
+        key: auth_token
+        encoding: base64
+    confirm:
+      action: get_message
+      input: {message_sid: MessageSid}
+    emit:
+      message_ref: MessageSid
+      from: confirmed.from
+      to: confirmed.to
+      text: confirmed.body
+      kind: "NumMedia != '0' ? 'media' : 'text'"
+      # display name the customer set; taken from the posted body, so it is a label, never an identity
+      profile_name: ProfileName
+      # inbound messages carry no outcome: constant false, so a flow never mistakes one for a delivery
+      delivered: "false == true"
+      read: "false == true"
+      failed: "false == true"
+  # Sender-level or per-message StatusCallback. https://www.twilio.com/docs/messaging/guides/track-outbound-message-status
+  - name: whatsapp_message_status
+    label: {id: Status pesan WhatsApp terkirim (Twilio)}
+    via: webhook
+    body: form
+    verify:
+      signature:
+        header: X-Twilio-Signature
+        message: '{request.url}{form.sorted}'
+        alg: hmac-sha1
+        key: auth_token
+        encoding: base64
+    confirm:
+      action: get_message
+      input: {message_sid: MessageSid}
+    emit:
+      message_ref: MessageSid
+      status: confirmed.status
+      to: confirmed.to
+      error_code: confirmed.error_code
+      error: confirmed.error_message
+      # read implies delivered; undelivered and failed are the two failure statuses of the Message resource
+      delivered: "confirmed.status == 'delivered' || confirmed.status == 'read'"
+      read: "confirmed.status == 'read'"
+      failed: "confirmed.status == 'failed' || confirmed.status == 'undelivered'"
+  # SMS, sender "When a message comes in" (or the Messaging Service's incoming URL). Same form fields as WhatsApp, without
+  # the whatsapp: prefix. https://www.twilio.com/docs/messaging/guides/webhook-request
+  - name: sms_message_received
+    label: {id: SMS masuk (Twilio)}
+    via: webhook
+    body: form
+    verify:
+      signature:
+        header: X-Twilio-Signature
+        message: '{request.url}{form.sorted}'
+        alg: hmac-sha1
+        key: auth_token
+        encoding: base64
+    confirm:
+      action: get_message
+      input: {message_sid: MessageSid}
+    emit:
+      message_ref: MessageSid
+      from: confirmed.from
+      to: confirmed.to
+      text: confirmed.body
+      kind: "NumMedia != '0' ? 'media' : 'text'"
+      delivered: "false == true"
+      read: "false == true"
+      failed: "false == true"
+  # SMS StatusCallback: URL of the sender, the Messaging Service or of one message (StatusCallback on sms_send).
+  # Posts MessageSid, MessageStatus (queued, sent, delivered, undelivered, failed), ErrorCode. Confirmed like WhatsApp.
+  # https://www.twilio.com/docs/messaging/guides/track-outbound-message-status
+  - name: sms_message_status
+    label: {id: Status SMS terkirim (Twilio)}
+    via: webhook
+    body: form
+    verify:
+      signature:
+        header: X-Twilio-Signature
+        message: '{request.url}{form.sorted}'
+        alg: hmac-sha1
+        key: auth_token
+        encoding: base64
+    confirm:
+      action: get_message
+      input: {message_sid: MessageSid}
+    emit:
+      message_ref: MessageSid
+      status: confirmed.status
+      to: confirmed.to
+      error_code: confirmed.error_code
+      error: confirmed.error_message
+      delivered: "confirmed.status == 'delivered'"
+      failed: "confirmed.status == 'failed' || confirmed.status == 'undelivered'"
+  # Voice StatusCallback of a call made with voice_call (or the number's status callback). Posts CallSid, CallStatus,
+  # CallDuration, From, To, Direction. The call is fetched by CallSid with the account's credentials (get_call), as
+  # messages are; the Call resource is eventually consistent, so a very early read can lag the posted status.
+  # https://www.twilio.com/docs/voice/api/call-resource , https://www.twilio.com/docs/voice/twiml#twilios-request-to-your-application
+  - name: voice_call_status
+    label: {id: Status panggilan suara (Twilio)}
+    via: webhook
+    body: form
+    verify:
+      signature:
+        header: X-Twilio-Signature
+        message: '{request.url}{form.sorted}'
+        alg: hmac-sha1
+        key: auth_token
+        encoding: base64
+    confirm:
+      action: get_call
+      input: {call_sid: CallSid}
+    emit:
+      call_ref: CallSid
+      status: confirmed.status
+      direction: confirmed.direction
+      from: confirmed.from
+      to: confirmed.to
+      duration_seconds: confirmed.duration
+      # completed = answered and ended normally; the other end states are the ways a call fails to connect
+      answered: "confirmed.status == 'in-progress' || confirmed.status == 'completed'"
+      completed: "confirmed.status == 'completed'"
+      failed: "confirmed.status == 'busy' || confirmed.status == 'failed' || confirmed.status == 'no-answer' || confirmed.status == 'canceled'"
 actions:
   # https://www.twilio.com/docs/messaging/api/message-resource#fetch-a-message-resource
   - name: get_message
@@ -226,110 +360,3 @@ actions:
     idempotency: input.idempotency_key
 limits:
   note: {id: 'Pesan di luar jendela 24 jam wajib memakai template yang disetujui Meta. Tarif per pesan dari Twilio dan Meta.'}
-experimental:
-  # Webhook reading: Twilio posts every inbound and status webhook as application/x-www-form-urlencoded,
-  # and the kernel hook reader refuses non-JSON bodies, so none of these triggers can receive an event today. Unchanged
-  # otherwise; they become supported once the kernel reads form webhook bodies.
-  triggers:
-    # Sender settings > "When a message comes in". Fields: https://www.twilio.com/docs/messaging/guides/webhook-request
-    - name: whatsapp_message_received
-      label: {id: Pesan WhatsApp masuk (Twilio)}
-      via: webhook
-      confirm:
-        action: get_message
-        input: {message_sid: MessageSid}
-      emit:
-        message_ref: MessageSid
-        from: confirmed.from
-        to: confirmed.to
-        text: confirmed.body
-        kind: "NumMedia != '0' ? 'media' : 'text'"
-        # display name the customer set; taken from the posted body, so it is a label, never an identity
-        profile_name: ProfileName
-        # inbound messages carry no outcome: constant false, so a flow never mistakes one for a delivery
-        delivered: "false == true"
-        read: "false == true"
-        failed: "false == true"
-    # Sender-level or per-message StatusCallback. https://www.twilio.com/docs/messaging/guides/track-outbound-message-status
-    - name: whatsapp_message_status
-      label: {id: Status pesan WhatsApp terkirim (Twilio)}
-      via: webhook
-      confirm:
-        action: get_message
-        input: {message_sid: MessageSid}
-      emit:
-        message_ref: MessageSid
-        status: confirmed.status
-        to: confirmed.to
-        error_code: confirmed.error_code
-        error: confirmed.error_message
-        # read implies delivered; undelivered and failed are the two failure statuses of the Message resource
-        delivered: "confirmed.status == 'delivered' || confirmed.status == 'read'"
-        read: "confirmed.status == 'read'"
-        failed: "confirmed.status == 'failed' || confirmed.status == 'undelivered'"
-    # SMS, sender "When a message comes in" (or the Messaging Service's incoming URL). Same form fields as WhatsApp, without
-    # the whatsapp: prefix. https://www.twilio.com/docs/messaging/guides/webhook-request
-    - name: sms_message_received
-      label: {id: SMS masuk (Twilio)}
-      via: webhook
-      confirm:
-        action: get_message
-        input: {message_sid: MessageSid}
-      emit:
-        message_ref: MessageSid
-        from: confirmed.from
-        to: confirmed.to
-        text: confirmed.body
-        kind: "NumMedia != '0' ? 'media' : 'text'"
-        delivered: "false == true"
-        read: "false == true"
-        failed: "false == true"
-    # SMS StatusCallback: URL of the sender, the Messaging Service or of one message (StatusCallback on sms_send).
-    # Posts MessageSid, MessageStatus (queued, sent, delivered, undelivered, failed), ErrorCode. Confirmed like WhatsApp.
-    # https://www.twilio.com/docs/messaging/guides/track-outbound-message-status
-    - name: sms_message_status
-      label: {id: Status SMS terkirim (Twilio)}
-      via: webhook
-      confirm:
-        action: get_message
-        input: {message_sid: MessageSid}
-      emit:
-        message_ref: MessageSid
-        status: confirmed.status
-        to: confirmed.to
-        error_code: confirmed.error_code
-        error: confirmed.error_message
-        delivered: "confirmed.status == 'delivered'"
-        failed: "confirmed.status == 'failed' || confirmed.status == 'undelivered'"
-    # Voice StatusCallback of a call made with voice_call (or the number's status callback). Posts CallSid, CallStatus,
-    # CallDuration, From, To, Direction. The call is fetched by CallSid with the account's credentials (get_call), as
-    # messages are; the Call resource is eventually consistent, so a very early read can lag the posted status.
-    # https://www.twilio.com/docs/voice/api/call-resource , https://www.twilio.com/docs/voice/twiml#twilios-request-to-your-application
-    - name: voice_call_status
-      label: {id: Status panggilan suara (Twilio)}
-      via: webhook
-      confirm:
-        action: get_call
-        input: {call_sid: CallSid}
-      emit:
-        call_ref: CallSid
-        status: confirmed.status
-        direction: confirmed.direction
-        from: confirmed.from
-        to: confirmed.to
-        duration_seconds: confirmed.duration
-        # completed = answered and ended normally; the other end states are the ways a call fails to connect
-        answered: "confirmed.status == 'in-progress' || confirmed.status == 'completed'"
-        completed: "confirmed.status == 'completed'"
-        failed: "confirmed.status == 'busy' || confirmed.status == 'failed' || confirmed.status == 'no-answer' || confirmed.status == 'canceled'"
-  # Not read by the kernel (see README, Needs from the kernel).
-  webhook_body_encoding: form
-  webhook_verify:
-    header: X-Twilio-Signature
-    signed_payload: 'the full public URL as Twilio called it + each POST parameter name and value, sorted by name'
-    alg: hmac-sha1
-    key: auth_token
-    encoding: base64
-    match: constant-time, against every accepted version of the key
-    docs: https://www.twilio.com/docs/usage/webhooks/webhooks-security
-  # With that check in the kernel, confirm: could go and the flags would read the signed body.

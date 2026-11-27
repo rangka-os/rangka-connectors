@@ -1,0 +1,1 @@
+{"MessageSid": "SMcontoh0000000000000000000000003", "MessageStatus": "failed", "ErrorCode": "63016", "confirmed": {"status": "failed", "direction": "outbound-api", "from": "whatsapp:+6281200000000", "to": "whatsapp:+6281200000001", "body": "Pesanan siap", "error_code": 63016, "error_message": "Gagal"}}

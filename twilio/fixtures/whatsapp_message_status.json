@@ -1,0 +1,1 @@
+{"MessageSid": "SMcontoh0000000000000000000000002", "MessageStatus": "read", "To": "whatsapp:+6281200000001", "From": "whatsapp:+6281200000000", "confirmed": {"status": "read", "direction": "outbound-api", "from": "whatsapp:+6281200000000", "to": "whatsapp:+6281200000001", "body": "Pesanan siap", "error_code": null, "error_message": null}}

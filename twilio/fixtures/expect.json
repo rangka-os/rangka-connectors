@@ -22,5 +22,41 @@
   "whatsapp_send_text.json": {
     "message_ref": "SMcontoh0000000000000000000000002",
     "status": "queued"
+  },
+  "whatsapp_message_received.json": {
+    "message_ref": "SMcontoh0000000000000000000000010",
+    "text": "Halo",
+    "kind": "text",
+    "profile_name": "Budi",
+    "delivered": false
+  },
+  "whatsapp_message_status.json": {
+    "message_ref": "SMcontoh0000000000000000000000002",
+    "delivered": true,
+    "read": true,
+    "failed": false
+  },
+  "whatsapp_message_status_failed.json": {
+    "delivered": false,
+    "failed": true,
+    "error_code": 63016
+  },
+  "sms_message_received.json": {
+    "kind": "media",
+    "text": "Halo SMS"
+  },
+  "sms_message_status.json": {
+    "delivered": true,
+    "failed": false
+  },
+  "voice_call_status.json": {
+    "call_ref": "CAcontoh0000000000000000000000005",
+    "answered": true,
+    "completed": true,
+    "failed": false
+  },
+  "voice_call_status_noanswer.json": {
+    "answered": false,
+    "failed": true
   }
 }

@@ -2,14 +2,14 @@
 
 Status: the actions run: `get_message`, `get_call` and the four sends `whatsapp_send_template`, `whatsapp_send_text`,
 `sms_send`, `voice_call`, which post form bodies (`request.encoding: form`) and **require the rangka-os release carrying contract
-0083**. All five triggers stay under `experimental.triggers`: Twilio posts form-encoded webhooks and the kernel hook reader
-refuses non-JSON bodies, so they cannot fire until inbound form bodies are read.
+0083**. All five webhook triggers run too: they read form bodies and verify `X-Twilio-Signature`, so they **require the rangka-os
+release carrying contract 0086**.
 
 Sends: `ContentVariables` is a `type: json` input sent as one JSON text (`json_fields`); `media_urls` (a JSON list of https
 URLs, WhatsApp takes one, MMS up to 10 in the US and Canada) is sent as repeated `MediaUrl` (`arrays: repeat`). `status_callback_event` is a JSON list sent as repeated `StatusCallbackEvent` (initiated, ringing, answered, completed). For `sms_send` with a Messaging Service, leave the `sms_from` field empty and set `messaging_service_sid`. Twilio has no
 idempotency key on Messages.json or Calls.json, so a send is retried on 429 only (nothing was created); a 5xx is not retried.
 
-Covers (the triggers are experimental, see Status): `whatsapp_send_template` (ContentSid + ContentVariables), `whatsapp_send_text`
+Covers: `whatsapp_send_template` (ContentSid + ContentVariables), `whatsapp_send_text`
 (24-hour session), `get_message`, and the triggers `whatsapp_message_received` and `whatsapp_message_status`
 (flags `delivered`, `read`, `failed`, stable `message_ref` = MessageSid).
 
@@ -34,14 +34,23 @@ Twilio status values: calls queued, ringing, in-progress, completed, busy, faile
 
 ## How the webhook is trusted
 
-Twilio signs with X-Twilio-Signature (HMAC-SHA1 of URL + sorted form parameters). The kernel cannot express that, so each
-trigger fetches the message by MessageSid with the account's credentials (`confirm: get_message`); flags come from
-that answer (SMS the same; voice fetches the Call with `get_call`, which is eventually consistent so a very early read can lag). Only `profile_name` comes from the posted body (a label).
+Two checks per trigger:
+
+1. **Signature.** `X-Twilio-Signature` is base64 HMAC-SHA1, keyed with the Auth Token, of the full URL plus every form parameter
+   (name and value) sorted by name. The kernel reads the form body and checks it. Twilio sends no timestamp, so there is no
+   freshness window.
+2. **Confirm.** `confirm: get_message` (voice: `get_call`) fetches the message or call by its SID with the account's credentials,
+   and the flags come from that answer, so an old callback replayed later only confirms what Twilio says now (voice is eventually
+   consistent, a very early read can lag). Only `profile_name` comes from the posted body (a label, never an identity).
+
+**Setup requirement:** the signed URL is the site's `auth.issuer` plus the hook path. Set `auth.issuer` in `system.rk` to the
+public https origin of the site (for example `https://erp.example.com`), and enter the webhook URL in Twilio exactly as
+`https://<that origin>/hooks/<org>/twilio/<trigger>`, with no extra query string and no different host or port. The Auth Token
+field is the key (the same value used for API calls). Without `auth.issuer` the kernel falls back to the request's Host header
+and the validator warns; behind a TLS-terminating proxy that fails.
 
 ## Needs from the kernel
 
-- Form-encoded webhook bodies, without which no trigger here can receive anything (`experimental.webhook_body_encoding: form`): Twilio posts `application/x-www-form-urlencoded`; the hook handler today reads JSON only.
-- X-Twilio-Signature check (`experimental.webhook_verify`), after which `confirm` could be dropped.
 - Basic auth with the first auth field as user and the secret one as password is assumed, as in `stripe/`.
 
 ## Sources
