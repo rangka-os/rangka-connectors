@@ -1,6 +1,6 @@
 # kirim_email: subscribers in Kirim.Email lists
 
-Status: **Spec, BLOCKED until the kernel can sign the request and send forms** (Indonesian email marketing service). Lists, add / read / remove a subscriber with tags and custom fields. Checked against one synthetic fixture only (no account yet).
+Status: **Spec, BLOCKED until the kernel can compute the per-request `Auth-Token` and `Timestamp` headers** (the form body is covered by rangka-os contract 0083: `subscriber_add` declares `request.encoding: form`) (Indonesian email marketing service). Lists, add / read / remove a subscriber with tags and custom fields. Checked against one synthetic fixture only (no account yet).
 
 ## What it covers
 
@@ -24,7 +24,7 @@ Email, name and phone are personal data under UU PDP (Law 27/2022). Add a subscr
 ## Needs from the kernel
 
 - **Per-request token.** `Auth-Token` is the hex HMAC-SHA256, keyed by the API key, of `<username>::<api key>::<unix time>`, with the same unix time in a `Timestamp` header. `auth.sign` joins lines with a newline and `{request.timestamp}` is UTC text, not epoch seconds (`experimental.sign`).
-- **Form/multipart request bodies (rule 14).** Write methods are `application/x-www-form-urlencoded` (`fields[no_hp]`, tags separated by commas); the kernel sends JSON (`experimental.body_encoding`).
+- Form request bodies: covered by contract 0083. `subscriber_add` declares `encoding: form` and its `fields` JSON input flattens to `fields[no_hp]`; it stays experimental only because of the token above.
 - `subscriber_delete` is under `experimental.actions`: the collection says it deletes by email and list id but not where the list id goes; destructive, so confirm on an account first.
 
 ## Sources

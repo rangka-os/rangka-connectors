@@ -23,10 +23,11 @@
 #  1. The token is computed per request from the current unix time and put in a header; auth.sign signs canonical lines
 #     with {request.timestamp} (UTC "Z" text, not epoch seconds), joins lines with "\n" (the message here is joined with
 #     "::") and cannot also send the time as a plain Timestamp header.
-#  2. The write methods are application/x-www-form-urlencoded (fields[name] keys, tags separated by commas); the kernel
-#     sends JSON only. The body keys below are the form fields, as a placeholder of what the form must carry.
-# subscriber_add is therefore under experimental.actions (rule 14).
-# Until both land, the owner's calls are refused by Kirim.Email (401) and nothing here claims otherwise.
+#  2. (Solved by rangka-os contract 0083.) The write methods are application/x-www-form-urlencoded (fields[name] keys, tags
+#     separated by commas): subscriber_add declares request.encoding: form, and its `fields` JSON input flattens to
+#     fields[no_hp]=... by itself.
+# subscriber_add stays under experimental.actions: blocker 1 (the per-request Auth-Token and Timestamp headers) remains.
+# Until it lands, the owner's calls are refused by Kirim.Email (401) and nothing here claims otherwise.
 name: kirim_email
 label: {id: Kirim.Email}
 summary:
@@ -34,7 +35,7 @@ summary:
   en: Add, read and remove subscribers in Kirim.Email lists (tags and custom fields).
 category: sales
 icon: mail-star-line
-version: 0.1.0
+version: 0.1.1
 vendor: Kirim.Email
 docs: https://documenter.getpostman.com/view/23706886/2s83zduQge
 auth:
@@ -88,7 +89,7 @@ actions:
 limits:
   note: {id: 'Kontak adalah data pribadi (UU PDP): hanya yang sudah opt-in'}
 experimental:
-  # Not read by the kernel. Rule 14: an action whose vendor takes only a form body cannot run, so it is listed here, not under actions:.
+  # Not read by the kernel. These are listed here, not under actions:, because every call needs the computed Auth-Token and Timestamp headers (sign below).
   actions:
     # POST /subscriber/ (Subscriber > Create Subscriber). The collection's own note: the list id goes in `lists`.
     - name: subscriber_add
@@ -96,6 +97,7 @@ experimental:
       request:
         method: POST
         url: https://api.kirim.email/v3/subscriber/
+        encoding: form
         headers:
           Auth-Id: '{auth.username}'
         body:
@@ -131,4 +133,3 @@ experimental:
       Auth-Id: '{auth.username}'
       Timestamp: '{request.epoch}'
       Auth-Token: 'hex(hmac-sha256(key={auth.api_key}, message={auth.username}::{auth.api_key}::{request.epoch}))'
-  body_encoding: application/x-www-form-urlencoded (nested keys fields[name]; tags as one comma-separated text)
