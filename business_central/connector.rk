@@ -15,11 +15,14 @@
 # domain name or tenant id, environment is production, a sandbox name ...). Every resource lives under companies(<id>): the
 # company id (list_companies) is an auth field, as are tenant and environment (rule 13).
 #
-# Auth: Microsoft Entra ID OAuth 2.0, delegated, with an owner-pasted refresh token. The kernel refreshes at auth.token_url
-# (fixed in oauth.go, not templated with a tenant: the multi-tenant `organizations` endpoint) with grant_type=refresh_token and no
-# scope. The consent flow is not run by the kernel. BC's documented unattended route is client credentials (scope
-# https://api.businesscentral.dynamics.com/.default, application permission API.ReadWrite.All): the kernel does not support it
-# (experimental.auth).
+# Auth: Microsoft Entra ID OAuth 2.0 client credentials (app-only), as BC's documented S2S route says: POST
+# https://login.microsoftonline.com/<tenantId>/oauth2/v2.0/token with scope https://api.businesscentral.dynamics.com/.default
+# (the Entra app holds the application permission API.ReadWrite.All, and is registered and given permission sets on BC's
+# "Microsoft Entra Applications" page); the answer is the standard access_token and expires_in (read 28 Nov 2026 on the S2S
+# page above and https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-client-creds-grant-flow). The kernel
+# fetches and renews the token (contract 0084, the tenant in the token URL path); the owner pastes none. A connector holds one
+# grant, so the earlier delegated route (a pasted refresh token for user_impersonation) is no longer offered; no action
+# here uses /me, so nothing else changes.
 #
 # Money: BC amounts are JSON decimals in the company currency (or the document's currencyCode), no minor units. They are
 # emitted as *_raw and never converted; a flow compares them in the document's currency.
@@ -52,7 +55,9 @@ docs: https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/a
 hosts: [api.businesscentral.dynamics.com, login.microsoftonline.com]
 auth:
   type: oauth2
-  token_url: https://login.microsoftonline.com/organizations/oauth2/v2.0/token
+  grant: client_credentials
+  token_url: 'https://login.microsoftonline.com/{auth.tenant}/oauth2/v2.0/token'
+  scope: https://api.businesscentral.dynamics.com/.default
   fields:
     - name: tenant
       label: {id: Tenant (domain atau ID)}
@@ -72,15 +77,16 @@ auth:
     - name: client_secret
       label: {id: Client secret Entra}
       secret: true
+      required: true
     - name: access_token
       label: {id: Access token}
       secret: true
-      help: {id: 'Diisi pemilik, lalu diperbarui kernel dari refresh token'}
-    - name: refresh_token
-      label: {id: Refresh token}
-      secret: true
-      required: true
-      help: {id: 'Dari persetujuan dengan scope https://api.businesscentral.dynamics.com/user_impersonation dan offline_access. Lihat README'}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel; jangan diisi'}
+    - name: expires_at
+      label: {id: Berlaku sampai}
+      required: false
+      help: {id: 'Diisi otomatis oleh kernel'}
 triggers:
   # Poll of lastModifiedDateTime (BC filtering, ge so a tie is read again and the kernel's dedupe drops it). The first poll reads
   # everything, @odata.nextLink is followed. https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/developer/devenv-connect-apps-filtering
@@ -522,9 +528,6 @@ actions:
 limits:
   rate: 'Online: 6000 OData requests per user per 5 minutes (429 beyond), 5 concurrent, page size 20000, 200 webhook subscriptions (https://learn.microsoft.com/en-us/dynamics365/business-central/dev-itpro/administration/operational-limits-online)'
 experimental:
-  auth:
-    client_credentials: 'app-only access (grant_type=client_credentials, scope https://api.businesscentral.dynamics.com/.default, permission API.ReadWrite.All) is not run by the kernel'
-    consent_flow: authorization-code consent is not run by the kernel; the owner pastes a refresh token
   webhooks:
     subscribe: 'POST <prefix>/api/v2.0/subscriptions {notificationUrl, resource: "/api/v2.0/companies(<id>)/customers", clientState}; renew by PATCH before 3 days'
     handshake: 'BC calls notificationUrl with ?validationToken=<t> and needs the token echoed in the body with 200 (on create and on every renewal); the kernel answers challenges only on GET (verify.challenge)'

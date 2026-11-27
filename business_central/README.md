@@ -22,14 +22,21 @@ Money: BC amounts are decimals in the company/document currency; all emitted as 
 
 ## Setup for the owner
 
-1. Entra admin center: register an app with account type **multi-tenant** ("Accounts in any organizational directory"). Required: the kernel refreshes at the fixed `https://login.microsoftonline.com/organizations/oauth2/v2.0/token` and cannot insert your tenant id.
-2. API permissions: Dynamics 365 Business Central > Delegated (`user_impersonation`, or `Financials.ReadWrite.All`). Add `offline_access`.
-3. Consent once with scopes `https://api.businesscentral.dynamics.com/user_impersonation offline_access` and copy the `refresh_token`. The signed-in BC user needs permission to create and post the documents.
-4. Fill `tenant` (domain or tenant id), `environment` (`production`), `client_id`, `client_secret`, `refresh_token`; run `list_companies` and copy the `id` into `company_id`.
+Requires the rangka-os release carrying contract 0084 (OAuth2 grants). The connector uses app-only access (client credentials);
+the earlier delegated route with a pasted refresh token is no longer offered (a connector holds one grant).
+
+1. Entra admin center: register an app (single tenant is fine now: the tenant id is in the token URL). Create a client secret.
+2. API permissions: Dynamics 365 Business Central > **Application** permissions `API.ReadWrite.All` (and `Automation.ReadWrite.All` if you use
+   automation APIs); grant admin consent.
+3. In Business Central, open **Microsoft Entra Applications**, add the app's client id, set it enabled, and give it the permission sets that
+   let it create and post the documents.
+4. Fill `tenant` (domain or tenant id: letters, digits, `.`, `-`, `_` only), `environment` (`production`), `client_id`, `client_secret`; leave
+   `access_token` and `expires_at` empty (the kernel posts `grant_type=client_credentials` with scope
+   `https://api.businesscentral.dynamics.com/.default` and renews the token). Run `list_companies` and copy the `id` into `company_id`.
 
 ## Notes
 
-- The refresh token is bound to one resource: a token made for `https://api.businesscentral.dynamics.com/user_impersonation` cannot be used for Dataverse (`dynamics_365`) and the reverse. Make one per connector.
+- The app-only token is bound to one resource (`https://api.businesscentral.dynamics.com/.default`): it cannot be used for Dataverse (`dynamics_365`) and the reverse. Make one per connector.
 - First poll of a table larger than 50 pages x page size is cut at MaxPollPages, the cursor does not move and the same window is re-read forever. Pass an initial filter (for example a `lastModifiedDateTime ge` start date) in the first poll or seed the cursor.
 - A row with null `lastModifiedDateTime` stalls the cursor (the max is taken over non-null strings only in practice, so check the data).
 - `create_sales_invoice` and `create_purchase_invoice` retry only on 429: with no idempotency key a timeout retry could duplicate a Draft.
@@ -40,8 +47,6 @@ None supported (see below). Polling is the supported route.
 
 ## Needs from the kernel
 
-- **Per-tenant `token_url`** (oauth.go cannot template it): hence the multi-tenant requirement above.
-- Client credentials (documented unattended route, scope `https://api.businesscentral.dynamics.com/.default`, `API.ReadWrite.All`) and the consent flow are not run by the kernel.
 - **Webhook subscriptions** (`POST /subscriptions`, expire after 3 days, renew by PATCH): BC calls the `notificationUrl` with `validationToken` in the query and wants it echoed in the body with 200, on create and every renewal (the docs do not state the HTTP method); `clientState`, the shared secret, is inside the JSON body. The kernel answers challenges only on GET and cannot compare a body value, so no webhook trigger. Needs a POST handshake and a body-value verify.
 - No deletion events from polling.
 
