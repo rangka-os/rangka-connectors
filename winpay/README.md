@@ -1,5 +1,8 @@
 # Winpay
 
+**Request signing runs through `auth.sign` (`rsa-sha256`); requires the rangka-os release that carries contract 0077.**
+Callback verification is still missing, so the three triggers stay unverified (rule 11).
+
 SNAP BI: virtual account (`create_va`, `get_status`), dynamic QRIS MPM (`create_qris`, `get_qris_status`) and e-wallet
 SC/OVO/DANA/SPAY (`create_ewallet`, `get_ewallet_status`), with triggers `payment_notified` (VA, service 25),
 `qris_notified` (52) and `ewallet_notified` (56). Modern retail and card APIs exist at Winpay and are not covered yet.
@@ -17,8 +20,13 @@ SC/OVO/DANA/SPAY (`create_ewallet`, `get_ewallet_status`), with triggers `paymen
 QRIS and e-wallet callbacks carry `latestTransactionStatus` (00 success, 04 refunded, ...), exposed raw as `status`; `paid`/`refunded` are `false == true` for all three triggers until verified. Note on `channel`: no Winpay answer has a top-level `channel`; it is in `virtualAccountData.additionalInfo` (create_va), in the top-level `additionalInfo` (VA status) and in `additionalInfo` of the callbacks (the VA callback also has none at all in status terms), so each output reads its own path.
 
 ## Needs from the kernel
-- RSA signing of every request (`experimental.sign`): `X-SIGNATURE` = base64(SHA256withRSA(private key, METHOD:path:lowercase-hex-SHA-256(minified body):X-TIMESTAMP)), plus `X-TIMESTAMP` and a day-unique `X-EXTERNAL-ID`.
-- RSA verification of the callback with Winpay's public key (`experimental.verify`) and the fixed JSON answer; open point: the signed path is the one Winpay called, not `/hooks/...`.
+- Closed by contract 0077: RSA signing of every request. Winpay is "Asymmetric Without Get Token" (no access token), and each
+  call is a POST with a JSON body, so one `auth.sign` covers all actions: `X-SIGNATURE` = base64(SHA256withRSA(private key,
+  `METHOD:path:lowercase-hex-SHA-256(body):X-TIMESTAMP`)), `X-TIMESTAMP` in `+07:00`, `X-EXTERNAL-ID` from `{request.id}`.
+  Unverified: Winpay's page only shows a numeric `X-EXTERNAL-ID` example (`1653199760`) and says it may not repeat on the same
+  day; `{request.id}` is a dashed UUID. If the sandbox refuses it, the connector needs a numeric per-day id placeholder.
+- Still open: RSA verification of the callback with Winpay's public key (`experimental.verify`, inbound RSA is out of scope of
+  0077) and the fixed JSON answer; open point: the signed path is the one Winpay called, not `/hooks/...`.
 - `confirm:` with a POST action (`get_status` is a POST).
 
 ## Sources

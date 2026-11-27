@@ -15,9 +15,10 @@
 # base64(SHA256withRSA(merchant private key, "POST:/v1.0/transfer-va/create-va:<lowercase hex SHA-256 of the minified
 # body>:<X-TIMESTAMP>")), plus X-TIMESTAMP (ISO 8601, +07:00), X-PARTNER-ID, X-EXTERNAL-ID (new every day-unique value)
 # and CHANNEL-ID. The callback is signed the other way round: Winpay signs the same string layout with ITS private key
-# and the merchant verifies with Winpay's public key (sent by e-mail). The 0.5 kernel has no RSA signing or
-# verification, so experimental.sign and experimental.verify below say what it must do; the trigger has no `verify`
-# until then, and `paid` is only what the callback claims.
+# and the merchant verifies with Winpay's public key (sent by e-mail). Request signing runs through `auth.sign` (alg
+# rsa-sha256) on a rangka-os release that carries contract 0077; verification of the callback is still missing
+# (contract 0077 has no inbound RSA verification), so experimental.verify says what the kernel must add, the triggers
+# have no `verify`, and `paid` is only what the callback claims (rule 11).
 # Callback: Winpay posts only when a payment succeeded (service code 25), 3 tries until the merchant answers
 # {"responseCode":"2002500","responseMessage":"Successful"}. The status call (POST) is the cross-check; `confirm:` is
 # GET only, so it cannot be wired as a confirmed webhook (see README, "Needs from the kernel").
@@ -35,7 +36,7 @@ summary:
   en: Create virtual accounts and receive bank payment callbacks through Winpay SNAP.
 category: payments
 icon: secure-payment-line
-version: 0.1.0
+version: 0.2.0
 vendor: Winpay
 docs: https://docs.winpay.id/en/payments/snap-api/overview
 hosts: [sandbox-snap.winpay.id, snap.winpay.id]
@@ -48,7 +49,7 @@ environments:
     label: {id: Produksi, en: Production}
     values: {api_host: snap.winpay.id}
 auth:
-  type: token
+  type: hmac
   fields:
     - name: partner_id
       label: {id: Client key (X-PARTNER-ID)}
@@ -66,18 +67,20 @@ auth:
       label: {id: Channel ID}
       required: true
       help: {id: 'Bebas diisi, mis. WEB'}
-experimental:
-  # Not read by the kernel yet. SNAP BI asymmetric signature of a request (no token).
+  # SNAP BI "Asymmetric Without Get Token" (https://docs.winpay.id/en/payments/snap-api/signature-generation):
+  # stringToSign = METHOD:path:lowercase-hex(SHA-256(minified body)):X-TIMESTAMP, signature = base64(SHA256withRSA(key, string)).
+  # Every action is a POST with a JSON body, so one signature rule fits all of them. The kernel sends compact JSON.
   sign:
-    alg: rsa-sha256-pkcs1v15
+    alg: rsa-sha256
     key: private_key
     encoding: base64
-    string_to_sign: '{request.method}:{request.target}:{request.body_sha256_hex_lower_minified}:{request.timestamp_iso}'
+    header: X-SIGNATURE
+    timestamp_offset: '+07:00'
     headers:
-      X-TIMESTAMP: '{request.timestamp_iso}'
-      X-SIGNATURE: '{signature}'
+      X-TIMESTAMP: '{request.timestamp}'
       X-EXTERNAL-ID: '{request.id}'
-    note: 'X-EXTERNAL-ID must not repeat on the same day; the body is minified JSON before hashing'
+    lines: ['{request.method}:{request.target}:{request.digest_hex}:{request.timestamp}']
+experimental:
   # Callback verification with Winpay's public key: the same string layout over the callback's own method, path,
   # body and X-Timestamp header, checked against X-Signature.
   verify:
