@@ -8,18 +8,16 @@
 # Base URL: https://api.mekari.com/v2/talenta/v2 and /v3 (production), https://sandbox-api.mekari.com/v2/talenta/v2 and /v3 (sandbox).
 # The company is resolved from the HMAC credential, so no company id is sent in v3 calls.
 #
-# CANNOT AUTHENTICATE YET (kernel gap): every request needs Mekari's HMAC header
+# Signing (auth.sign, contracts 0077 and 0085; needs the rangka-os release that carries them): every request carries Mekari's HMAC header
 #   Authorization: hmac username="<client id>", algorithm="hmac-sha256", headers="date request-line", signature="<s>"
 #   Date: <RFC 7231 date, e.g. Wed, 28 Oct 2020 06:23:23 GMT>
-#   s = base64(HMAC-SHA256(client secret, "date: <the same Date value>\n<METHOD> <path> HTTP/1.1"))
-# (a) The kernel has no RFC 7231 date placeholder ({request.timestamp} is ISO 8601) and cannot put the signature inside the
-# composed hmac username=..., algorithm=..., headers=..., signature=... value (auth.sign only prepends a prefix), so signing
-# stays experimental.sign and the actions below are written against the documented API only.
-# (b) Digest: SHA-256={request.digest} IS expressible through auth.sign.headers. Mekari's general HMAC page requires a Digest
-# header on POST/PUT/PATCH/DELETE; Talenta's Postman pre-request script sets none. Unconfirmed which the server enforces.
-# (c) Signed request line: Talenta's script signs url.parse(url).path, which in Node is the path PLUS the query string, and
-# Mekari's general HMAC page signs path plus query as well. {request.target} excludes the query, so a {request.target_query}
-# placeholder would be needed for every GET with a query (all list actions below).
+#   s = base64(HMAC-SHA256(client secret, "date: <the same Date value>\n<METHOD> <path?query> HTTP/1.1"))
+# (a) Date comes from {request.date_rfc7231}; the signature sits inside the composed value through auth.sign.value.
+# (b) Digest: SHA-256={request.digest} goes out on every call. Mekari's general HMAC page requires it on POST/PUT/PATCH/DELETE;
+# Talenta's Postman pre-request script sets none, and the kernel cannot send it on bodies only (contract 0085, out of scope), so
+# GET calls carry the hash of nothing. SANDBOX CHECK: if the gateway refuses Digest on a GET, drop the Digest entry.
+# (c) The signed request line uses {request.target_query} (path plus query as sent): Talenta's script signs Node url.parse(url).path,
+# which is path plus query, and Mekari's general page does the same. {request.http_version} pins the request to HTTP/1.1.
 # (d) OAuth2: the Talenta collection documents HMAC only ("MAG HMAC Backend Integration"). Mekari's OAuth2 page
 # (developers.mekari.com/docs/kb/authentication/oauth2) was behind the maintenance page, and a search snippet of it says not
 # all product APIs support OAuth2, so OAuth2 for Talenta is unconfirmed, not ruled out.
@@ -41,8 +39,8 @@
 name: talenta
 label: {id: Mekari Talenta}
 summary:
-  id: Impor karyawan, tarik absensi, cuti dan total gaji dari Mekari Talenta (menunggu tanda tangan HMAC di kernel).
-  en: Import employees, pull attendance, time off and payroll totals from Mekari Talenta (waiting for HMAC signing in the kernel).
+  id: Impor karyawan, tarik absensi, cuti dan total gaji dari Mekari Talenta (tanda tangan HMAC Mekari).
+  en: Import employees, pull attendance, time off and payroll totals from Mekari Talenta (Mekari HMAC signing).
 category: people
 icon: team-line
 version: 0.1.0
@@ -68,6 +66,14 @@ auth:
       label: {id: HMAC secret}
       secret: true
       required: true
+  sign:
+    alg: hmac-sha256
+    key: client_secret
+    encoding: base64
+    header: Authorization
+    value: 'hmac username="{auth.client_id}", algorithm="hmac-sha256", headers="date request-line", signature="{signature}"'
+    headers: {Date: '{request.date_rfc7231}', Digest: 'SHA-256={request.digest}'}
+    lines: ['date: {request.date_rfc7231}', '{request.method} {request.target_query} {request.http_version}']
 triggers: []
 actions:
   # GET /v3/employees (Employee v3 > Get All Employee). Answer: {message, data: {employees[], pagination}}.
@@ -315,15 +321,6 @@ actions:
       bank_account: data.payroll_info.bank_account
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
 experimental:
-  sign:
-    header: Authorization
-    value: 'hmac username="{auth.client_id}", algorithm="hmac-sha256", headers="date request-line", signature="{signature}"'
-    alg: hmac-sha256
-    key: client_secret
-    encoding: base64
-    lines: ['date: {request.date_rfc7231}', '{request.method} {request.target} HTTP/1.1']
-    headers: {Date: '{request.date_rfc7231}'}
-    needs: [an RFC 7231 request date placeholder shared by the header and the signed line, a signature placeholder inside a templated header value, a request.target_query placeholder (Talenta's script and Mekari's general page sign path plus query; the Digest header is already expressible: Digest SHA-256 plus request.digest in headers)]
   # Talenta webhooks (Mekari Developer Center; payloads read 27 Nov 2026 from https://github.com/mekari-engineering/devcenter-kb,
   # docs/webhooks/talenta/*.md, and the Wayback snapshot of developers.mekari.com of 30 Dec 2024). Documented: the event
   # name and the JSON payload. NOT documented anywhere readable: where and how an app registers a callback URL (one URL for

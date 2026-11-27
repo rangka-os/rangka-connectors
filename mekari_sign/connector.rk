@@ -12,11 +12,11 @@
 # Auth: HMAC-SHA256 per request. Authorization: hmac username="<client id>", algorithm="hmac-sha256",
 # headers="date request-line", signature="<base64 HMAC-SHA256(client secret, 'date: <Date>\n<METHOD> <path+query>
 # HTTP/1.1')>", plus a Date header (RFC 7231, 300 s clock skew) and, on POST/PUT/PATCH/DELETE with a JSON body, a Digest
-# header SHA-256=<base64 SHA-256(body)>. The kernel has no RFC 7231 date placeholder and cannot put the signature inside the
-# composed hmac username=..., algorithm=..., headers=..., signature=... value (auth.sign only prepends a prefix), so signing
-# stays experimental. The Digest header IS expressible: auth.sign.headers accepts Digest: SHA-256={request.digest} (it would
-# also go out on bodyless calls, which Mekari asks it for only on bodies). Signed request line: Mekari's general HMAC page
-# signs path plus query; the kernel's {request.target} leaves the query out, so a {request.target_query} would be needed.
+# header SHA-256=<base64 SHA-256(body)>. Signing is auth.sign (contracts 0077 and 0085; needs the rangka-os release that carries
+# them): the Date comes from {request.date_rfc7231}, the signed line uses {request.target_query} and {request.http_version}
+# (path plus query, HTTP/1.1), and the signature sits inside the composed value through auth.sign.value. The Digest header
+# goes out on every call (contract 0085 cannot send it on bodies only; Mekari asks for it on bodies). SANDBOX CHECK: if the
+# gateway refuses Digest on a GET (get_document, download_document), drop the Digest entry.
 # OAuth2: this collection documents both flavours, HMAC at /v2/esign-hmac/v1 (used here) and OAuth2 authorization code at
 # /v2/esign/v1; only the HMAC one is written.
 # Webhooks: Mekari posts to the callback_url given in each request (request_sign, stamp_emeterai, ekyc_invite), so a
@@ -60,6 +60,14 @@ auth:
       label: {id: Client secret HMAC}
       secret: true
       required: true
+  sign:
+    alg: hmac-sha256
+    key: client_secret
+    encoding: base64
+    header: Authorization
+    value: 'hmac username="{auth.client_id}", algorithm="hmac-sha256", headers="date request-line", signature="{signature}"'
+    headers: {Date: '{request.date_rfc7231}', Digest: 'SHA-256={request.digest}'}
+    lines: ['date: {request.date_rfc7231}', '{request.method} {request.target_query} {request.http_version}']
 triggers:
   - name: document_event
     label: {id: Status dokumen Mekari Sign}
@@ -214,18 +222,6 @@ actions:
       status: data.attributes.status
     idempotency: input.email
 experimental:
-  # Not read by the kernel yet: Mekari's HMAC header (see the header comment).
-  sign:
-    in: header
-    header: Authorization
-    alg: hmac-sha256
-    key: client_secret
-    encoding: base64
-    value: 'hmac username="{auth.client_id}", algorithm="hmac-sha256", headers="date request-line", signature="{signature}"'
-    base: "date: {request.date_rfc7231}\n{request.method} {request.target} HTTP/1.1"
-    headers:
-      Date: '{request.date_rfc7231}'
-      Digest: 'SHA-256={request.digest}'
   # Per-kind callback checks the kernel cannot do today: the callback_url a flow passes may carry a self-chosen
   # ?validation_key=<random>; the kernel would compare it from the query string before running the trigger.
   verify:
