@@ -1,6 +1,6 @@
 # shopify: online store through the Admin GraphQL API
 
-**BLOCKED until the kernel supports a per-shop host (see Needs from the kernel).** Status: **Spec**, checked against synthetic fixtures only (no shop yet). API version pinned in every URL: `2026-10` (latest stable on 27 Nov 2026; 2027-01 is the release candidate).
+`hosts:` carries the pattern `<shop>.myshopify.com`, so the access token goes only to the shop entered in `shop`. **Requires the rangka-os release carrying contract 0082** (per-account hosts). Everything declared can run once it is in; the client-credentials token grant stays experimental (paste a permanent token meanwhile). Status: **Spec**, checked against synthetic fixtures only (no shop yet). API version pinned in every URL: `2026-10` (latest stable on 27 Nov 2026; 2027-01 is the release candidate).
 
 The kernel has no GraphQL transport, but a GraphQL call is a JSON `POST {query, variables}`, so every action is an ordinary action whose body is the query text. Keep two things in mind when editing: every `{` in a query is followed by a space (the renderer reads `{id}` as a placeholder), and Shopify answers HTTP 200 for a bad query, a missing scope, a throttle and a refused mutation. Each action therefore exposes `errors` (and mutations `user_errors`); a flow must treat a non-empty one as a failure. The kernel's `retry:` reads HTTP statuses only, so a GraphQL throttle is not retried.
 
@@ -22,7 +22,7 @@ Fulfilling an order (creating a fulfillment with tracking) is not in v0.1: shipp
 ## Setup for the owner
 
 1. Create an app that can reach the shop (Dev Dashboard, or an existing admin-created custom app) with the scopes in the table. Copy the Admin API access token (`shpat_...`) and the app's **client secret**.
-2. Fill the auth fields `access_token`, `client_secret` and `shop_domain` (`contoh-toko.myshopify.com`).
+2. Fill `shop` first (a key cannot be saved before it is set): only the store name, `contoh-toko` for `contoh-toko.myshopify.com`, without `https://` and `.myshopify.com`. Then `access_token` and `client_secret`. Changing `shop` later deletes the stored keys (they belong to the shop they were entered for), so paste them again. Keys are saved for the shop shown in the form.
 3. Register webhooks (admin: Settings > Notifications > Webhooks, or the `subscribe_webhook` action). Shopify takes one URL per subscription, and the kernel runs only the trigger in the URL:
 
    | Topics | URL |
@@ -44,7 +44,6 @@ Fulfilling an order (creating a fulfillment with tracking) is not in v0.1: shipp
 
 ## Needs from the kernel
 
-- **Per-shop host (blocks the connector).** Every shop has its own `<shop>.myshopify.com`. The kernel matches the host exactly against `hosts:`, so `hosts:` is left out and the token is refused until `hosts:` accepts `*.myshopify.com` or an auth-derived host.
 - **Client credentials grant** for Dev Dashboard apps (a 24 hour token from `POST /admin/oauth/access_token`, form body `grant_type=client_credentials`): needs form request bodies and a grant in `oauth.go`. Until then paste a permanent token (admin-created apps).
 - **GraphQL errors as failures**: retry and `on_error` should be able to read `errors[].extensions.code` (`THROTTLED`) at HTTP 200.
 
