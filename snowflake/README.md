@@ -1,7 +1,6 @@
 # snowflake: Snowflake SQL API
 
-**BLOCKED until the kernel supports a per-account host (see Needs from the kernel).** Status: **Spec**, checked against nothing
-live (no Snowflake account). Every account has its own host, `<account>.snowflakecomputing.com`.
+`hosts:` carries the pattern `<account>.snowflakecomputing.com` (up to 3 labels), so the token goes only to the account entered in `account`. **Requires the rangka-os release carrying contract 0082** (per-account hosts). The three actions can run with a programmatic access token or a pasted OAuth token once it is in; key-pair JWT stays experimental. Status: **Spec**, checked against nothing live (no Snowflake account).
 
 ## What it covers
 Export Rangka data (sales, invoices, stock moves) into Snowflake for BI, and run read queries.
@@ -30,12 +29,11 @@ the first is in the answer, read the others with `get_statement partition=n`.
    The secret appears once in `token_secret`. Per the docs a service user needs a network policy and a role restriction by default;
    default expiry is 15 days (max 365), so renew it. Paste it as `access_token` and set `token_type` to `PROGRAMMATIC_ACCESS_TOKEN`.
    An OAuth access token also works (`token_type` `OAUTH`) but is not refreshed by the kernel.
-3. Fill `account` (`myorg-myaccount`), and optionally `warehouse`, `database`, `schema`, `role` (case-sensitive, as in SHOW output).
+3. Fill `account` first (a key cannot be saved before it is set): `orgname-account` with a hyphen, for example `myorg-myaccount` (Snowsight > Account details; `_` is not accepted in a host, so write `-`), or the legacy `locator.region.cloud`. No `https://`, no `.snowflakecomputing.com`. Changing `account` later deletes the stored keys (they belong to the account they were entered for), so paste the token again. Keys are saved for the account shown in the form. Then optionally `warehouse`, `database`, `schema`, `role` (case-sensitive, as in SHOW output).
 
 ## Needs from the kernel
-- **Per-account host**: a wildcard (`*.snowflakecomputing.com`) or auth-derived host in `hosts:` (`experimental.hosts_needed`).
 - **Key-pair JWT** (RS256, `KEYPAIR_JWT`), the usual service-account route: an RSA signer (`experimental.key_pair_jwt`).
-- OAuth token refresh at a per-account token URL.
+- OAuth token refresh: a per-account token URL is expressible now, but the connector uses a pasted token (`auth.type: token`), not `oauth2`.
 
 ## Contract 0077 (request signing): what closed, what remains
 

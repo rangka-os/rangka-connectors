@@ -8,11 +8,11 @@
 #   programmatic access   https://docs.snowflake.com/en/user-guide/programmatic-access-tokens
 #   API reference         https://docs.snowflake.com/en/developer-guide/sql-api/reference
 #
-# BLOCKED UNTIL THE KERNEL SUPPORTS A PER-ACCOUNT HOST: every Snowflake account has its own host,
-# <account>.snowflakecomputing.com, and there is no shared one. The kernel matches a request host exactly against hosts:
-# (render.go allowedHosts), drops an input/auth-templated host and refuses to send a secret to it, so this connector declares NO
-# hosts: and the owner enters the account as the auth field account (rule 13). Nothing runs until hosts: accepts a wildcard
-# (*.snowflakecomputing.com) or an auth-derived host (experimental.hosts_needed). Same gap as azure_blob.
+# Account host: every Snowflake account has its own host, <account>.snowflakecomputing.com. hosts: lists that pattern with up
+# to 3 labels (rangka-os contract 0082): the owner enters orgname-account (one label, with a hyphen: "_" is not a host
+# character) or the legacy locator.region.cloud (three labels) as the auth field account (rule 13), so the kernel sends the
+# token only to that account. Changing account deletes the stored keys; they are saved for the account shown. Needs the
+# rangka-os release carrying contract 0082.
 #
 # Auth, what the kernel can express: a bearer token sent in the Authorization header with
 # X-Snowflake-Authorization-Token-Type. Two token kinds fit: a programmatic access token (PROGRAMMATIC_ACCESS_TOKEN, made with
@@ -42,9 +42,15 @@ icon: database-2-line
 version: 0.1.0
 vendor: Snowflake
 docs: https://docs.snowflake.com/en/developer-guide/sql-api/intro
+hosts:
+  - {pattern: '{auth.account}.snowflakecomputing.com', labels: 3}
 auth:
   type: token
   fields:
+    - name: account
+      label: {id: Account Snowflake, en: Snowflake account}
+      required: true
+      help: {id: 'orgname-account (pakai tanda -). Contoh: myorg-myaccount. Mengubahnya menghapus kunci tersimpan.'}
     - name: access_token
       label: {id: Token (PAT atau OAuth)}
       secret: true
@@ -54,10 +60,6 @@ auth:
       label: {id: Jenis token}
       required: true
       help: {id: 'PROGRAMMATIC_ACCESS_TOKEN atau OAUTH'}
-    - name: account
-      label: {id: Account (host)}
-      required: true
-      help: {id: 'Bagian sebelum .snowflakecomputing.com, mis. myorg-myaccount. Snowsight > Account details'}
     - name: warehouse
       label: {id: Warehouse}
       help: {id: 'Huruf besar-kecil harus sama dengan hasil SHOW WAREHOUSES. Kosong = default pengguna'}
@@ -163,14 +165,13 @@ actions:
 limits:
   note: {id: 'Hasil besar dibagi per partisi. 429 = server kelebihan beban, ulangi. Binding tidak didukung untuk beberapa perintah sekaligus'}
 experimental:
-  hosts_needed: a wildcard (*.snowflakecomputing.com) or an auth-derived host in hosts:, because every account has its own host
   key_pair_jwt:
     note: Key-pair authentication (the usual service-user route) sends a JWT signed RS256 with the user's private key; RSA signing exists since contract 0077, but building and base64url-encoding the JWT claims is a token-acquisition step the kernel does not have yet.
     docs: https://docs.snowflake.com/en/developer-guide/sql-api/authenticating
     header: 'Authorization: Bearer <jwt>; X-Snowflake-Authorization-Token-Type: KEYPAIR_JWT'
     needs: an RS256 signer over a JWT built at render time (valid at most one hour), from a private-key auth field
   oauth_refresh:
-    note: A Snowflake OAuth token is not refreshed by auth.type token; the owner pastes a new one until an oauth2 token_url can be per-account.
+    note: A Snowflake OAuth token is not refreshed by auth.type token; the owner pastes a new one. A per-account token_url pattern is now possible (contract 0082), but this connector does not use oauth2 yet.
   actions:
     - name: submit_multi_statement
       docs: https://docs.snowflake.com/en/developer-guide/sql-api/submitting-multiple-sql-statements
