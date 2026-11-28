@@ -1,6 +1,8 @@
 # woocommerce: a WooCommerce store on the owner's own site
 
-`hosts:` lists the owner's domain as an `any_domain` entry (the auth field `site_host`). **Requires the rangka-os release carrying contract 0082** (per-account hosts). Everything declared can run once it is in; the keys stay in the query until the kernel can send Basic with a user and a password. **Risk:** the keys go to the domain the owner types (https only, public addresses only; the validator warns `account_host_any_domain` and the catalogue shows `host_risk: any_domain`). A store on a LAN needs `RANGKA_CONNECTOR_EGRESS_ALLOW` on a self-hosted kernel. Status: **Spec**, checked against synthetic fixtures only (no site yet). REST API v3 (`/wp-json/wc/v3`), docs https://woocommerce.github.io/woocommerce-rest-api-docs/.
+Requires the rangka-os release that carries contract 0087 (Basic auth with a user name and a password: `auth.basic`; answer headers `http.headers` and `http.links` for paging).
+
+`hosts:` lists the owner's domain as an `any_domain` entry (the auth field `site_host`). **Requires the rangka-os release carrying contract 0082** (per-account hosts). Everything declared can run once it is in; the keys go as HTTP Basic, never in a URL. **Risk:** the keys go to the domain the owner types (https only, public addresses only; the validator warns `account_host_any_domain` and the catalogue shows `host_risk: any_domain`). A store on a LAN needs `RANGKA_CONNECTOR_EGRESS_ALLOW` on a self-hosted kernel. Status: **Spec**, checked against synthetic fixtures only (no site yet). REST API v3 (`/wp-json/wc/v3`), docs https://woocommerce.github.io/woocommerce-rest-api-docs/.
 
 ## What it covers
 
@@ -13,7 +15,7 @@
 | Action | `list_products {sku, search, modified_after, page, per_page}`, `create_product`, `update_product` | `GET/POST /products`, `PUT /products/<id>` |
 | Action | `set_stock {product_id, quantity, revision}`, `set_variation_stock {product_id, variation_id, quantity, revision}` (absolute) | `PUT /products/<id>` and `/products/<id>/variations/<id>` |
 
-`list_*` answers are bare JSON lists: `count` is the page size; page until `count` is below `per_page` (WooCommerce's totals are in headers the kernel does not expose).
+`list_*` answers are bare JSON lists: `count` is the page size, `total_pages` is `X-WP-TotalPages` and `next_url` the `rel="next"` URL of the `Link` header (both read through `http`, contract 0087; `next_url` is null on the last page). Page until `page` reaches `total_pages`.
 
 ## Setup for the owner
 
@@ -37,8 +39,7 @@
 
 ## Needs from the kernel
 
-- **HTTP Basic with a user and a password.** WooCommerce Basic is `consumer_key:consumer_secret`; the kernel's `basic` sends the first secret with an empty password. Until then every action sends the keys as query parameters (documented for HTTPS), with `allow_secret_in: [query]` and the validator's `secret_in_query` warning (8 warnings, one per action). Use the least permission each task needs.
-- Response headers (`X-WP-Total`, `X-WP-TotalPages`, `Link`) for paging.
+- Nothing beyond the releases carrying contracts 0082 (the owner-domain host) and 0087 (Basic, answer headers for paging).
 
 ## Sources
 

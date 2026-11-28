@@ -15,11 +15,9 @@
 # A store in a subdirectory (example.com/shop) is not supported: the value takes no path.
 # Sites also need pretty permalinks for /wp-json/ to resolve.
 #
-# AUTH GAP, query keys instead of Basic: auth.type basic uses the first secret field as the user name and an EMPTY password
-# (render.go), while WooCommerce Basic needs the secret as the password. So every action sends consumer_key and
-# consumer_secret as query parameters, the documented HTTPS alternative, with allow_secret_in: [query] (validator warning
-# accepted). Both are over https, and a secret in a URL can end up in the site's access log: use a key with the least
-# permission each task needs (Read for the poll-only use, Read/Write for stock and status writes).
+# Auth: HTTP Basic, consumer_key as the user name and consumer_secret as the password over https (auth.basic, contract 0087).
+# No key travels in a URL. Use a key with the least permission each task needs (Read for the poll-only use, Read/Write for
+# stock and status writes).
 #
 # Webhooks: verify is HMAC-SHA256 of the raw body, base64, in X-WC-Webhook-Signature, keyed with the webhook's own secret
 # (auth.webhook_secret: type the same string in the Secret box of every webhook). The signature covers the whole body, so it
@@ -47,7 +45,8 @@ docs: https://woocommerce.github.io/woocommerce-rest-api-docs/
 hosts:
   - {pattern: '{auth.site_host}', any_domain: true}
 auth:
-  type: token
+  type: basic
+  basic: {username: '{auth.consumer_key}', password: '{auth.consumer_secret}'}
   fields:
     - name: site_host
       label: {id: Alamat situs}
@@ -130,9 +129,6 @@ actions:
     request:
       method: GET
       url: https://{auth.site_host}/wp-json/wc/v3/orders/{input.order_id}
-      query:
-        consumer_key: '{auth.consumer_key}'
-        consumer_secret: '{auth.consumer_secret}'
     input:
       - {name: order_id, type: data, required: true, help: {id: 'Id pesanan (bukan nomor pesanan bila situs memakai nomor kustom)'}}
     output:
@@ -148,8 +144,7 @@ actions:
       updated_at: date_modified_gmt
       lines: line_items
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
-    allow_secret_in: [query]
-  # https://woocommerce.github.io/woocommerce-rest-api-docs/#list-all-orders  (GET /wp-json/wc/v3/orders; total in the X-WP-Total and X-WP-TotalPages headers, which the kernel does not expose: page until count is below per_page)
+  # https://woocommerce.github.io/woocommerce-rest-api-docs/#list-all-orders  (GET /wp-json/wc/v3/orders; X-WP-Total and X-WP-TotalPages headers and a Link header, read through http, contract 0087)
   # The answer is a bare JSON list; `size(response) >= 0 ? response : null` is the list itself (written so the fixture checker, which has no bare `response` path, can read it).
   - name: list_orders
     label: {id: Daftar pesanan WooCommerce}
@@ -157,8 +152,6 @@ actions:
       method: GET
       url: https://{auth.site_host}/wp-json/wc/v3/orders
       query:
-        consumer_key: '{auth.consumer_key}'
-        consumer_secret: '{auth.consumer_secret}'
         status: '{input.status}'
         modified_after: '{input.modified_after}'
         page: '{input.page}'
@@ -173,17 +166,15 @@ actions:
     output:
       orders: "size(response) >= 0 ? response : null"
       count: size(response)
+      total_pages: "int(http.headers['x-wp-totalpages'])"
+      next_url: "http.links.next"
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
-    allow_secret_in: [query]
   # https://woocommerce.github.io/woocommerce-rest-api-docs/#update-an-order  (PUT /wp-json/wc/v3/orders/<id>, body {status})
   - name: update_order_status
     label: {id: Ubah status pesanan WooCommerce}
     request:
       method: PUT
       url: https://{auth.site_host}/wp-json/wc/v3/orders/{input.order_id}
-      query:
-        consumer_key: '{auth.consumer_key}'
-        consumer_secret: '{auth.consumer_secret}'
       body:
         status: '{input.status}'
     input:
@@ -196,17 +187,14 @@ actions:
       updated_at: date_modified_gmt
     retry: {max: 3, backoff: exponential, on: [500, 502, 503]}
     idempotency: input.order_id + ':' + input.status + ':' + input.revision
-    allow_secret_in: [query]
   # https://woocommerce.github.io/woocommerce-rest-api-docs/#list-all-products  (GET /wp-json/wc/v3/products; filters sku, search, modified_after, stock_status)
-  # A bare JSON list, read as in list_orders.
+  # A bare JSON list, read as in list_orders (same paging outputs).
   - name: list_products
     label: {id: Daftar produk WooCommerce}
     request:
       method: GET
       url: https://{auth.site_host}/wp-json/wc/v3/products
       query:
-        consumer_key: '{auth.consumer_key}'
-        consumer_secret: '{auth.consumer_secret}'
         sku: '{input.sku}'
         search: '{input.search}'
         modified_after: '{input.modified_after}'
@@ -221,8 +209,9 @@ actions:
     output:
       products: "size(response) >= 0 ? response : null"
       count: size(response)
+      total_pages: "int(http.headers['x-wp-totalpages'])"
+      next_url: "http.links.next"
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
-    allow_secret_in: [query]
   # https://woocommerce.github.io/woocommerce-rest-api-docs/#create-a-product  (POST /wp-json/wc/v3/products)
   # Retries only on 429: WooCommerce has no idempotency key, so a retry after a 5xx could create a duplicate product.
   - name: create_product
@@ -230,9 +219,6 @@ actions:
     request:
       method: POST
       url: https://{auth.site_host}/wp-json/wc/v3/products
-      query:
-        consumer_key: '{auth.consumer_key}'
-        consumer_secret: '{auth.consumer_secret}'
       body:
         name: '{input.name}'
         type: '{input.type}'
@@ -263,16 +249,12 @@ actions:
       stock_status: stock_status
       updated_at: date_modified_gmt
     retry: {max: 3, backoff: exponential, on: [429]}
-    allow_secret_in: [query]
   # https://woocommerce.github.io/woocommerce-rest-api-docs/#update-a-product  (PUT /wp-json/wc/v3/products/<id>)
   - name: update_product
     label: {id: Ubah produk WooCommerce}
     request:
       method: PUT
       url: https://{auth.site_host}/wp-json/wc/v3/products/{input.product_id}
-      query:
-        consumer_key: '{auth.consumer_key}'
-        consumer_secret: '{auth.consumer_secret}'
       body:
         name: '{input.name}'
         status: '{input.status}'
@@ -298,7 +280,6 @@ actions:
       stock_status: stock_status
       updated_at: date_modified_gmt
     retry: {max: 3, backoff: exponential, on: [500, 502, 503]}
-    allow_secret_in: [query]
   # https://woocommerce.github.io/woocommerce-rest-api-docs/#update-a-product  (PUT /wp-json/wc/v3/products/<id>, body manage_stock and stock_quantity)
   # Absolute quantity, never a delta (Rangka is the stock master, marketplace/README.md rule 1). revision is unique per push; it is not in the
   #   request (WooCommerce has no idempotency key), only in the kernel's idempotency key, so a retried job is sent once and every new push is sent.
@@ -307,9 +288,6 @@ actions:
     request:
       method: PUT
       url: https://{auth.site_host}/wp-json/wc/v3/products/{input.product_id}
-      query:
-        consumer_key: '{auth.consumer_key}'
-        consumer_secret: '{auth.consumer_secret}'
       body:
         manage_stock: true
         stock_quantity: '{input.quantity}'
@@ -325,16 +303,12 @@ actions:
       updated_at: date_modified_gmt
     retry: {max: 3, backoff: exponential, on: [500, 502, 503]}
     idempotency: input.product_id + ':' + string(input.quantity) + ':' + input.revision
-    allow_secret_in: [query]
   # https://woocommerce.github.io/woocommerce-rest-api-docs/#update-a-product-variation  (PUT /wp-json/wc/v3/products/<product_id>/variations/<id>)
   - name: set_variation_stock
     label: {id: Atur stok varian WooCommerce}
     request:
       method: PUT
       url: https://{auth.site_host}/wp-json/wc/v3/products/{input.product_id}/variations/{input.variation_id}
-      query:
-        consumer_key: '{auth.consumer_key}'
-        consumer_secret: '{auth.consumer_secret}'
       body:
         manage_stock: true
         stock_quantity: '{input.quantity}'
@@ -351,9 +325,6 @@ actions:
       stock_status: stock_status
     retry: {max: 3, backoff: exponential, on: [500, 502, 503]}
     idempotency: input.product_id + ':' + input.variation_id + ':' + string(input.quantity) + ':' + input.revision
-    allow_secret_in: [query]
 limits:
   rate: not published
   note: {id: 'Webhook dinonaktifkan WooCommerce setelah 5 kali gagal berturut-turut (bukan 2xx)'}
-experimental:
-  basic_auth: 'auth.type basic with a user (consumer_key) and a password (consumer_secret); the kernel basic sends the first secret with an empty password'
