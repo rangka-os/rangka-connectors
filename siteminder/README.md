@@ -1,5 +1,7 @@
 # SiteMinder (pmsXchange)
 
+Requires the rangka-os release that carries contract 0087 (Basic auth with a user name and a password: `auth.basic`).
+
 Hotel channel manager. This connector covers only the JSON part of pmsXchange (the PMS-side API). SiteConnect (the
 channel-side API) is SOAP/XML only and is not covered.
 
@@ -25,10 +27,9 @@ Actions (no triggers):
 1. Become a SiteMinder pmsXchange partner (developer.siteminder.com); SiteMinder gives PMS-level username and password,
    `pmsCode`, `hotelCode` and the host. Test data on preprod: host `tpi-pmsx.preprod.siteminderlabs.com`, PMS `PMSXTEST`,
    hotels `PMSXTEST1..3`. The production host is not published.
-2. Make the Basic value without leaving the password in shell history:
-   `read -rs U; read -rs P; printf '%s:%s' "$U" "$P" | base64 -w0; unset U P` (then clear the terminal), or build it in a
-   password manager. Paste it as "Kredensial Basic". (SiteMinder's docs write `Authorization: Basic username:password`;
-   the real header carries the base64.)
+2. Enter the PMS-level user name and password as `username` and `password`. The kernel sends them as HTTP Basic
+   itself (`auth.basic`, contract 0087; SiteMinder's docs write `Authorization: Basic username:password`, the real
+   header carries the base64).
 3. Each call needs an `X-SM-TRACE-TOKEN` (any text); it is an action input.
 No webhooks: SiteMinder pushes reservations to the PMS as SOAP/XML, or the PMS pulls them as SOAP/XML.
 
@@ -36,7 +37,6 @@ No webhooks: SiteMinder pushes reservations to the PMS as SOAP/XML, or the PMS p
 - SOAP/XML bodies with WS-Security UsernameToken: availability, restrictions and rates push (PMS to SM), reservation
   push/pull/upload, payment transaction records. Listed under `experimental.soap_xml_needed`.
 - Owner-declared host (`auth.api_host`; the production host is per partner): `experimental.hosts_needed`, as `anteraja`.
-- HTTP Basic with a password (kernel `basic` sends an empty password); worked around with a pasted base64 value.
 - Actions that return a bare JSON array cannot be mapped with `output:`; the answer is kept whole.
 - SiteMinder's REST Restrictions/Rates (SM to PMS) are calls SiteMinder makes to a PMS-hosted endpoint: out of scope for a connector.
 

@@ -8,10 +8,8 @@
 #       https://developer.siteminder.com/pmsxchange-api/guides/quick-start (auth, preprod URL, test codes),
 #       https://developer.siteminder.com/pmsxchange-api/reference/rooms-and-rates/sm-to-pms.md,
 #       https://developer.siteminder.com/pmsxchange-api/reference/reservations/import.md
-# Auth: HTTP Basic with PMS-level credentials (one pair for all hotels; given by SiteMinder at onboarding). The kernel's
-# `basic` type sends an empty password, so the owner pastes the base64 of "username:password" as basic_credentials and
-# the header carries it. Build it without shell history: read -rs U; read -rs P; printf '%s:%s' "$U" "$P" | base64 -w0;
-# unset U P (or use a password manager). Every request needs an X-SM-TRACE-TOKEN header (any text, logged by SiteMinder); the
+# Auth: HTTP Basic with PMS-level credentials (one pair for all hotels; given by SiteMinder at onboarding): auth.basic
+# (contract 0087), username and password fields. Every request needs an X-SM-TRACE-TOKEN header (any text, logged by SiteMinder); the
 # kernel has no request-id placeholder outside auth.sign, so each action takes it as a required input.
 # Hosts: only the preprod host (tpi-pmsx.preprod.siteminderlabs.com) is published; the production host is given at
 # certification. The host is an auth field, so hosts: is left out (see experimental.hosts_needed).
@@ -38,16 +36,22 @@ experimental:
   rest_sm_to_pms:
     - "Restrictions and Rates SM to PMS are REST/JSON, but SiteMinder calls the PMS: the PMS must host those endpoints, not a connector action"
 auth:
-  type: token
+  type: basic
+  basic: {username: '{auth.username}', password: '{auth.password}'}
   fields:
     - name: api_host
       label: {id: Host pmsXchange}
       required: true
       help: {id: 'Host dari SiteMinder tanpa https:// dan tanpa path. Preprod: tpi-pmsx.preprod.siteminderlabs.com. Host produksi diberikan saat sertifikasi.'}
-    - name: basic_credentials
-      label: {id: Kredensial Basic (base64)}
+    - name: username
+      label: {id: User name PMS}
+      required: true
+      help: {id: 'User name Basic tingkat PMS dari SiteMinder'}
+    - name: password
+      label: {id: Password PMS}
       secret: true
-      help: {id: 'Base64 dari "username:password" PMS-level dari SiteMinder, buat tanpa riwayat shell, lihat README'}
+      required: true
+      help: {id: 'Password Basic tingkat PMS dari SiteMinder'}
     - name: pms_code
       label: {id: Kode PMS}
       secret: false
@@ -67,7 +71,6 @@ actions:
       method: GET
       url: https://{auth.api_host}/core-api/pmses/{auth.pms_code}/hotels/{auth.hotel_code}/room-rates
       headers:
-        Authorization: 'Basic {auth.basic_credentials}'
         X-SM-TRACE-TOKEN: '{input.trace_token}'
     input:
       - {name: trace_token, type: data, required: true, help: {id: 'Teks bebas untuk pelacakan di log SiteMinder, misalnya rangka-20260101-001'}}
@@ -85,7 +88,6 @@ actions:
       method: POST
       url: https://{auth.api_host}/core-api/pmses/{auth.pms_code}/hotels/{auth.hotel_code}/reservation-import
       headers:
-        Authorization: 'Basic {auth.basic_credentials}'
         X-SM-TRACE-TOKEN: '{input.trace_token}'
     input:
       - {name: trace_token, type: data, required: true, help: {id: 'Teks bebas untuk pelacakan di log SiteMinder'}}

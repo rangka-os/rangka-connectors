@@ -3,9 +3,8 @@
 # to Atome's redirect URL, and Atome calls the shop back when the payment changes. Atome Payment API v2 (online
 # integration): https://doc.apaylater.com/v2/ (OpenAPI file https://doc.apaylater.com/v2/swagger.yaml, read 26 Nov 2026).
 # Test host api.apaylater.net, live host api.apaylater.com, both under /v2.
-# Auth: HTTP Basic with the user name and password that the Atome account manager issues. The kernel's `basic` type
-# sends one secret as user name with an empty password, so the owner pastes base64(user:password) once (credentials)
-# and every action sends it as Authorization: Basic <credentials>. See README.
+# Auth: HTTP Basic with the user name and password that the Atome account manager issues (auth.basic, contract 0087):
+# the owner enters both in the fields username and password. See README.
 # Amounts are whole rupiah integers for IDR (Atome: "IDR: in rupiah"), minimum Rp50,000 per payment.
 # The callback carries only referenceId (Atome: "use the Get Payment Information API" for details) and is signed:
 # HMAC-SHA256 over the raw body in the X-Signature header (doc.apaylater.com/v2, Callback; the key and the exact
@@ -41,13 +40,18 @@ environments:
     label: {id: Produksi, en: Production}
     values: {api_host: api.apaylater.com}
 auth:
-  type: token
+  type: basic
+  basic: {username: '{auth.username}', password: '{auth.password}'}
   fields:
-    - name: credentials
-      label: {id: Kredensial Basic Atome}
+    - name: username
+      label: {id: User name Atome}
+      required: true
+      help: {id: 'User name HTTP Basic yang diberikan Account Manager Atome'}
+    - name: password
+      label: {id: Password Atome}
       secret: true
       required: true
-      help: {id: 'Base64 dari "username:password" yang diberikan Account Manager Atome (misalnya: echo -n user:password | base64)'}
+      help: {id: 'Password HTTP Basic yang diberikan Account Manager Atome'}
     - name: callback_secret
       label: {id: Secret tanda tangan callback}
       secret: true
@@ -88,7 +92,6 @@ actions:
     request:
       method: POST
       url: https://{env.api_host}/v2/payments
-      headers: {Authorization: 'Basic {auth.credentials}'}
       body:
         referenceId: '{input.reference_id}'
         merchantReferenceId: '{input.external_id}'
@@ -132,7 +135,6 @@ actions:
     request:
       method: GET
       url: https://{env.api_host}/v2/payments/{input.reference_id}
-      headers: {Authorization: 'Basic {auth.credentials}'}
     input:
       - {name: reference_id, type: data, required: true, help: {id: 'referenceId Atome (gateway_ref pembayaran)'}}
     output:
@@ -152,7 +154,6 @@ actions:
     request:
       method: POST
       url: https://{env.api_host}/v2/payments/{input.reference_id}/cancel
-      headers: {Authorization: 'Basic {auth.credentials}'}
     input:
       - {name: reference_id, type: data, required: true, help: {id: 'referenceId Atome. Hanya bisa sebelum pelanggan membayar'}}
     output:
@@ -166,7 +167,6 @@ actions:
     request:
       method: POST
       url: https://{env.api_host}/v2/payments/{input.reference_id}/refund
-      headers: {Authorization: 'Basic {auth.credentials}'}
       body:
         refundId: '{input.refund_id}'
         refundAmount: '{input.amount}'
