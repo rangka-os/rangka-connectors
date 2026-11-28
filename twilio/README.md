@@ -1,5 +1,7 @@
 # twilio: WhatsApp, SMS and voice through Twilio
 
+Requires the rangka-os release that carries contract 0087 (Basic auth with a user name and a password: `auth.basic`).
+
 Status: the actions run: `get_message`, `get_call` and the four sends `whatsapp_send_template`, `whatsapp_send_text`,
 `sms_send`, `voice_call`, which post form bodies (`request.encoding: form`) and **require the rangka-os release carrying contract
 0083**. All five webhook triggers run too: they read form bodies and verify `X-Twilio-Signature`, so they **require the rangka-os
@@ -51,7 +53,7 @@ and the validator warns; behind a TLS-terminating proxy that fails.
 
 ## Needs from the kernel
 
-- Basic auth with the first auth field as user and the secret one as password is assumed, as in `stripe/`.
+- Nothing for Basic: `auth.basic` (contract 0087) sends `account_sid` as the user name and `auth_token` as the password.
 
 ## Sources
 

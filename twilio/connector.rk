@@ -12,8 +12,8 @@
 # https://www.twilio.com/docs/messaging/guides/track-outbound-message-status (StatusCallback),
 # https://www.twilio.com/docs/usage/webhooks/webhooks-security (X-Twilio-Signature).
 #
-# Auth: HTTP Basic, Account SID as the user name and the Auth Token as the password (an API key SID and secret work
-# too, but the Account SID is also part of every URL, so the account_sid field is used for both here).
+# Auth: HTTP Basic, Account SID as the user name and the Auth Token as the password (auth.basic, contract 0087; an API key SID
+# and secret work too, but the Account SID is also part of every URL, so the account_sid field is used for both here).
 # Requests are form-encoded (encoding: form, rangka-os contract 0083; the release carrying it is required); responses are JSON. The sends, get_message, get_call and the five triggers run.
 #
 # Webhooks (rangka-os contract 0086): Twilio posts application/x-www-form-urlencoded (body: form) and signs with
@@ -41,6 +41,7 @@ docs: https://www.twilio.com/docs/whatsapp/api
 hosts: [api.twilio.com]
 auth:
   type: basic
+  basic: {username: '{auth.account_sid}', password: '{auth.auth_token}'}
   fields:
     - name: account_sid
       label: {id: Account SID}
