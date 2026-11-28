@@ -1,5 +1,7 @@
 # Indodana Paylater
 
+Requires the rangka-os release that carries contracts 0077, 0085 and 0087 (request signing with `value` and `{request.epoch}`).
+
 Indodana Paylater instalments: `create_checkout` makes the payment page, Indodana posts a confirmation to
 `approvedNotificationUrl` when the transaction is approved, `check_status` reads a transaction, `refund_order`
 cancels or refunds (partial allowed, idempotent on `refund_id`).
@@ -24,9 +26,9 @@ no refund notification: `refunded` is true only when `check_status` already says
 
 ## Needs from the kernel
 
-- Request signing: `Authorization: Bearer <api_key>:<nonce>:<signature>`, nonce the Unix time in seconds, signature the
-  hex HMAC-SHA256 of `<api_key>:<nonce>` with the secret. `auth.sign` signs lines with a UTC timestamp into a header
-  by itself and cannot build this value; see `experimental.sign`. Until then every action answers 401.
+- Nothing for request signing: `auth.sign` (contracts 0085 and 0087) builds `Authorization: Bearer <api_key>:<nonce>:<signature>`,
+  nonce the Unix time in seconds, signature the hex HMAC-SHA256 of `<api_key>:<nonce>` with the secret (checked against
+  https://dev.indodana.id/indodana-paylater/integration/direct-api on 28 Nov 2026).
 - Notification check: Indodana signs its notification with the same Bearer value in the `Authorization` header (the
   signature covers the key and nonce, not the body). The kernel cannot split it; see `experimental.verify`. Until then
   the trigger has no `verify` and relies on the `check_status` confirmation.

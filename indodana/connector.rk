@@ -5,10 +5,10 @@
 # and the integration guide https://dev.indodana.id/indodana-paylater/integration/direct-api (read 26 Nov 2026).
 # Hosts: sandbox sandbox01-api.indodanafinance.co.id, live api.indodanafinance.co.id, both under /chermes/merchant.
 # Auth: every call carries Authorization: Bearer <api_key>:<nonce>:<signature>, nonce = Unix time in seconds and
-# signature = hex(HMAC-SHA256(secret_key, "<api_key>:<nonce>")) (direct-api, "Authorizing Your Request"). The kernel's
-# `auth.sign` signs lines into one header with a UTC timestamp and cannot put an epoch nonce and the signature
-# together in one Bearer value, so the signing is described under experimental.sign (README, Needs from the kernel);
-# the actions below carry no Authorization header of their own.
+# signature = hex(HMAC-SHA256(secret_key, "<api_key>:<nonce>")) (direct-api, "Authorizing Your Request", read 28 Nov 2026:
+# the page shows `Bearer <api-key>:<nonce>:<signature>`, nonce = Math.floor(Date.now() / 1000) / time(), signed content
+# `apiKey:nonce`, createHmac('sha256', secret), hex digest). That is auth.sign with value (0085) and {request.epoch}
+# (0087); the actions below carry no Authorization header of their own. Needs the rangka-os release with 0077, 0085, 0087.
 # The confirmation notification is verified the same way, from the Authorization header of Indodana's own request
 # (HMAC-SHA256 of "<api_key>:<nonce>" with the secret, compared with the signature part): the kernel cannot split a
 # header like that either (experimental.verify). That signature covers no part of the body, so it proves the sender,
@@ -48,6 +48,13 @@ environments:
     values: {api_host: api.indodanafinance.co.id}
 auth:
   type: hmac
+  sign:
+    alg: hmac-sha256
+    key: secret_key
+    encoding: hex
+    header: Authorization
+    value: 'Bearer {auth.api_key}:{request.epoch}:{signature}'
+    lines: ['{auth.api_key}:{request.epoch}']
   fields:
     - name: api_key
       label: {id: Merchant API key}
@@ -59,14 +66,6 @@ auth:
       required: true
       help: {id: 'Pasangan dari Merchant API key. Dipakai menandatangani setiap permintaan'}
 experimental:
-  # Not read by the kernel yet. Outgoing: one header, an epoch-seconds nonce, a hex HMAC-SHA256 over api_key:nonce.
-  sign:
-    header: Authorization
-    value: 'Bearer {auth.api_key}:{request.epoch}:{signature}'
-    alg: hmac-sha256
-    key: secret_key
-    encoding: hex
-    lines: ['{auth.api_key}:{request.epoch}']
   # Incoming: the same value in the Authorization header of Indodana's notification, split on ':' after "Bearer ".
   # The apiKey part must equal auth.api_key; the signature part must equal the hex HMAC-SHA256 of "<apiKey>:<nonce>".
   verify:
