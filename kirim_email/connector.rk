@@ -16,18 +16,19 @@
 # and "New Automation" external triggers (GET only in the collection). The collection shows no response example for the
 # subscriber methods, so those actions have no output: fields are not guessed.
 #
-# Auth (documented): headers Auth-Id = the account user name, Auth-Token = hex HMAC-SHA256 with the API key as key over
-# "<username>::<api key>::<unix time>", and Timestamp = that unix time. The API key comes from the application page.
+# Auth (documented, Postman collection Authentication, read 28 Nov 2026): headers Auth-Id = the account user name,
+# Auth-Token = HMAC-SHA256 with the API key as key over "<username>::<api key>::<unix time>" (the sample is
+# hash_hmac("sha256", USER."::".KEY."::".$time, KEY), PHP's hex output), and Timestamp = that unix time (the collection:
+# "The UNIX timestamp of the time when the request was made"). That is auth.sign with {request.epoch} (contract 0087); the
+# signed line is one line, so the "::" joins are literal text. The collection does not name the encoding: hex is PHP's default.
+# Needs the rangka-os release with contracts 0077 and 0087.
 #
 # Blocked (rule 5, experimental below):
-#  1. The token is computed per request from the current unix time and put in a header; auth.sign signs canonical lines
-#     with {request.timestamp} (UTC "Z" text, not epoch seconds), joins lines with "\n" (the message here is joined with
-#     "::") and cannot also send the time as a plain Timestamp header.
-#  2. (Solved by rangka-os contract 0083.) The write methods are application/x-www-form-urlencoded (fields[name] keys, tags
+#  (Solved by rangka-os contract 0083.) The write methods are application/x-www-form-urlencoded (fields[name] keys, tags
 #     separated by commas): subscriber_add declares request.encoding: form, and its `fields` JSON input flattens to
 #     fields[no_hp]=... by itself.
-# subscriber_add stays under experimental.actions: blocker 1 (the per-request Auth-Token and Timestamp headers) remains.
-# Until it lands, the owner's calls are refused by Kirim.Email (401) and nothing here claims otherwise.
+# lists_get and subscriber_get are plain GETs and run once signing is in the kernel. With signing and form bodies both
+# covered, subscriber_add and subscriber_delete stay under experimental.actions only until they are checked on an account.
 name: kirim_email
 label: {id: Kirim.Email}
 summary:
@@ -39,7 +40,14 @@ version: 0.1.1
 vendor: Kirim.Email
 docs: https://documenter.getpostman.com/view/23706886/2s83zduQge
 auth:
-  type: token
+  type: hmac
+  sign:
+    alg: hmac-sha256
+    key: api_key
+    encoding: hex
+    header: Auth-Token
+    headers: {Auth-Id: '{auth.username}', Timestamp: '{request.epoch}'}
+    lines: ['{auth.username}::{auth.api_key}::{request.epoch}']
   fields:
     - name: username
       label: {id: Username Kirim.Email}
@@ -49,7 +57,7 @@ auth:
       label: {id: API key Kirim.Email}
       secret: true
       required: true
-      help: {id: 'Halaman aplikasi Kirim.Email (pengaturan API). Dipakai membuat Auth-Token, lihat experimental.sign'}
+      help: {id: 'Halaman aplikasi Kirim.Email (pengaturan API). Dipakai membuat Auth-Token (auth.sign)'}
 actions:
   # GET /list. https://documenter.getpostman.com/view/23706886/2s83zduQge (List > Get All Lists)
   - name: lists_get
@@ -57,8 +65,6 @@ actions:
     request:
       method: GET
       url: https://api.kirim.email/v3/list
-      headers:
-        Auth-Id: '{auth.username}'
       query:
         limit: '{input.limit}'
         offset: '{input.offset}'
@@ -78,8 +84,6 @@ actions:
     request:
       method: GET
       url: https://api.kirim.email/v3/subscriber/email/{input.email}
-      headers:
-        Auth-Id: '{auth.username}'
     input:
       - {name: email, type: email, required: true}
     retry:
@@ -98,8 +102,6 @@ experimental:
         method: POST
         url: https://api.kirim.email/v3/subscriber/
         encoding: form
-        headers:
-          Auth-Id: '{auth.username}'
         body:
           lists: '{input.list_id}'
           full_name: '{input.full_name}'
@@ -122,14 +124,7 @@ experimental:
       request:
         method: DELETE
         url: https://api.kirim.email/v3/subscriber/email/{input.email}
-        headers:
-          Auth-Id: '{auth.username}'
       input:
         - {name: email, type: email, required: true}
       retry:
         max: 0
-  sign:
-    headers:
-      Auth-Id: '{auth.username}'
-      Timestamp: '{request.epoch}'
-      Auth-Token: 'hex(hmac-sha256(key={auth.api_key}, message={auth.username}::{auth.api_key}::{request.epoch}))'

@@ -1,6 +1,8 @@
 # kirim_email: subscribers in Kirim.Email lists
 
-Status: **Spec, BLOCKED until the kernel can compute the per-request `Auth-Token` and `Timestamp` headers** (the form body is covered by rangka-os contract 0083: `subscriber_add` declares `request.encoding: form`) (Indonesian email marketing service). Lists, add / read / remove a subscriber with tags and custom fields. Checked against one synthetic fixture only (no account yet).
+Requires the rangka-os release that carries contracts 0077 and 0087 (request signing with `{request.epoch}`).
+
+Status: **Spec**. `lists_get` and `subscriber_get` run once the signing release is in; `subscriber_add` sends a form (`request.encoding: form`, contract 0083) and stays experimental, with `subscriber_delete`, until checked on an account (Indonesian email marketing service). Lists, add / read / remove a subscriber with tags and custom fields. Checked against one synthetic fixture only (no account yet).
 
 ## What it covers
 
@@ -15,7 +17,7 @@ No trigger: the marketing API collection documents no webhook (its "New Automati
 
 ## Setup for the owner
 
-Get the username and API key from the Kirim.Email application page. The connector fields are `username` (header `Auth-Id`) and `api_key`.
+Get the username and API key from the Kirim.Email application page. The connector fields are `username` (header `Auth-Id`) and `api_key` (signs every call, never sent).
 
 ## Personal data and consent (UU PDP)
 
@@ -23,8 +25,8 @@ Email, name and phone are personal data under UU PDP (Law 27/2022). Add a subscr
 
 ## Needs from the kernel
 
-- **Per-request token.** `Auth-Token` is the hex HMAC-SHA256, keyed by the API key, of `<username>::<api key>::<unix time>`, with the same unix time in a `Timestamp` header. `auth.sign` joins lines with a newline and `{request.timestamp}` is UTC text, not epoch seconds (`experimental.sign`).
-- Form request bodies: covered by contract 0083. `subscriber_add` declares `encoding: form` and its `fields` JSON input flattens to `fields[no_hp]`; it stays experimental only because of the token above.
+- Nothing for the per-request token: `auth.sign` (contract 0087) sends `Auth-Token` (HMAC-SHA256 keyed by the API key over `<username>::<api key>::<unix time>`), `Auth-Id` and a `Timestamp` header with the same unix time. The collection's sample is PHP `hash_hmac('sha256', ...)`, so hex is assumed; confirm on an account.
+- Form request bodies: covered by contract 0083. `subscriber_add` declares `encoding: form` and its `fields` JSON input flattens to `fields[no_hp]`.
 - `subscriber_delete` is under `experimental.actions`: the collection says it deletes by email and list id but not where the list id goes; destructive, so confirm on an account first.
 
 ## Sources
