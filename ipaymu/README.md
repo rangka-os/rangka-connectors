@@ -21,9 +21,10 @@ store channels, a transaction check, and the payment callback.
 
 ## Needs from the kernel
 
-- Request signing: headers `va`, `timestamp` (YYYYMMDDHHmmss) and `signature` = hex HMAC-SHA256 over
-  `METHOD:VA:lower-hex SHA-256 of the body:API key`. The kernel's `auth.sign` digest is base64 and its timestamp UTC ISO
-  (`experimental.sign`).
+- Nothing for request signing: `auth.sign` (contracts 0077 and 0087) sends headers `va`, `timestamp` (`{request.timestamp_compact}`,
+  written in +07:00; the docs name no time zone, confirm on the sandbox) and `signature` = hex HMAC-SHA256 over
+  `METHOD:VA:lower-hex SHA-256 of the body:API key`. The docs' formula for a GET (JSON-stringified query) is not covered;
+  both actions here are POSTs.
 - Callback verification: `X-Signature` is an HMAC-SHA256 (key: merchant VA) over the callback fields sorted A-Z and
   serialized as JSON with `/` escaped as `\/` (`experimental.verify`). Not expressible in 0.5; do not expose the hook on a
   public site before it lands.

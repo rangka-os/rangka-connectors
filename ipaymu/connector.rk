@@ -7,13 +7,16 @@
 # Hosts (hosts: lists only the sandbox, no official page read names the production host): https://sandbox.ipaymu.com/api/v2 (sandbox, own credentials from sandbox.ipaymu.com). The docs pages read show only
 # the sandbox base URL; the production host (auth.api_host) is the one in the iPaymu dashboard (Integration menu): to confirm.
 # Production also needs a static server IP and a registered domain (docs: Domain & IP).
-# Request signing: headers va, signature, timestamp (YYYYMMDDHHmmss). signature = hex(HMAC-SHA256(key = API key,
-#   METHOD + ":" + VA + ":" + lower-case hex SHA-256 of the JSON body + ":" + API key)); the body must be sent exactly as signed.
+# Request signing (https://docs.ipaymu.com/en/docs/signature, read 28 Nov 2026): headers va, signature, timestamp (YYYYMMDDHHmmss).
+#   StringToSign = METHOD + ":" + VA + ":" + lower-case hex SHA-256 of the JSON body + ":" + API key, signature = hex(HMAC-SHA256
+#   with the API key as secret); the body must be sent exactly as signed. Both actions are POSTs with a body. That is auth.sign
+#   with {request.digest_hex} (0077) and {request.timestamp_compact} (0087). The docs name no time zone for the timestamp: it
+#   is written in WIB (+07:00) as iPaymu's own samples format local time; confirm on the sandbox. Needs the rangka-os release
+#   with contracts 0077 and 0087.
 # Callback signing: iPaymu sends X-Signature, X-Timestamp and X-External-ID; X-Signature is an HMAC-SHA256 (key: the merchant
 # VA) over the callback fields normalized, sorted A-Z by key and serialized as JSON with "/" escaped as "\/". The kernel
-# (0.5) cannot do either yet (its request signing covers lines with a base64 body digest, not a hex digest of the body, and
-# a body signature is a plain hash): experimental: below says what it must do and README.md lists it under "Needs from the
-# kernel". Until then no webhook check is possible: do not register the hook URL on a public site before it lands.
+# cannot check that yet: experimental: below says what it must do and README.md lists it under "Needs from the kernel".
+# Until then no webhook check is possible: do not register the hook URL on a public site before it lands.
 # Every trigger emits gateway_ref (iPaymu's trx_id, unique per transaction: the idempotency key and payment.gateway_ref) and
 # external_id (our invoice number, read from reference_id). A referenceId is used once: the first request for an invoice uses
 # the invoice number, a later one (the first expired) uses <number>~<attempt>, attempt 2 to 9, and external_id drops that
@@ -34,6 +37,14 @@ docs: https://docs.ipaymu.com/en
 hosts: [sandbox.ipaymu.com]
 auth:
   type: hmac
+  sign:
+    alg: hmac-sha256
+    key: api_key
+    encoding: hex
+    header: signature
+    timestamp_offset: '+07:00'
+    headers: {va: '{auth.va}', timestamp: '{request.timestamp_compact}'}
+    lines: ['{request.method}:{auth.va}:{request.digest_hex}:{auth.api_key}']
   fields:
     - name: va
       label: {id: Nomor VA merchant}
@@ -155,14 +166,7 @@ experimental:
     payment_notified:
       paid: "status == 'berhasil' && !(is_refund == 1 || is_refund == '1')"
       refunded: "is_refund == 1 || is_refund == '1'"
-  # Part A: request signing over a hex SHA-256 of the body, with the date in the timestamp header.
-  sign:
-    headers: {va: '{auth.va}', timestamp: '{request.timestamp:YYYYMMDDHHmmss}', signature: '{signature}'}
-    alg: hmac-sha256
-    key: api_key
-    encoding: hex
-    base: '{request.method}:{auth.va}:{request.body_sha256_hex}:{auth.api_key}'
-  # Part B: the callback. HMAC-SHA256 over the callback fields sorted A-Z by key and serialized as JSON with "/" escaped
+  # The callback. HMAC-SHA256 over the callback fields sorted A-Z by key and serialized as JSON with "/" escaped
   # as "\/" (numbers and booleans normalized), key: the merchant VA; compared with the X-Signature header.
   verify:
     payment_notified:
