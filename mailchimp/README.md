@@ -2,6 +2,8 @@
 
 **PRIMARY RISK, UNVERIFIED: the host.** The current reference shows only `https://api.mailchimp.com/3.0`, but the official clients and older guides use `https://<dc>.api.mailchimp.com/3.0` (dc = the key suffix, e.g. `us19`), and no source read says the bare host accepts a key. Test the bare host with a real key first (`GET /3.0/ping`). The connector declares the bare host and has a `dc` auth field for when the kernel allows a per-account host.
 
+Requires the rangka-os release that carries contract 0087 (`md5()`, `lowerAscii()` in an input default).
+
 Status: **Spec** (the webhook trigger requires the rangka-os release carrying contract 0086). Add or update a contact in an audience (list) with merge fields and tags, read it, unsubscribe or archive it, set tags, send a campaign, start a classic automation. Checked against synthetic fixtures only (no Mailchimp account yet).
 
 ## What it covers
@@ -13,7 +15,7 @@ Status: **Spec** (the webhook trigger requires the rangka-os release carrying co
 | Action | `member_get {list_id, email}` | `GET .../members/{email}` |
 | Action | `member_unsubscribe {list_id, email}` | `PATCH .../members/{email}` status `unsubscribed` |
 | Action | `member_archive {list_id, email}` | `DELETE .../members/{email}` |
-| Experimental action | `member_tags_set {list_id, subscriber_hash, tags, is_syncing}` (needs md5) | `POST .../members/{subscriber_hash}/tags` |
+| Action | `member_tags_set {list_id, email, tags, is_syncing}` (the member hash is `md5(email.trim().lowerAscii())`, computed by the kernel) | `POST .../members/{subscriber_hash}/tags` |
 | Action | `campaign_send {campaign_id}` (whole audience, cannot be undone) | `POST /3.0/campaigns/{id}/actions/send` |
 | Action | `automation_start {workflow_id}` | `POST /3.0/automations/{id}/actions/start-all-emails` |
 | Webhook | subscribe, unsubscribe, cleaned (bounce) | `list_event`, verified (see Webhook) |
@@ -21,7 +23,7 @@ Status: **Spec** (the webhook trigger requires the rangka-os release carrying co
 ## Setup for the owner
 
 1. Mailchimp > Profile > Extras > API keys > Create A Key. Paste it into the connector field `api_key`. The key has full access to the account.
-2. Fill `dc` with the key suffix (e.g. `us19`); it is not used until the kernel supports a per-account host. The get, update, archive and upsert member paths take the email in place of Mailchimp's MD5 hash; always pass it in lowercase. Adding tags works today through the `tags` input of `member_upsert`; removing tags and `member_tags_set` need md5 (below).
+2. Fill `dc` with the key suffix (e.g. `us19`); it is not used until the kernel supports a per-account host. The get, update, archive and upsert member paths take the email in place of Mailchimp's MD5 hash; always pass it in lowercase. Tags are added with the `tags` input of `member_upsert`, or added and removed with `member_tags_set`, which hashes the email itself.
 3. `member_upsert` defaults `status_if_new` to `pending`: Mailchimp sends its confirmation email (double opt-in). Use `subscribed` only for a contact who already agreed.
 
 ## Personal data and consent (UU PDP)
@@ -46,7 +48,7 @@ Webhooks (or `POST /lists/{list_id}/webhooks`) and tick the events; one URL rece
 ## Needs from the kernel
 
 - **Per-account (data-center) host.** Unverified whether the bare host works; if a key is refused there, every action is blocked until `hosts:` or the URL accepts `{auth.dc}`, as for infobip.
-- **MD5 of the lowercase email.** The tags endpoint documents only the subscriber hash, so `member_tags_set` is under `experimental.actions`.
+- Nothing for the subscriber hash: `md5()` is a kernel function (contract 0087), so `member_tags_set` is an ordinary action.
 
 ## Sources
 

@@ -28,9 +28,9 @@
 # (hosts: matches exactly, a templated host never carries a secret), listed under "Needs from the kernel" in the README.
 #
 # Subscriber hash: the member path segment is the MD5 of the lowercase email; the get, update and archive pages say they also
-# accept the email or contact_id, and member_upsert's page does too (read). The kernel has no md5, so those actions put the
-# lowercase email in the path (enter it in lowercase). The tags page names only the hash, so member_tags_set is under
-# experimental.actions (needs md5). member_upsert's `tags` adds tags today.
+# accept the email or contact_id, and member_upsert's page does too (read), so those actions put the lowercase email in the
+# path (enter it in lowercase). The tags page names only the hash: member_tags_set computes it, subscriber_hash defaults to
+# md5(input.email.trim().lowerAscii()) (md5() is a kernel function since contract 0087).
 #
 # List webhook (rangka-os contract 0086): the body is application/x-www-form-urlencoded (the docs page says so, although its
 # examples look like JSON: if a sandbox delivery is JSON, change `body: form` to json and the emit paths to data.email ...),
@@ -259,33 +259,29 @@ actions:
       backoff: exponential
       on: [429, 500, 502, 503]
     idempotency: input.workflow_id
+  # The tags page documents only the hash (no email in the path): subscriber_hash defaults to md5(lowercase email) (contract 0087). POST /lists/{list_id}/members/{hash}/tags (204). tags is [{"name":"vip","status":"active"}]; inactive removes the tag.
+  # A tag that does not exist and is set active is created. is_syncing true stops automations from firing on the tag.
+  - name: member_tags_set
+    label: {id: Tambah atau hapus tag kontak, en: Add or remove contact tags}
+    request:
+      method: POST
+      url: https://api.mailchimp.com/3.0/lists/{input.list_id}/members/{input.subscriber_hash}/tags
+      headers:
+        Authorization: 'Bearer {auth.api_key}'
+        Content-Type: application/json
+      body:
+        tags: '{input.tags}'
+        is_syncing: '{input.is_syncing}'
+    input:
+      - {name: list_id, type: data, required: true}
+      - {name: email, type: email, required: true, help: {id: 'Email kontak; hash MD5-nya dihitung dari email huruf kecil'}}
+      - {name: subscriber_hash, type: data, default: "md5(input.email.trim().lowerAscii())", help: {id: 'Biasanya dibiarkan kosong: MD5 dari email huruf kecil (kernel menghitungnya, kontrak 0087)'}}
+      - {name: tags, type: json, required: true, help: {id: 'Contoh [{"name":"vip","status":"active"},{"name":"lama","status":"inactive"}]'}}
+      - {name: is_syncing, type: bool, help: {id: 'true = automation berbasis tag tidak dijalankan'}}
+    retry:
+      max: 3
+      backoff: exponential
+      on: [429, 500, 502, 503]
 limits:
   rate: 10 simultaneous connections per user (Mailchimp's documented limit); a 429 means wait
   note: {id: 'Kontak adalah data pribadi (UU PDP): hanya yang sudah opt-in'}
-experimental:
-  # Rule: the tags endpoint takes only subscriber_hash = MD5(lowercase email); the kernel has no md5, so it is listed here.
-  actions:
-    # NEEDS md5 of the lowercase email: the tags page documents only the hash (no email in the path). POST /lists/{list_id}/members/{email}/tags (204). tags is [{"name":"vip","status":"active"}]; inactive removes the tag.
-    # A tag that does not exist and is set active is created. is_syncing true stops automations from firing on the tag.
-    - name: member_tags_set
-      label: {id: Tambah atau hapus tag kontak, en: Add or remove contact tags}
-      request:
-        method: POST
-        url: https://api.mailchimp.com/3.0/lists/{input.list_id}/members/{input.subscriber_hash}/tags
-        headers:
-          Authorization: 'Bearer {auth.api_key}'
-          Content-Type: application/json
-        body:
-          tags: '{input.tags}'
-          is_syncing: '{input.is_syncing}'
-      input:
-        - {name: list_id, type: data, required: true}
-        - {name: subscriber_hash, type: data, required: true, help: {id: 'MD5 dari email huruf kecil (kernel belum punya md5)'}}
-        - {name: tags, type: json, required: true, help: {id: 'Contoh [{"name":"vip","status":"active"},{"name":"lama","status":"inactive"}]'}}
-        - {name: is_syncing, type: boolean, help: {id: 'true = automation berbasis tag tidak dijalankan'}}
-      retry:
-        max: 3
-        backoff: exponential
-        on: [429, 500, 502, 503]
-  md5:
-    note: 'md5(lower(email)) as a CEL function, or the contact_id from member_get, for member_tags_set.'
