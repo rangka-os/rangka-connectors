@@ -48,7 +48,7 @@ serving the patient, and never log NIK or card numbers. Not legal advice.
   minutes makes BPJS reject the request.
 - **Response decryption** (`experimental.decrypt`): `response` is AES-256-CBC (key = SHA-256 of `cons_id + secret +
   timestamp`, IV = first 16 bytes of that key) then LZ-String `decompressFromEncodedURIComponent`, giving JSON. Until the
-  kernel can, flows only see `code` and `message`.
+  kernel can, flows only see `code` and `message`. The key material includes the request epoch (`cons_id + secret + timestamp`), which the kernel picks per call and flows cannot read, so even once a `decrypt` exists it must run kernel-side on the answer with that call's epoch.
 - **PCare** (`experimental.pcare`): service `pcare-rest`, plus `X-Authorization: Basic base64(username:password:kdAplikasi)`,
   which a header template cannot build. PCare actions are not written until this exists.
 
