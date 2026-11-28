@@ -13,11 +13,10 @@
 # EVERYTHING IS EXPERIMENTAL, for two reasons:
 # 1. The analyze call is asynchronous: POST .../documentModels/{model}:analyze answers 202 with an EMPTY body and the id of
 #    the job only in the Operation-Location response header (https://<resource>.cognitiveservices.azure.com/documentintelligence/
-#    documentModels/<model>/analyzeResults/<resultId>?api-version=2024-11-30). The kernel cannot read response headers
-#    (same gap as google_drive's resumable upload) and the request has no field to choose the resultId (a server-made uuid),
-#    so the result id cannot be reached or built: an analyze action that runs would be paid for and its answer lost.
-#    Document Intelligence has no synchronous analyze call and no webhook, so there is no other route to the fields.
-#    get_analyze_result itself is an ordinary GET, but nothing can supply its resultId.
+#    documentModels/<model>/analyzeResults/<resultId>?api-version=2024-11-30). Since contract 0087 an action's output: can read
+#    it (http.headers['operation-location']), so the analyze entries below carry `output:` with the poll URL and the result id
+#    (written out, not read by the kernel while the entries stay here). Still open: the file as base64 text (a stored file
+#    does not reach the request as text yet). Document Intelligence has no synchronous analyze call and no webhook.
 # 2. The endpoint host is per resource (<resource>.cognitiveservices.azure.com), the same gap as infobip: hosts: cannot
 #    name it until it accepts a wildcard or an auth-derived host.
 # Money rule: a parsed amount is a machine reading of a picture. It only pre-fills a draft that a person checks and
@@ -49,7 +48,7 @@ experimental:
   # Not read by the kernel. The requests are written out so they can be moved into actions: when the kernel can read
   # a response header (Operation-Location) or the resultId can be supplied.
   hosts_needed: a wildcard (*.cognitiveservices.azure.com) or an auth-derived host in hosts:, because every resource has its own host
-  needs: [a response header (Operation-Location) carrying the job id, or a way to read the Location of an accepted request]
+  needs: [the file as base64 text from a stored file (content_base64)]
   actions:
     - name: analyze_invoice
       docs: https://learn.microsoft.com/en-us/rest/api/aiservices/document-models/analyze-document?view=rest-aiservices-v4.0%20(2024-11-30)
@@ -60,6 +59,11 @@ experimental:
         query: {pages: '{input.pages}', locale: '{input.locale}'}
         body: {base64Source: '{input.content_base64}', urlSource: '{input.url}'}
       answer: 202, empty body; header Operation-Location (the poll URL, ends in analyzeResults/<resultId>) and Retry-After
+      # contract 0087 §2: only a 2xx answer reaches output:, and 202 is one. The expressions are the intended ones, unverified against a real answer.
+      output:
+        operation: "http.headers['operation-location']"
+        result_id: "http.headers['operation-location'].split('/analyzeResults/')[1].split('?')[0]"
+        retry_after: "int(http.headers['retry-after'])"
       input: [content_base64 (text, base64 of a PDF, JPEG, PNG, BMP, TIFF or HEIF), url (a public or SAS URL instead of base64), pages ("1-3,5"), locale ("id-ID")]
       limits: 500 MB paid tier, 4 MB and 2 pages on the free tier; 2,000 pages of a PDF or TIFF
     - name: analyze_receipt
@@ -69,6 +73,10 @@ experimental:
         headers: {Ocp-Apim-Subscription-Key: '{auth.api_key}'}
         body: {base64Source: '{input.content_base64}', urlSource: '{input.url}'}
       answer: same as analyze_invoice
+      output:
+        operation: "http.headers['operation-location']"
+        result_id: "http.headers['operation-location'].split('/analyzeResults/')[1].split('?')[0]"
+        retry_after: "int(http.headers['retry-after'])"
     - name: get_analyze_result
       docs: https://learn.microsoft.com/en-us/rest/api/aiservices/document-models/get-analyze-result?view=rest-aiservices-v4.0%20(2024-11-30)
       request:

@@ -1,5 +1,7 @@
 # azure_document_intelligence: Azure AI Document Intelligence
 
+Requires the rangka-os release that carries contract 0087 (`http.headers` in `output:`) once the entries move to `actions:`.
+
 Read an invoice (`prebuilt-invoice`) or a receipt (`prebuilt-receipt`) and return the fields found. Status: **Spec, every
 action experimental** (`actions:` is empty). Nothing here runs until the kernel gains the features below.
 
@@ -23,16 +25,18 @@ Invoice fields: `VendorName`, `VendorTaxId`, `InvoiceId`, `InvoiceDate`, `DueDat
 
 ## Why nothing runs
 
-- **The result id cannot be reached.** Analyze answers `202` with an empty body; the id of the job is only in the
-  `Operation-Location` response header (`.../analyzeResults/<uuid>?api-version=...`). The request has no field to choose
-  that id, and the kernel cannot read response headers (the same gap as `google_drive`'s resumable upload). There is no
-  synchronous call and no webhook. Without the id the poll cannot be made, so the paid analyze call would be lost.
-  `get_analyze_result` is a plain GET but has nothing to feed its `result_id`.
+- **The result id is in a header (no longer a gap).** Analyze answers `202` with an empty body; the id of the job is only in
+  the `Operation-Location` response header (`.../analyzeResults/<uuid>?api-version=...`). With contract 0087 an action's
+  `output:` reads it: `operation: http.headers['operation-location']` and `result_id` (the uuid, cut with `split`) are written
+  in the experimental analyze entries, and a flow feeds `result_id` to `get_analyze_result` after `retry_after` seconds.
+  There is no synchronous call and no webhook. Not yet checked against a real answer.
+- **The file as base64 text.** `content_base64` has to be produced from the stored file; nothing does that yet (or give a
+  public or SAS `url`).
 - **Per-resource host.** `https://<resource>.cognitiveservices.azure.com` is per resource (same gap as `infobip`): `hosts:`
   needs a wildcard or an auth-derived host.
 
 ## Needs from the kernel
-- Reading a response header (`Operation-Location`), or a poll step that follows it.
+- Reading a response header (`Operation-Location`): done by contract 0087 (`http.headers`).
 - A wildcard or auth-derived `hosts:` entry (`*.cognitiveservices.azure.com`).
 - The file must reach the action as base64 text; the flow has to produce it from the stored file.
 
