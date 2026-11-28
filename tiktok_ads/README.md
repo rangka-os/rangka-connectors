@@ -1,5 +1,7 @@
 # TikTok Ads (Events API 2.0)
 
+Requires the rangka-os release that carries contract 0087 (`sha256()` for the flow that hashes email and phone).
+
 Covers: one action, `send_event`, reporting Purchase (formerly CompletePayment) or Lead (formerly SubmitForm) conversions
 to `POST https://business-api.tiktok.com/open_api/v1.3/event/track/`.
 
@@ -9,8 +11,17 @@ to `POST https://business-api.tiktok.com/open_api/v1.3/event/track/`.
 3. TikTok returns `code` other than 0 in the answer body on failure; check it in the flow.
 
 ## Personal data and hashing
-No plain email or phone input: TikTok wants SHA-256 hashes and the 0.5 kernel cannot hash. Pass `email_sha256` /
-`phone_sha256` already hashed (lowercase hex); at least one of the two is required for TikTok to match the event. Never send unhashed email or phone to TikTok. `ttclid` is not hashed.
+No plain email or phone input: TikTok wants SHA-256 hashes. Pass `email_sha256` / `phone_sha256` already hashed (lowercase hex);
+at least one of the two is required for TikTok to match the event. Never send unhashed email or phone to TikTok. `ttclid` is not hashed.
+
+The flow does the hashing with the kernel's `sha256()` (contract 0087; lower-case hex, null for null or an empty text):
+
+```yaml
+input:
+  email_sha256: "sha256(customer_email.trim().lowerAscii())"
+  phone_sha256: "sha256(phone_e164)"   # the number already in E.164, e.g. +6281200000000
+```
+`sha256()` runs in the kernel only, not in a field a paired device computes.
 
 ## Lead Generation (instant forms)
 Not implemented: no public API or webhook documentation for instant-form leads could be read (TikTok's developer portal
@@ -18,7 +29,7 @@ renders client-side; only Leads Manager download and partner connectors were fou
 signature are confirmed.
 
 ## Needs from the kernel
-- A `sha256()` CEL function so flows can hash email and phone.
+- Nothing for hashing: `sha256()` is a kernel function (contract 0087).
 
 ## Caveat
 The portal pages were not readable here. The endpoint, `Access-Token` header, `event_source`/`event_source_id`, `data[]`,

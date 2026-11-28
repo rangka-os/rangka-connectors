@@ -5,9 +5,12 @@
 # Endpoint: POST https://business-api.tiktok.com/open_api/v1.3/event/track/ with the long-term token in the
 # `Access-Token` header. TikTok keeps the first event with the same event_source_id + event + event_id within 48 hours.
 # Hashing: TikTok wants email and phone_number SHA-256 hashed (email trimmed and lowercased; phone in E.164 with the
-# country code). The 0.5 kernel has no sha256() in CEL, so this connector takes ALREADY HASHED values only
-# (email_sha256, phone_sha256, lowercase hex) and has no plain email or phone input. Unhashed personal data must never
-# be sent to TikTok: the hash comes from the caller's own pipeline until the kernel gets sha256() (README).
+# country code). This connector takes ALREADY HASHED values only (email_sha256, phone_sha256, lowercase hex) and has no
+# plain email or phone input, so a plain value never reaches the connector's job record. The flow hashes with the kernel's
+# sha256() (contract 0087), for example
+#   email_sha256: sha256(customer_email.trim().lowerAscii())
+#   phone_sha256: sha256(phone_e164)      # E.164 with the country code (the exact form is UNVERIFIED, see the README caveat)
+# Unhashed personal data must never be sent to TikTok.
 # Lead Generation (instant form) leads: no public API or webhook doc could be read, so none is declared (README).
 # Idempotency: event_id (dedup at TikTok) and the action idempotency key.
 name: tiktok_ads

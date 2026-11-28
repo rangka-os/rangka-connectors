@@ -11,11 +11,12 @@
 # catalog_management, ads_management, leads_retrieval, pages_show_list, pages_read_engagement, pages_manage_metadata);
 # sent as a Bearer header, never in the URL. The Page webhook is signed with the app secret (X-Hub-Signature-256,
 # HMAC-SHA256 of the raw body) and answers the hub.challenge handshake, as whatsapp_business does.
-# Hashing: the Conversions API wants email and phone SHA-256 hashed. Neither the CEL of the 0.5 kernel nor flows can
-# hash (sign.go only digests a whole request body), so the two conversion actions take ALREADY HASHED values
-# (email_sha256, phone_sha256: lowercase hex, 64 characters) and have NO plain email or phone input. Unhashed personal
-# data must never be sent to Meta: until the kernel gets a sha256() function (README, Needs from the kernel) the hash
-# comes from the caller's own pipeline.
+# Hashing: the Conversions API wants email and phone SHA-256 hashed. The two conversion actions take ALREADY HASHED values
+# (email_sha256, phone_sha256: lowercase hex, 64 characters) and have NO plain email or phone input, so a plain value never
+# reaches the connector's job record. The flow hashes with the kernel's sha256() (contract 0087), for example
+#   email_sha256: sha256(customer_email.trim().lowerAscii())
+#   phone_sha256: sha256(phone.replace('+', '').replace(' ', '').replace('-', ''))   # digits with country code
+# Unhashed personal data must never be sent to Meta.
 # Idempotency: Conversions API events carry event_id (Meta keeps the first event with the same event_id and
 # event_name); catalogue upserts are idempotent by item id; a lead is keyed by its leadgen id.
 name: meta_commerce

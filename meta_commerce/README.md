@@ -1,5 +1,7 @@
 # Meta Commerce (catalogue, Conversions API, Lead Ads)
 
+Requires the rangka-os release that carries contract 0087 (`sha256()` for the flow that hashes email and phone).
+
 Covers: syncing Rangka items to a Meta catalogue (`items_batch`), sending Purchase/Lead conversions to the Conversions
 API, and receiving Lead Ads leads.
 
@@ -15,8 +17,18 @@ API, and receiving Lead Ads leads.
 
 ## Personal data and hashing
 `send_event` has no plain email or phone input on purpose. Meta needs SHA-256 hashes (email trimmed and lowercased;
-phone digits only with country code), and the 0.5 kernel cannot hash. Callers pass `email_sha256` / `phone_sha256`
-already hashed; at least one of the two is required for Meta to match the event. Never send unhashed email or phone to Meta.
+phone digits only with country code). Callers pass `email_sha256` / `phone_sha256` already hashed; at least one of the two
+is required for Meta to match the event. Never send unhashed email or phone to Meta.
+
+The flow does the hashing with the kernel's `sha256()` (contract 0087; it gives lower-case hex, and null for null or an empty
+text, so a missing email stays missing instead of becoming a hash that matches every other empty one):
+
+```yaml
+input:
+  email_sha256: "sha256(customer_email.trim().lowerAscii())"
+  phone_sha256: "sha256(phone.replace('+', '').replace(' ', '').replace('-', ''))"   # digits, country code first (62...)
+```
+`sha256()` runs in the kernel only, not in a field a paired device computes.
 
 ## Lead Ads
 The leadgen webhook gives only `leadgen_id`, `form_id`, `page_id`, `ad_id`, `created_time`. The trigger `confirm`s with
@@ -24,8 +36,6 @@ The leadgen webhook gives only `leadgen_id`, `form_id`, `page_id`, `ad_id`, `cre
 cannot confirm starts no flow (Meta retries).
 
 ## Needs from the kernel
-- A `sha256()` (and lowercase/trim helpers exist) CEL function, so a flow can hash email and phone before `send_event`.
-  Until then the caller hashes.
 - `confirm` per `for_each` item: a delivery that batches several leads in `entry[]`/`changes[]` currently reports only
   the first one.
 - A trigger-level filter on `changes[].field == 'leadgen'`.
