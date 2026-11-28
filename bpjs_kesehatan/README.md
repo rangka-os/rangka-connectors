@@ -1,5 +1,7 @@
 # BPJS Kesehatan (VClaim)
 
+Requires the rangka-os release that carries contracts 0077 and 0087 (request signing with `{request.epoch}`).
+
 Membership eligibility and referral lookups through the BPJS Kesehatan VClaim web service. Status: Spec, partly
 unverified (synthetic fixtures; no account used).
 
@@ -40,10 +42,10 @@ serving the patient, and never log NIK or card numbers. Not legal advice.
 
 ## Needs from the kernel
 
-- **Per-request signature** (`experimental.sign`): headers `X-Timestamp` (epoch seconds UTC) and `X-Signature` =
-  base64(HMAC-SHA256(key = consumer secret, data = `cons_id&timestamp`)). The 0.5 `auth.sign` gives a UTC text timestamp
-  and no base64 encoding, and the timestamp header must equal the one signed. A clock difference of a few minutes makes
-  BPJS reject the request.
+- Nothing for the per-request signature: `auth.sign` (contract 0087) sends `X-Timestamp` (epoch seconds) and `X-Signature` =
+  base64(HMAC-SHA256(key = consumer secret, data = `cons_id&timestamp`)). UNVERIFIED against the Trust Mark catalogue (login
+  required): two community sources agree (the bridging library and the medminutes.io blog). A clock difference of a few
+  minutes makes BPJS reject the request.
 - **Response decryption** (`experimental.decrypt`): `response` is AES-256-CBC (key = SHA-256 of `cons_id + secret +
   timestamp`, IV = first 16 bytes of that key) then LZ-String `decompressFromEncodedURIComponent`, giving JSON. Until the
   kernel can, flows only see `code` and `message`.

@@ -14,9 +14,9 @@
 # search summary, not from the catalogue).
 # Auth: every request carries four headers: X-cons-id (the consumer id), user_key (the key of the service), X-Timestamp
 # (epoch seconds, UTC) and X-Signature = base64(HMAC-SHA256(key = consumer secret, data = cons_id + "&" + timestamp)).
-# The timestamp and signature change on every request, and the 0.5 auth.sign block cannot make them (the signature is
-# base64, the timestamp is epoch seconds, not the UTC text {request.timestamp} gives), so they are described under
-# experimental.sign (README, "Needs from the kernel"). X-cons-id and user_key are plain headers below.
+# The timestamp and signature change on every request: auth.sign makes them ({request.epoch}, contract 0087; base64 HMAC).
+# The scheme comes from community bridging libraries and a blog, not from the login-walled catalogue (UNVERIFIED, README).
+# X-cons-id and user_key are plain headers below. Needs the rangka-os release with contracts 0077 and 0087.
 # Responses: metaData {code, message} is plain JSON, but `response` is an AES-256-CBC encrypted, LZ-String compressed text.
 # Key = cons_id + secret + timestamp; the AES key is SHA-256 of that, the IV its first 16 bytes; after decrypting, the text
 # is LZString decompressFromEncodedURIComponent, giving JSON. The kernel cannot do either, so actions output the code,
@@ -47,6 +47,13 @@ environments:
     values: {api_host: apijkn.bpjs-kesehatan.go.id}
 auth:
   type: hmac
+  sign:
+    alg: hmac-sha256
+    key: secret_key
+    encoding: base64
+    header: X-Signature
+    headers: {X-Timestamp: '{request.epoch}'}
+    lines: ['{auth.cons_id}&{request.epoch}']
   fields:
     - name: cons_id
       label: {id: Consumer ID}
@@ -68,11 +75,6 @@ auth:
       help: {id: 'Awalan path VClaim: vclaim-rest (default) atau vclaim-rest-v2.0. Ikuti katalog Trust Mark akun Anda'}
 experimental:
   # Not read by the kernel.
-  sign:
-    # X-Timestamp: epoch seconds UTC, X-Signature: base64 of HMAC-SHA256
-    headers:
-      X-Timestamp: '{request.epoch}'
-      X-Signature: 'base64(hmac_sha256(key={auth.secret_key}, data={auth.cons_id}&{request.epoch}))'
   decrypt:
     # applies to the `response` text of every answer that has one
     key_material: '{auth.cons_id}{auth.secret_key}{request.epoch}'
