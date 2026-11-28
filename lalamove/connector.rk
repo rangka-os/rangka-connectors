@@ -7,11 +7,13 @@
 # Hosts: sandbox rest.sandbox.lalamove.com (keys pk_test / sk_test, mock prices), production rest.lalamove.com (keys
 # pk_prod / sk_prod, needs a topped-up wallet). Every call sends the header Market: ID.
 #
-# Status: spec, no flow calls it yet, and NOT callable until the kernel signs the request (see experimental.sign).
+# Status: spec, no flow calls it yet. Needs the rangka-os release with contracts 0077, 0085 and 0087.
 # Lalamove signs every request with HMAC-SHA256 over "TIMESTAMP\r\nMETHOD\r\nPATH\r\n\r\nBODY" (timestamp in Unix
-# milliseconds, lowercase hex) and sends Authorization: hmac KEY:TIMESTAMP:SIGNATURE plus Market and Request-ID. The 0.5
-# auth.sign cannot say that (the timestamp must be inside the Authorization value, in milliseconds, and the signed text is
-# the \r\n recipe above, ending with the raw body). So auth.type is hmac and the whole scheme is under experimental.sign.
+# milliseconds, lowercase hex) and sends Authorization: hmac KEY:TIMESTAMP:SIGNATURE plus Market and Request-ID
+# (https://developers.lalamove.com/, Authentication, read 28 Nov 2026: "SIGNATURE = HmacSHA256ToHex(<TIMESTAMP>\r\n<HTTP_VERB>
+# \r\n<PATH>\r\n\r\n<BODY>, <SECRET>)", "TOKEN = <KEY>:<TIMESTAMP>:<SIGNATURE>", the timestamp the same in both). That is auth.sign
+# with value (0085) and {request.epoch_ms} and {request.body} (0087); the \r line ends are written in the lines (YAML double
+# quotes) because the kernel joins lines with \n. A GET or DELETE has no body, so its last line is empty.
 #
 # Webhook: one URL for all events (PATCH /v3/webhook or Partner Portal > Developers), so ONE trigger, order_event,
 # emits every event (ORDER_STATUS_CHANGED, DRIVER_ASSIGNED, ORDER_AMOUNT_CHANGED, ORDER_REPLACED, ORDER_EDITED ...) and
@@ -47,6 +49,14 @@ environments:
     values: {api_host: rest.lalamove.com}
 auth:
   type: hmac
+  sign:
+    alg: hmac-sha256
+    key: api_secret
+    encoding: hex
+    header: Authorization
+    value: 'hmac {auth.api_key}:{request.epoch_ms}:{signature}'
+    headers: {Request-ID: '{request.id}'}
+    lines: ["{request.epoch_ms}\r", "{request.method}\r", "{request.target}\r", "\r", "{request.body}"]
   fields:
     - name: api_key
       label: {id: API key}
@@ -204,17 +214,6 @@ actions:
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
     idempotency: "'cancel:' + input.shipment_ref"
 experimental:
-  # Not read by the kernel. What the kernel must do before any Lalamove call works (README "Needs from the kernel").
-  sign:
-    alg: hmac-sha256
-    key: api_secret
-    encoding: hex
-    timestamp: {unit: milliseconds}
-    # signed text: {timestamp}\r\n{METHOD}\r\n{path with query}\r\n\r\n{raw body, empty for GET and DELETE}
-    base: "{request.epoch_ms}\r\n{request.method}\r\n{request.target}\r\n\r\n{request.body}"
-    headers:
-      Authorization: 'hmac {auth.api_key}:{request.epoch_ms}:{signature}'
-      Request-ID: '{request.id}'
   webhook_verify:
     note: 'Lalamove signs each push (payload fields apiKey, timestamp, signature) with the API secret and the URL path of the webhook; the public text does not give the exact base string. Once the kernel can check it, the flags above can read data.order.status directly and confirm becomes optional.'
     delivered: "data.order.status == 'COMPLETED'"

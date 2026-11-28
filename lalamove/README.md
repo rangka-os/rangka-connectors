@@ -1,5 +1,7 @@
 # Lalamove
 
+Requires the rangka-os release that carries contracts 0077, 0085 and 0087 (request signing with `value`, `{request.epoch_ms}` and `{request.body}`).
+
 Instant and same-day delivery in Indonesia (market ID: Jakarta, Bandung, Surabaya). Actions: check cities and service
 types, get a quotation, place an order, read an order, read the driver, cancel. One trigger, `order_event`.
 
@@ -23,10 +25,10 @@ connection test from Lalamove has an empty body and must be answered 200. Driver
 push: call `get_driver` with `driver_id` (available from 1 hour before pickup time; plate is partly masked).
 
 ## Needs from the kernel
-- Request signing: `Authorization: hmac KEY:TIMESTAMP:SIGNATURE`, signature = lowercase hex HMAC-SHA256 (API secret) of
-  `TIMESTAMP\r\nMETHOD\r\nPATH\r\n\r\nBODY`, TIMESTAMP in Unix milliseconds, plus a unique `Request-ID` header. 0.5
-  `auth.sign` cannot place the timestamp inside Authorization, use milliseconds or `\r\n`. Described in
-  `experimental.sign`; until then no Lalamove call (including the confirm re-read) can be sent.
+- Nothing for request signing: `auth.sign` (contracts 0077, 0085, 0087) builds `Authorization: hmac KEY:TIMESTAMP:SIGNATURE`,
+  signature = lowercase hex HMAC-SHA256 (API secret) of `TIMESTAMP\r\nMETHOD\r\nPATH\r\n\r\nBODY` (TIMESTAMP in Unix
+  milliseconds, checked against https://developers.lalamove.com/ on 28 Nov 2026), plus a unique `Request-ID` header. One thing to
+  check on the sandbox: PATH is signed as `{request.target}` (the path without a query string); no action here sends a query.
 - Webhook signature check (payload fields `apiKey`, `signature`; built from the API secret and the URL path, exact base
   string not in the public text). See `experimental.webhook_verify`.
 
