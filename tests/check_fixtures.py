@@ -142,8 +142,13 @@ def evaluate(expr, doc):
     string(x) as the kernel converts (int('20000.00') is an error, double('20000.00') is 20000.0, string(20000.0) is
     '20000', string(null) is ''), the text methods endsWith, startsWith, contains, matches, replace, split, substring,
     trim, indexOf, lastIndexOf, lowerAscii and upperAscii (rangka-os contract 0087 §1), the list macros filter, exists
-    and all, list.map(x, expr), map literals {'k': expr}, and the functions sha256 (lower-case hex), now, epoch and timestamp (Unix seconds and RFC 3339 UTC, as
+    and all, list.map(x, expr), the answer metadata `http`, map literals {'k': expr}, and the functions sha256 (lower-case hex), now, epoch and timestamp (Unix seconds and RFC 3339 UTC, as
     the kernel's CEL). A quoted text takes CEL's backslash escapes (a backslash before any character keeps that character).
+
+    `http` (rangka-os contract 0087 §2) is the answer's metadata, read from the fixture's own `http` key
+    ({"status": 200, "headers": {"x-wp-totalpages": "3"}, "links": {"next": "https://..."}}: header names in lower case),
+    never from the answer's fields. A fixture that needs it is an envelope {"response": <the answer>, "http": {...}}: the
+    kernel binds `response` to the body alone, and a bare list cannot carry a key.
 
     A path that is not in the fixture fails only if it is evaluated, as in CEL."""
     toks, pos = [], 0
@@ -287,6 +292,10 @@ def evaluate(expr, doc):
                 for frame in reversed(scope):
                     if name in frame:
                         return frame[name]
+                if name == "http":
+                    if not isinstance(doc, dict) or not isinstance(doc.get("http"), dict):
+                        raise KeyError("http (the fixture has no `http` key)")
+                    return doc["http"]
                 # the kernel binds body (a trigger) or response (an action) to the whole payload, then each top-level
                 # field by its name, so a payload's own `response` field wins (DOKU Checkout answers {response: ...})
                 if name in ("body", "response") and name not in doc:
@@ -369,6 +378,15 @@ def check(name):
         for f in files:
             doc = json.load(open(f))
             base = os.path.basename(f)
+            if isinstance(doc, dict) and "http" in doc:
+                # the answer's metadata (contract 0087 §2): a 2xx status, lower-case header names with text values, Link rels
+                h = doc["http"]
+                bad = (not isinstance(h, dict) or not isinstance(h.get("status"), int) or not 200 <= h["status"] < 300
+                       or not isinstance(h.get("headers", {}), dict) or any(k != k.lower() or not isinstance(v, str) for k, v in h.get("headers", {}).items())
+                       or not isinstance(h.get("links", {}), dict) or "set-cookie" in h.get("headers", {}))
+                n += 1
+                if bad:
+                    errs.append(f"{base}: `http` needs status (2xx), headers (lower-case names, text values, no set-cookie) and links (rel to URL)")
             got = {}
             for key, val in emits.items():
                 n += 1
