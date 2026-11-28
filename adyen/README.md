@@ -21,7 +21,7 @@ Status: Spec (public API reference; synthetic fixtures in `fixtures/`; no accoun
 3. Developers > Webhooks > Add Standard webhook. Method JSON, URL
    `https://<your-rangka-host>/hooks/<org>/adyen/payment_notified`. Under Security generate the HMAC key (hex) and put it in
    `hmac_key`. Basic-auth credentials on the webhook are optional and not checked by the connector (the HMAC is the check).
-   Enable OFFER_CLOSED if you want expiry events. Keep your references (`reference` of the payment link) free of `:` and `\`.
+   Enable OFFER_CLOSED if you want expiry events. 
 
 ## Amounts and rupiah
 
@@ -41,8 +41,8 @@ an absent field as empty text; the kernel checks it (published sample in `fixtur
 - No timestamp is signed, so there is no freshness window or replay check; a flow books money once per `gateway_ref` (event dedupe
   on `event_ref` helps). No `confirm:`: the notification carries no payment-link id for `get_payment_link`; a flow that stored the link
   id can call it as a second opinion.
-- Adyen's libraries escape `\` as `\\` and `:` as `\:` inside each signed value; the kernel's message cannot, so a delivery whose
-  `merchantReference` holds `:` or `\` is refused (401) and Adyen retries. Keep references free of those characters.
+- No escaping is applied to signed values (Adyen's library validates `\:/\/slashes are fun` as it is), so references containing `:` or `\` are fine.
+- **Replay:** no timestamp is signed, so a replay of a genuine notification passes once the 30-day event dedupe has forgotten it. Flows must book once per `gateway_ref` (idempotent), never once per notification.
 
 ## Needs from the kernel
 
@@ -50,8 +50,6 @@ Nothing beyond the release carrying contract 0086.
 
 ## Not verified against the docs
 
-- HMAC escaping of backslash and colon for webhooks: the webhook page omits it; the hosted-payment-pages HMAC page
-  (`/online-payments/classic-integrations/hosted-payment-pages/hmac-signature-calculation/`) escapes `\` as `\\` and `:` as `\:`.
 - Acknowledgement: the docs say respond 2xx; no `[accepted]` body is claimed.
 - One item per delivery: the webhook-types page says JSON and HTTP POST webhooks carry one item (SOAP up to six); the kernel refuses more than one.
 

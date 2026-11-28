@@ -32,8 +32,10 @@ Share link: `create_shared_link` sets `access` (`open`, `company`, `collaborator
 The signature is checked: `BOX-SIGNATURE-PRIMARY` is base64 HMAC-SHA256 of the body followed by `BOX-DELIVERY-TIMESTAMP`, and
 a delivery more than 10 minutes old is refused. Set `primary_key` to the primary key from Developer Console > your app >
 Webhooks > Manage signature keys. The secondary signature is not checked: when you rotate, paste the new primary key (the kernel
-accepts the old one for a day). The delivery timestamp is read as RFC 3339; Box's page gives no format, so confirm it in a
-sandbox and drop `timestamp`/`max_age` if it is another form. A notice names a file; read the file with `get_file` before
+accepts the old one for a day). The delivery timestamp is read as RFC 3339 and Box's page gives no format: this is an assumption, so confirm it with one real
+delivery. A wrong guess refuses every delivery (fails closed, 401); if so, drop `timestamp` and `max_age`.
+
+**Regenerating the primary key:** between regenerating it at Box and pasting the new value into `primary_key`, deliveries signed with the new key are refused (401, Box retries). Paste it straight away; the previous value stays accepted for a day only as a key version in Rangka, which does not help here because Box already signs with the new key. A notice names a file; read the file with `get_file` before
 acting on it.
 
 ## Needs from the kernel

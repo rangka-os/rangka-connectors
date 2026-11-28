@@ -48,7 +48,7 @@ Zendesk has no idempotency key for ticket creation: creates retry on 429 only.
 
 The signature is checked: base64 HMAC-SHA256 of `X-Zendesk-Webhook-Signature-Timestamp` followed by the raw body. Zendesk
 documents no tolerance and no timestamp format, so the connector reads the timestamp as RFC 3339 and refuses one more
-than 15 minutes off; if a sandbox shows another form, remove `timestamp` and `max_age`. `solved` comes from the signed body.
+than 15 minutes off; this format is an assumption: confirm it with one real delivery. A wrong guess refuses every delivery (fails closed, 401); if so, remove `timestamp` and `max_age`. `solved` comes from the signed body.
 The poll `ticket_changed` stays available. Like the rest of the connector, the webhook is blocked by the per-account host
 only for API calls; receiving works without it.
 

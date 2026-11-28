@@ -17,6 +17,7 @@ Status: Spec (synthetic fixtures; no account used). `send_email` runs as a `mult
 Requires the rangka-os release carrying contract 0086. **Verification:** the HMAC-SHA256 signature of `timestamp + token`
 (hex, with the webhook signing key) is checked, the timestamp must be within 15 minutes, and a token seen with one body is
 refused with another body (Mailgun's signature does not cover `event-data`, so the kernel's replay store closes that gap).
+Unverified: if Mailgun reuses the original signature when it retries, a retry later than the 15-minute window is refused (401). To widen the window, raise `max_age` on `email_event` and `inbound_message` in `connector.rk` (at most `24h`); the replay check still stops a token being used with another body.
 Set `webhook_signing_key` to Settings > API security > HTTP webhook signing key (the same key for events and Routes).
 
 ## Setup (owner)

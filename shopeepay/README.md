@@ -28,7 +28,7 @@ Verification of the notification is done. The 0.5 kernel cannot yet do the two r
 - access token: `POST /v1.0/access-token/b2b`, X-SIGNATURE = SHA256withRSA over `client_id|timestamp` with the merchant private key (RSA signing), token lives 15 minutes;
 - every call: X-SIGNATURE = base64 HMAC-SHA512 over `METHOD:path:accessToken:hex(SHA-256(body)):timestamp`, plus X-PARTNER-ID, X-EXTERNAL-ID (numeric, unique per day), Authorization Bearer (needs the token from the previous point);
 
-Also to confirm in the sandbox: the doc pages elide the path prefix (`.../v1.1/debit/payment-host-to-host`); the spec uses no prefix. The value of
+Also to confirm in the sandbox: that ShopeePay accepts a plain 200 instead of its documented answer body `{"responseCode":"2005600","responseMessage":"Successful"}` (the kernel cannot send it); the doc pages elide the path prefix (`.../v1.1/debit/payment-host-to-host`); the spec uses no prefix. The value of
 `additionalInfo.transactionType` for a refund is in ShopeePay's Common Objects (transaction types), so it is an input.
 
 ## Contract 0077 (request signing): what closed, what remains

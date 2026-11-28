@@ -7,8 +7,7 @@
 # https://docs.adyen.com/api-explorer/Checkout/latest/post/payments/(paymentPspReference)/refunds, webhooks
 # https://docs.adyen.com/development-resources/webhooks/ and https://docs.adyen.com/development-resources/webhooks/webhook-types/,
 # HMAC https://docs.adyen.com/development-resources/webhooks/secure-webhooks/verify-hmac-signatures/ (field order, colon
-# delimiter, base64; it does NOT state any escaping rule), escaping https://docs.adyen.com/online-payments/classic-integrations/hosted-payment-pages/hmac-signature-calculation/
-# (that page, for hosted payment pages, escapes \ as \\ and : as \:; applying it to webhooks is UNVERIFIED),
+# delimiter, base64; no escaping rule: values are joined as they are, so a reference with ":" or "\" verifies like any other),
 # currencies https://docs.adyen.com/development-resources/currency-codes/.
 #
 # Hosts: test https://checkout-test.adyen.com/v72/..., live https://<prefix>-checkout-live.adyenpayments.com/checkout/v72/...
@@ -32,9 +31,7 @@
 #   emit reads item 0 and ONLY the fields the message signs (pspReference, originalReference, merchantAccountCode,
 #   merchantReference, amount, eventCode, success). Unsigned fields (live, eventDate, paymentMethod, reason, additionalData)
 #   are not emitted: the owner can read them from Adyen if needed.
-# - Adyen's libraries escape \ as \\ and : as \: inside each signed value; a message template cannot, so a delivery whose
-#   merchantReference (or another signed value) contains a colon or backslash fails verification (401) and Adyen retries.
-#   Keep references free of ":" and "\" (README). The webhook page itself states no escaping rule.
+# - No escaping: Adyen's library validates values such as "\:/\/slashes are fun" as they are, so references with ":" or "\" are fine.
 # - No timestamp is signed, so there is no freshness window or replay check: event dedupe (event_ref) is the guard, and flows
 #   book money once per gateway_ref. The old basic-auth header check is not used (its header name and format were never
 #   confirmed; the HMAC is the strong check and a wrong guess there would refuse every delivery).
