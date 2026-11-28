@@ -4,10 +4,8 @@
 # https://documentation.mailgun.com/docs/mailgun/user-manual/tracking-messages/ (event names, payload),
 # https://documentation.mailgun.com/docs/mailgun/user-manual/webhooks/securing-webhooks (signature).
 #
-# Auth (stopgap until experimental.basic_user exists): Mailgun wants HTTP Basic with the user name "api" and the private API key as the password. The kernel's
-# `basic` type uses the first secret field as the USER NAME with an empty password, so it cannot build "api:KEY". Until it
-# can (see README, experimental.basic_user), the owner pastes the ready header value: base64("api:" + key), and the
-# actions send `Authorization: Basic {auth.basic_credentials}` (type token applies nothing by itself).
+# Auth: Mailgun wants HTTP Basic with the user name "api" and the private API key as the password: auth.basic (contract 0087),
+# the owner pastes the key itself into api_key.
 # Regions: US api.mailgun.net, EU api.eu.mailgun.net, AU api.au.mailgun.net (contract accounts); the owner enters the host in api_host.
 #
 # Status: send_email runs (needs the rangka-os release carrying contract 0083) and the informational email_event trigger runs.
@@ -42,13 +40,14 @@ vendor: Mailgun
 docs: https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/messages/post-v3--domain-name--messages
 hosts: [api.mailgun.net, api.eu.mailgun.net, api.au.mailgun.net]
 auth:
-  type: token
+  type: basic
+  basic: {username: api, password: '{auth.api_key}'}
   fields:
-    - name: basic_credentials
-      label: {id: Kredensial Basic (base64 dari api:KEY)}
+    - name: api_key
+      label: {id: Private API key}
       secret: true
       required: false
-      help: {id: 'Mailgun > Settings > API security > Private API key. Cara aman membuatnya ada di README (jangan ketik kunci di perintah echo)'}
+      help: {id: 'Mailgun > Settings > API security > Private API key'}
     - name: api_host
       label: {id: Host API}
       required: true
@@ -129,8 +128,6 @@ actions:
       url: https://{auth.api_host}/v3/{auth.domain}/messages
       encoding: multipart
       arrays: repeat
-      headers:
-        Authorization: 'Basic {auth.basic_credentials}'
       body:
         from: '{input.from}'
         to: '{input.to}'
@@ -158,11 +155,6 @@ actions:
       message: message
     retry: {max: 2, backoff: exponential, on: [429]}
     idempotency: input.message_ref
-experimental:
-  # The private API key as Basic password with the fixed user name api.
-  basic_user:
-    user: api
-    password: api_key
 limits:
   note: {id: 'Mailgun menolak pengiriman yang melewati batas akun dengan 429; sandbox domain hanya mengirim ke penerima yang sudah disahkan'}
 

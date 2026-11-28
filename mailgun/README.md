@@ -1,8 +1,10 @@
 # Mailgun
 
+Requires the rangka-os release that carries contract 0087 (Basic auth with a user name and a password: `auth.basic`).
+
 Send email (with attachments) and follow delivery, bounce, complaint and open events.
 
-Status: Spec (synthetic fixtures; no account used). `send_email` runs as a `multipart` request (`request.encoding: multipart`, `arrays: repeat`) and **requires the rangka-os release carrying contract 0083**. The informational trigger `email_event` runs. Still experimental: webhook signature check, Basic auth with the fixed user `api`, inbound routes.
+Status: Spec (synthetic fixtures; no account used). `send_email` runs as a `multipart` request (`request.encoding: multipart`, `arrays: repeat`) and **requires the rangka-os release carrying contract 0083**. The triggers `email_event` and `inbound_message` run, verified (contract 0086).
 
 ## Covers
 
@@ -22,11 +24,9 @@ Set `webhook_signing_key` to Settings > API security > HTTP webhook signing key 
 
 ## Setup (owner)
 
-1. Mailgun > Settings > API security: copy the Private API key and paste `base64("api:" + key)` into `basic_credentials`.
-   This is a stopgap (the kernel cannot build `api:KEY` itself; the real fix is `experimental.basic_user`). Do NOT type the
-   key into `echo -n "api:KEY" | base64`: it stays in shell history. Instead read it from stdin without echo:
-   `read -rs K; printf 'api:%s' "$K" | base64 -w0; unset K` (then clear the terminal), or build the value in a password
-   manager. It is only needed once `send_email` runs; the webhook trigger does not use it.
+1. Mailgun > Settings > API security: copy the Private API key and paste it into `api_key`. The kernel sends
+   `Authorization: Basic base64("api:" + key)` itself (`auth.basic`, contract 0087). It is only needed once `send_email` runs;
+   the webhook trigger does not use it.
 2. Fill `api_host` (`api.mailgun.net` US, `api.eu.mailgun.net` EU, `api.au.mailgun.net` contract accounts), `domain`, and `webhook_signing_key` (HTTP webhook signing key).
 3. Sending > Webhooks: add `https://<your-rangka-host>/hooks/<org>/mailgun/email_event` for Delivered, Permanent failure,
    Temporary failure, Opened, Complained and Unsubscribed. For inbound mail create a Route with the action
@@ -34,7 +34,7 @@ Set `webhook_signing_key` to Settings > API security > HTTP webhook signing key 
 
 ## Needs from the kernel
 
-- **Basic auth with a fixed user name** `api` and the key as password (`experimental.basic_user`).
+- Nothing for Basic: `auth.basic` (contract 0087) sends `api` as the user name and `api_key` as the password.
 
 ## Sample (send_email)
 
