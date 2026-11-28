@@ -3,3 +3,4 @@
 .pgtemp*/
 .pgtemp*
 __pycache__/
+*.pyc
