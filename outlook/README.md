@@ -1,5 +1,7 @@
 # Outlook (Microsoft Graph, delegated)
 
+Requires the rangka-os release that carries contract 0087 (`url_query()` for the delta cursor).
+
 Mail and calendar of the signed-in Microsoft 365 / Outlook.com user through Microsoft Graph v1.0. Spec only (`Spec`): not run
 against a real tenant yet. Delegated permissions only (the user's own mailbox, `/me`).
 
@@ -73,19 +75,12 @@ contract 0086.
 
 ## Needs from the kernel
 
-- **Full-URL delta cursor.** Graph wants the whole `@odata.deltaLink` for the next round. poll.go can store any text as a
-  cursor and follows `@odata.nextLink` as an absolute URL on the same host, but the first request of a poll cannot be an
-  absolute URL from the cursor (URL placeholders are path-escaped; the page-URL override applies to later pages only). So the
-  cursor holds only the `$deltatoken` value, cut with `replace()`, and is sent as the `$deltatoken` query. The calendar link
-  form (`.../me/calendarView/delta?$deltatoken=`) is verbatim in the docs; the mail link form varies in the docs
-  (`mailFolders/inbox`, `mailfolders('inbox')`, an id) and three are handled. If the link has another shape (a folder id, `/users/<id>`, `/beta`, extra
-  parameters, different casing) the cursor expression returns '' when `://` is still in the result, so the old cursor is kept: the
-  poll then reads the same round again every time and never advances (first poll: it never stores a cursor). It does not fail,
-  and nothing resets it, so watch for a trigger that keeps re-emitting. The kernel dedupes by emitted fields, which hides most
-  repeats. Percent escapes in the token are decoded for %3D %2B %2F %3B %23 %25 (the renderer encodes the query once more, render.go
-  Encode); any other escape would be double-encoded, which Graph refuses. `$deltatoken` is sent as `%24deltatoken` (the renderer
-  encodes the key); that Graph accepts this is unverified. Wanted: a cursor used as the request URL, or a
-  CEL query-parameter extractor.
+- **Full-URL delta cursor.** Graph wants the whole `@odata.deltaLink` for the next round, but the first request of a poll cannot
+  be an absolute URL from the cursor (URL placeholders are path-escaped; the page-URL override applies to later pages only). So
+  the cursor holds only the `$deltatoken` value, read with `url_query(body['@odata.deltaLink'], '$deltatoken')` (contract 0087:
+  decoded, any path or casing of the link), and is sent as the `$deltatoken` query. A link without the parameter gives null and
+  the old cursor is kept. `$deltatoken` is sent as `%24deltatoken` (the renderer encodes the key); that Graph accepts this is
+  unverified. Still wanted: a cursor used as the request URL.
 - **Subscription with a secret in the request body** (`experimental.notifications`): the secret `clientState` is refused in a request body, so the owner creates and renews the subscription outside Rangka.
 - **Delegated only, on purpose (contract 0084).** The rangka-os release carrying contract 0084 can run client credentials with the tenant in
   the token URL, but a connector holds one grant and every action here is on `/me` (mail, calendar), which an app-only token cannot use

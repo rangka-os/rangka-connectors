@@ -21,9 +21,9 @@
 # Delta polls (mail and calendar): Graph returns @odata.nextLink while a round has more pages and @odata.deltaLink on the last
 # page. The poll follows the nextLink (the kernel fetches an absolute URL on the same host as it is) and keeps the token
 # of the deltaLink as the cursor. The kernel cannot send a stored full URL as the first request of a poll (placeholders in a
-# URL are path-escaped), so the cursor is the $deltatoken value alone, cut out of the deltaLink with replace(), and the next
-# poll sends it as the $deltatoken query. A link of an unexpected shape leaves '://' in the result: the cursor is then '' (the old
-# cursor is kept, never a URL). Common percent escapes are decoded (the renderer encodes the query once more). See "Needs from the kernel" in the README.
+# URL are path-escaped), so the cursor is the $deltatoken value alone, read from the deltaLink with url_query() (contract 0087;
+# it decodes the escapes, whatever the link's path or casing), and the next poll sends it as the $deltatoken query. A link
+# without a $deltatoken gives null: the old cursor is kept, never a URL. See "Needs from the kernel" in the README.
 #
 # Idempotency: sendMail answers 202 with no body and Graph has no idempotency key for it. input.request_ref is the kernel's
 # dedupe key, and the action retries only on 429 (not accepted, so safe). Events take transactionId (docs, create event): sent
@@ -78,7 +78,7 @@ triggers:
     input:
       delta_token: cursor
       since: "cursor == null ? today() + 'T00:00:00Z' : null"
-    cursor: 'body[''@odata.deltaLink''].replace(''https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken='', '''').replace(''https://graph.microsoft.com/v1.0/me/mailfolders(''inbox'')/messages/delta?$deltatoken='', '''').replace(''https://graph.microsoft.com/v1.0/me/mailFolders(''inbox'')/messages/delta?$deltatoken='', '''').contains(''://'') ? '''' : body[''@odata.deltaLink''].replace(''https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken='', '''').replace(''https://graph.microsoft.com/v1.0/me/mailfolders(''inbox'')/messages/delta?$deltatoken='', '''').replace(''https://graph.microsoft.com/v1.0/me/mailFolders(''inbox'')/messages/delta?$deltatoken='', '''').replace(''%3D'', ''='').replace(''%3d'', ''='').replace(''%2B'', ''+'').replace(''%2b'', ''+'').replace(''%2F'', ''/'').replace(''%2f'', ''/'').replace(''%3B'', '';'').replace(''%3b'', '';'').replace(''%23'', ''#'').replace(''%25'', ''%'')'
+    cursor: "url_query(body['@odata.deltaLink'], '$deltatoken')"
     next: "body['@odata.nextLink']"
     for_each: value[]
     emit:
@@ -108,7 +108,7 @@ triggers:
       delta_token: cursor
       start: "cursor == null ? add_months(today(), -1) + 'T00:00:00Z' : null"
       end: "cursor == null ? add_months(today(), 6) + 'T00:00:00Z' : null"
-    cursor: 'body[''@odata.deltaLink''].replace(''https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken='', '''').contains(''://'') ? '''' : body[''@odata.deltaLink''].replace(''https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken='', '''').replace(''%3D'', ''='').replace(''%3d'', ''='').replace(''%2B'', ''+'').replace(''%2b'', ''+'').replace(''%2F'', ''/'').replace(''%2f'', ''/'').replace(''%3B'', '';'').replace(''%3b'', '';'').replace(''%23'', ''#'').replace(''%25'', ''%'')'
+    cursor: "url_query(body['@odata.deltaLink'], '$deltatoken')"
     next: "body['@odata.nextLink']"
     for_each: value[]
     emit:
