@@ -46,7 +46,7 @@ auth:
     - name: api_key
       label: {id: Private API key}
       secret: true
-      required: false
+      required: true
       help: {id: 'Mailgun > Settings > API security > Private API key'}
     - name: api_host
       label: {id: Host API}
