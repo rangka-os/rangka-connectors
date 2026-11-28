@@ -13,9 +13,8 @@
 # 0082), so the kernel sends the API token only to the one account the owner entered in the auth field subdomain. Changing
 # subdomain deletes the stored keys; they are saved for the account shown. Needs the rangka-os release carrying contract 0082.
 #
-# Auth: API token, Basic with the user name `<email>/token` and the token as password. The kernel's basic auth cannot build
-# `<email>/token:<token>` itself, so the owner pastes base64("<email>/token:<api_token>") into basic_credentials and the
-# header carries it (README gives a command that keeps the token out of shell history).
+# Auth: API token, Basic with the user name `<email>/token` and the token as password: auth.basic (contract 0087), built from
+# the email and api_token fields.
 #
 # Webhook (rangka-os contract 0086): Zendesk signs every webhook with X-Zendesk-Webhook-Signature =
 # base64(HMAC-SHA256(secret, X-Zendesk-Webhook-Signature-Timestamp + raw body)). verify.signature signs
@@ -43,17 +42,22 @@ docs: https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/
 hosts:
   - '{auth.subdomain}.zendesk.com'
 auth:
-  type: token
+  type: basic
+  basic: {username: '{auth.email}/token', password: '{auth.api_token}'}
   fields:
     - name: subdomain
       label: {id: Subdomain Zendesk, en: Zendesk subdomain}
       required: true
       help: {id: 'Hanya nama akun. Contoh: toko-contoh untuk toko-contoh.zendesk.com. Tanpa https://. Mengubahnya menghapus kunci tersimpan.'}
-    - name: basic_credentials
-      label: {id: Kredensial API (base64), en: API credentials (base64)}
+    - name: email
+      label: {id: Email agen, en: Agent email}
+      required: true
+      help: {id: 'Email akun admin atau agen pemilik token, mis. you@example.com (tanpa /token)'}
+    - name: api_token
+      label: {id: Token API, en: API token}
       secret: true
       required: true
-      help: {id: 'base64 dari "email/token:API_TOKEN" (Admin Center > APIs > Zendesk API). Cara membuatnya ada di README'}
+      help: {id: 'Admin Center > Apps and integrations > APIs > Zendesk API > Add API token'}
     - name: signing_secret
       label: {id: Signing secret webhook, en: Webhook signing secret}
       secret: true
@@ -113,8 +117,6 @@ actions:
     request:
       method: POST
       url: https://{auth.subdomain}.zendesk.com/api/v2/tickets
-      headers:
-        Authorization: 'Basic {auth.basic_credentials}'
       body:
         ticket:
           subject: '{input.subject}'
@@ -146,8 +148,6 @@ actions:
     request:
       method: GET
       url: https://{auth.subdomain}.zendesk.com/api/v2/tickets/{input.ticket_ref}
-      headers:
-        Authorization: 'Basic {auth.basic_credentials}'
     input:
       - {name: ticket_ref, type: data, required: true, help: {id: ID tiket Zendesk}}
     output:
@@ -164,8 +164,6 @@ actions:
     request:
       method: PUT
       url: https://{auth.subdomain}.zendesk.com/api/v2/tickets/{input.ticket_ref}
-      headers:
-        Authorization: 'Basic {auth.basic_credentials}'
       body:
         ticket:
           comment:
@@ -187,8 +185,6 @@ actions:
     request:
       method: GET
       url: https://{auth.subdomain}.zendesk.com/api/v2/incremental/tickets/cursor
-      headers:
-        Authorization: 'Basic {auth.basic_credentials}'
       query:
         start_time: '{input.start_time}'
         cursor: '{input.cursor}'
@@ -204,5 +200,3 @@ actions:
 limits:
   rate: 'incremental export 10 per menit; update tiket 30 per 10 menit per pengguna dan tiket (angka Zendesk)'
   note: {id: 'Tanpa kunci idempotensi: pembuatan tiket hanya dicoba ulang pada 429'}
-experimental:
-  basic_user: Basic auth with the user name "<email>/token" built from two auth fields (replaces the pasted basic_credentials)

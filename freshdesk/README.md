@@ -1,9 +1,11 @@
 # freshdesk: Freshdesk tickets
 
+Requires the rangka-os release that carries contract 0087 (Basic auth with a user name and a password: `auth.basic`).
+
 Every Freshdesk account is at `https://<domain>.freshdesk.com`; `hosts:` carries that pattern, so the API key goes only to the
 account entered in `domain`. **Requires the rangka-os release carrying contract 0082** (per-account hosts). Status: **Spec**,
-checked against synthetic fixtures only (no Freshdesk account). Still experimental: Basic auth with a fixed password and a poll
-over a top-level array.
+checked against synthetic fixtures only (no Freshdesk account). Still experimental: a poll over a top-level
+array.
 
 ## What it covers
 
@@ -32,17 +34,14 @@ Freshdesk does not sign webhooks, so the check is a shared token (rule 11: the f
 
 ## Setup (API key)
 
-Profile Settings > Your API Key. Build the pasted credential without typing the key on a command line; run this, enter the key at the first
-prompt and `X` at the second, then clear the terminal:
-`read -rs U; read -rs P; printf '%s:%s' "$U" "$P" | base64 -w0; unset U P`
-Fill `domain` with the account name only (`toko-contoh` for `toko-contoh.freshdesk.com`, no `https://`, no `.freshdesk.com`)
-and paste the output into `basic_credentials`. Fill `domain` first: a key cannot be saved before the account is set.
-Changing `domain` later deletes the stored keys (they belong to the account they were entered for), so enter them again. Keys
-are saved for the account shown in the form.
+Profile Settings > Your API Key. Fill `domain` with the account name only (`toko-contoh` for `toko-contoh.freshdesk.com`, no
+`https://`, no `.freshdesk.com`) and paste the key into `api_key`. The kernel sends Basic `<key>:X` itself (`auth.basic`,
+contract 0087). Fill `domain` first: a key cannot be saved before the account is set. Changing `domain` later deletes the
+stored keys (they belong to the account they were entered for), so enter them again. Keys are saved for the account shown in
+the form.
 
 ## Needs from the kernel
 
-- **Basic auth with a fixed password X** (`experimental.basic_user`).
 - **Poll over a top-level array**: `GET /api/v2/tickets?updated_since=...` answers a bare JSON array, which a poll cannot walk, so there is
   no poll trigger (`experimental.poll_updated`).
 

@@ -14,9 +14,8 @@
 # 0082), so the kernel sends the API key only to the one account the owner entered in the auth field domain. Changing domain
 # deletes the stored keys; they are saved for the account shown. Needs the rangka-os release carrying contract 0082.
 #
-# Auth: the API key is the Basic user name and any text (X) the password, base64-encoded in the Authorization header
-# (https://developer.freshdesk.com/api/#authentication). The kernel's basic auth cannot build `KEY:X` itself, so the owner
-# pastes base64("KEY:X") into basic_credentials (README gives a command that keeps the key out of shell history).
+# Auth: the API key is the Basic user name and any text (X) the password
+# (https://developer.freshdesk.com/api/#authentication): auth.basic (contract 0087) with the fixed password X.
 #
 # Webhook: Freshdesk signs nothing. A Trigger Webhook action of an automation rule sends the request the owner writes
 # (URL, method, JSON body in "Advanced" mode, optional custom headers "Name: VALUE"). The owner adds a custom header
@@ -40,17 +39,18 @@ docs: https://developer.freshdesk.com/api/
 hosts:
   - '{auth.domain}.freshdesk.com'
 auth:
-  type: token
+  type: basic
+  basic: {username: '{auth.api_key}', password: X}
   fields:
     - name: domain
       label: {id: Domain Freshdesk, en: Freshdesk domain}
       required: true
       help: {id: 'Hanya nama akun. Contoh: toko-contoh untuk toko-contoh.freshdesk.com. Tanpa https://. Mengubahnya menghapus kunci tersimpan.'}
-    - name: basic_credentials
-      label: {id: Kredensial API (base64), en: API credentials (base64)}
+    - name: api_key
+      label: {id: Kunci API, en: API key}
       secret: true
       required: true
-      help: {id: 'base64 dari "API_KEY:X" (Profile Settings > API Key). Cara membuatnya ada di README'}
+      help: {id: 'Profile Settings > Your API Key'}
     - name: webhook_token
       label: {id: Token webhook}
       secret: true
@@ -83,8 +83,6 @@ actions:
     request:
       method: POST
       url: https://{auth.domain}.freshdesk.com/api/v2/tickets
-      headers:
-        Authorization: 'Basic {auth.basic_credentials}'
       body:
         email: '{input.requester_email}'
         name: '{input.requester_name}'
@@ -118,8 +116,6 @@ actions:
     request:
       method: GET
       url: https://{auth.domain}.freshdesk.com/api/v2/tickets/{input.ticket_ref}
-      headers:
-        Authorization: 'Basic {auth.basic_credentials}'
     input:
       - {name: ticket_ref, type: data, required: true, help: {id: ID tiket Freshdesk}}
     output:
@@ -135,8 +131,6 @@ actions:
     request:
       method: POST
       url: https://{auth.domain}.freshdesk.com/api/v2/tickets/{input.ticket_ref}/reply
-      headers:
-        Authorization: 'Basic {auth.basic_credentials}'
       body:
         body: '{input.body}'
         user_id: '{input.agent_id}'
@@ -155,8 +149,6 @@ actions:
     request:
       method: POST
       url: https://{auth.domain}.freshdesk.com/api/v2/tickets/{input.ticket_ref}/notes
-      headers:
-        Authorization: 'Basic {auth.basic_credentials}'
       body:
         body: '{input.body}'
         private: '{input.private}'
@@ -176,7 +168,6 @@ limits:
   rate: 'per menit sesuai paket Freshdesk; 429 membawa Retry-After (akun uji 50 per menit)'
   note: {id: 'Tanpa kunci idempotensi: pembuatan tiket hanya dicoba ulang pada 429'}
 experimental:
-  basic_user: Basic auth with the API key as the user name and the fixed password X (replaces the pasted basic_credentials)
   poll_updated:
     # https://developer.freshdesk.com/api/#list_all_tickets : GET /api/v2/tickets?updated_since=<ISO time>&order_by=updated_at
     # answers a bare JSON array, which a poll cannot walk (for_each needs an object key); needs a top-level-array answer

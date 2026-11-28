@@ -1,9 +1,10 @@
 # zendesk: Zendesk Support tickets
 
+Requires the rangka-os release that carries contract 0087 (Basic auth with a user name and a password: `auth.basic`).
+
 Every Zendesk account is at `https://<subdomain>.zendesk.com`; `hosts:` carries that pattern, so the API token goes only to
 the account entered in `subdomain`. **Requires the rangka-os release carrying contract 0082** (per-account hosts). Status:
-**Spec**, checked against synthetic fixtures only (no Zendesk account). Still experimental: the webhook signature and a built
-`<email>/token` Basic user name.
+**Spec**, checked against synthetic fixtures only (no Zendesk account). The webhook signature is checked (see Webhook).
 
 ## What it covers
 
@@ -25,17 +26,12 @@ Zendesk has no idempotency key for ticket creation: creates retry on 429 only.
 ## Setup (owner)
 
 1. Admin Center > Apps and integrations > APIs > Zendesk API > enable token access > Add API token. Copy it once.
-2. Build the pasted credential without typing the token on a command line (it would stay in shell history). Run this, type the
-   email as `you@example.com/token` at the first prompt and the token at the second, then clear the terminal:
-   `read -rs U; read -rs P; printf '%s:%s' "$U" "$P" | base64 -w0; unset U P`
-3. Fill `subdomain` with the account name only (`toko-contoh` for `toko-contoh.zendesk.com`, no `https://`, no `.zendesk.com`)
-   and paste the output into `basic_credentials`. Fill `subdomain` first: a key cannot be saved before the account is set.
-4. Changing `subdomain` later deletes the stored keys (they belong to the account they were entered for), so paste the
-   credential again. Keys are saved for the account shown in the form.
-
-## Needs from the kernel
-
-- **Basic auth with a built user name** `<email>/token` (`experimental.basic_user`).
+2. Fill `subdomain` with the account name only (`toko-contoh` for `toko-contoh.zendesk.com`, no `https://`, no `.zendesk.com`),
+   `email` (the agent's email, without `/token`) and paste the token into `api_token`. The kernel sends Basic
+   `<email>/token` : token itself (`auth.basic`, contract 0087); nothing is encoded by hand. Fill `subdomain` first: a key
+   cannot be saved before the account is set.
+3. Changing `subdomain` later deletes the stored keys (they belong to the account they were entered for), so enter the
+   token again. Keys are saved for the account shown in the form.
 
 ## Webhook (requires the rangka-os release carrying contract 0086)
 
@@ -49,8 +45,7 @@ Zendesk has no idempotency key for ticket creation: creates retry on 429 only.
 The signature is checked: base64 HMAC-SHA256 of `X-Zendesk-Webhook-Signature-Timestamp` followed by the raw body. Zendesk
 documents no tolerance and no timestamp format, so the connector reads the timestamp as RFC 3339 and refuses one more
 than 15 minutes off; this format is an assumption: confirm it with one real delivery. A wrong guess refuses every delivery (fails closed, 401); if so, remove `timestamp` and `max_age`. `solved` comes from the signed body.
-The poll `ticket_changed` stays available. Like the rest of the connector, the webhook is blocked by the per-account host
-only for API calls; receiving works without it.
+The poll `ticket_changed` stays available.
 
 ## Sources
 
