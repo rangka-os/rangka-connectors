@@ -4,7 +4,7 @@
     "external_id": "INV-2026-00007",
     "paid_amount": 750000,
     "method": "va",
-    "paid": null,
+    "paid": true,
     "bank_code": "BCA"
   },
   "qr_paid.json": {

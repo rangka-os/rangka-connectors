@@ -1,14 +1,89 @@
 {
- "waha_event_message.json": {"event_ref":"evt_01contoh0000000000000000001","kind":"message","session":"default","message_ref":"false_6281200000001@c.us_CONTOH0000000000001","from":"6281200000001@c.us","to":"6281200000000@c.us","from_me":false,"text":"Halo, pesanan saya sudah sampai","has_media":false,"media_url":null,"ack":null,"delivered":false,"read":false,"failed":false,"inbound":true,"session_status":null},
- "waha_event_message_media.json": {"kind":"message","has_media":true,"media_url":"https://contoh.waha.test/api/files/false_6281200000001@c.us_CONTOH0000000000002.jpg","media_mimetype":"image/jpeg","inbound":true},
- "waha_event_message_any_outgoing.json": {"kind":"message.any","from_me":true,"inbound":false,"ack":null},
- "waha_event_message_ack.json": {"event_ref":"evt_01contoh0000000000000000004","kind":"message.ack","message_ref":"true_6281200000001@c.us_CONTOH0000000000003","ack":3,"ack_name":"READ","delivered":true,"read":true,"failed":false,"inbound":false,"text":null},
- "waha_event_message_ack_device.json": {"ack":2,"ack_name":"DEVICE","delivered":true,"read":false,"failed":false},
- "waha_event_message_ack_error.json": {"ack":-1,"ack_name":"ERROR","delivered":false,"read":false,"failed":true},
- "waha_event_session_status.json": {"kind":"session.status","session_status":"FAILED","message_ref":null,"delivered":false,"inbound":false},
- "send_text.json": {"message_ref":"true_6281200000001@c.us_CONTOH0000000000010","sent_at":1741250202},
- "send_image.json": {"message_ref":"true_6281200000001@c.us_CONTOH0000000000011"},
- "send_file.json": {"message_ref":"true_6281200000001@c.us_CONTOH0000000000012"},
- "get_session.json": {"session":"default","status":"WORKING","connected":true,"account_id":"6281200000000@c.us","push_name":"Toko Contoh"},
- "get_session_scan.json": {"status":"SCAN_QR_CODE","connected":false,"account_id":null}
+  "waha_event_message.json": {
+    "event_ref": "evt_01contoh0000000000000000001",
+    "kind": "message",
+    "session": "default",
+    "message_ref": "false_6281200000001@c.us_CONTOH0000000000001",
+    "from": "6281200000001@c.us",
+    "to": "6281200000000@c.us",
+    "from_me": false,
+    "text": "Halo, pesanan saya sudah sampai",
+    "has_media": false,
+    "media_url": null,
+    "ack": null,
+    "delivered": false,
+    "read": false,
+    "failed": false,
+    "inbound": true,
+    "session_status": null
+  },
+  "waha_event_message_media.json": {
+    "kind": "message",
+    "has_media": true,
+    "media_url": "https://contoh.waha.test/api/files/false_6281200000001@c.us_CONTOH0000000000002.jpg",
+    "media_mimetype": "image/jpeg",
+    "inbound": true
+  },
+  "waha_event_message_any_outgoing.json": {
+    "kind": "message.any",
+    "from_me": true,
+    "inbound": false,
+    "ack": null
+  },
+  "waha_event_message_ack.json": {
+    "event_ref": "evt_01contoh0000000000000000004",
+    "kind": "message.ack",
+    "message_ref": "true_6281200000001@c.us_CONTOH0000000000003",
+    "ack": 3,
+    "ack_name": "READ",
+    "delivered": true,
+    "read": true,
+    "failed": false,
+    "inbound": false,
+    "text": null
+  },
+  "waha_event_message_ack_device.json": {
+    "ack": 2,
+    "ack_name": "DEVICE",
+    "delivered": true,
+    "read": false,
+    "failed": false
+  },
+  "waha_event_message_ack_error.json": {
+    "ack": -1,
+    "ack_name": "ERROR",
+    "delivered": false,
+    "read": false,
+    "failed": true
+  },
+  "waha_event_session_status.json": {
+    "kind": "session.status",
+    "session_status": "FAILED",
+    "message_ref": null,
+    "delivered": false,
+    "inbound": false
+  },
+  "send_text.json": {
+    "message_ref": "true_6281200000001@c.us_CONTOH0000000000010",
+    "sent_at": 1741250202
+  },
+  "send_image.json": {
+    "message_ref": "true_6281200000001@c.us_CONTOH0000000000011"
+  },
+  "send_file.json": {
+    "message_ref": "true_6281200000001@c.us_CONTOH0000000000012"
+  },
+  "get_session.json": {
+    "session": "default",
+    "status": "WORKING",
+    "connected": true,
+    "account_id": "6281200000000@c.us",
+    "push_name": "Toko Contoh"
+  },
+  "get_session_scan.json": {
+    "status": "SCAN_QR_CODE",
+    "connected": false,
+    "account_id": null,
+    "push_name": null
+  }
 }

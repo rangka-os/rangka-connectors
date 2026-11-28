@@ -16,5 +16,12 @@
     "partner_ref": "TRF-2026-00001",
     "amount_raw": "100000.00",
     "amount": "100000"
+  },
+  "transfer_intrabank_duplicate.json": {
+    "amount": null,
+    "amount_raw": null,
+    "partner_ref": null,
+    "reference_no": null,
+    "transaction_date": null
   }
 }

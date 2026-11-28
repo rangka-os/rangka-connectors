@@ -65,7 +65,7 @@ triggers:
       recipient_name: recipient_name
       recipient_bank: recipient_bank
       recipient_account: recipient_account
-      failure_reason: "'tx_status_description' in response ? tx_status_description : null"
+      failure_reason: "'tx_status_description' in body ? body.tx_status_description : null"
       paid_at: last_updated_date
 actions:
   # POST /api/remit. recipient_bank is OY!'s bank or e-wallet code (https://api-docs.oyindonesia.com/#disbursement-bank-codes,

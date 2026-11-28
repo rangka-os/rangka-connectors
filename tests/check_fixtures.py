@@ -26,7 +26,7 @@ import sys
 import yaml
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PATH = re.compile(r"^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)*$")
+PATH = re.compile(r"^(?!(?:true|false|null)$)[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)*$")
 MISSING = object()
 
 

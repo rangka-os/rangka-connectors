@@ -180,7 +180,8 @@
         "message": "The specified location could not be found.",
         "code": "INVALID_LOCATION"
       }
-    ]
+    ],
+    "changes": null
   },
   "list_products.json": {
     "has_next": false
