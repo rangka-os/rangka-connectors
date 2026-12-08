@@ -1,0 +1,6 @@
+{"message": ["SUCCESS"],
+ "response": {
+   "order": {"amount": "150000", "invoice_number": "STRK-KPI-2612-00031", "currency": "IDR", "session_id": "sess-contoh-0031"},
+   "payment": {"payment_method_types": ["QRIS"], "payment_due_date": 15, "token_id": "tok-contoh-0031",
+               "url": "https://sandbox.doku.com/checkout-link-v2/tok-contoh-0031", "expired_date": "20261208103000"},
+   "uuid": 1234567890, "headers": {"request_id": "5d0c7a2e-1b3f-4c8d-9e6a-7f8091a2b3c4", "signature": "HMACSHA256=..."}}}

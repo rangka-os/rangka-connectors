@@ -1,0 +1,139 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Payments from Rangka Cloud through DOKU: a host connector (rangka-os contract 0063 §2 and §5). Each business is its
+# own DOKU sub-merchant (its own Brand ID, balance, QRIS NMID and settlement to its own bank account); the owner signs
+# up with nobody and enters no key. Every auth field is written by the host with a secrets:host token, and a kernel
+# serves this connector only when whoever runs it names it in RANGKA_HOST_CONNECTORS; a self-hosted kernel uses `doku`
+# with the business's own DOKU account instead.
+# - Actions call DOKU directly (decision D9), signed exactly like the `doku` connector (auth.sign, rangka-os contract
+#   0002 refinement of 11 Nov 2026) with the business's Brand ID as Client-Id and its shared_key as the key. The host
+#   does not relay payment calls. What the kernel holds works for this brand only; Rangka's DOKU partner credentials
+#   never enter a tenant kernel, which its company controls.
+# - Events come from the host, not from DOKU: DOKU notifies the Cloud for every brand, the Cloud verifies the DOKU
+#   signature with that brand's shared_key, dedupes on DOKU's Request-Id and posts one ledger entry to entry_posted,
+#   signed over the raw body with this business's own webhook_key (X-Rangka-Signature, as rangka_whatsapp). One
+#   trigger then carries captures and refunds now, and fees and payouts later, in one shape for the `payments` ledger.
+# - No payout action and no destination field: the kernel cannot start a payout, choose where money goes or name a
+#   refund destination. DOKU settles to the business's verified bank account on its own schedule.
+# - refund, get_statement, get_balance and the daily `statement` poll are not here yet: whether DOKU offers them per
+#   brand is contract 0063 Open 2. Only DOKU Checkout and order status are used, both documented per brand.
+# README.md has the entry kinds and signs; fixtures/ are synthetic.
+name: doku_hosted
+label: {id: Pembayaran dari Rangka Cloud (DOKU), en: Payments from Rangka Cloud (DOKU)}
+summary:
+  id: Terima pembayaran QRIS lewat akun DOKU bisnismu dari Rangka Cloud, dan catat setiap uang masuk dan refund ke buku besar.
+  en: Take QRIS payments through the DOKU account Rangka Cloud opens for your business, with every capture and refund in the ledger.
+category: payments
+icon: secure-payment-line
+version: 0.1.0
+vendor: DOKU
+docs: https://developers.doku.com/accept-payments/doku-checkout
+hosts: [api-sandbox.doku.com, api.doku.com]
+money: true
+experimental:
+  provided_by: host
+auth:
+  type: hmac
+  fields:
+    - name: brand_id
+      label: {id: Brand ID DOKU, en: DOKU Brand ID}
+      required: true
+    - name: shared_key
+      label: {id: Kunci brand DOKU, en: DOKU brand key}
+      secret: true
+      required: true
+    - name: webhook_key
+      label: {id: Kunci tanda tangan kabar, en: Event signing key}
+      secret: true
+      required: true
+    # api-sandbox.doku.com or api.doku.com, written by the host from its own configuration
+    - name: api_host
+      label: {id: Server DOKU, en: DOKU server}
+      required: true
+  sign:
+    alg: hmac-sha256
+    key: shared_key
+    encoding: base64
+    header: Signature
+    prefix: HMACSHA256=
+    headers: {Client-Id: '{auth.brand_id}', Request-Id: '{request.id}', Request-Timestamp: '{request.timestamp}'}
+    # the kernel leaves the Digest line out of a request without a body (get_payment's GET), as DOKU does
+    lines:
+      - 'Client-Id:{auth.brand_id}'
+      - 'Request-Id:{request.id}'
+      - 'Request-Timestamp:{request.timestamp}'
+      - 'Request-Target:{request.target}'
+      - 'Digest:{request.digest}'
+triggers:
+  # One ledger entry for this business (the `payments` module's gateway_entry). entry_key is unique and stable across
+  # the host's retries (doku:<DOKU notification Request-Id>:<kind>); amount is whole rupiah, signed by its effect on
+  # the unsettled balance (+ capture, payout_returned; − refund, fee, chargeback, payout). Phase 1 sends capture (DOKU
+  # SALE SUCCESS) and refund (DOKU REFUND SUCCESS, negative). gateway_ref is DOKU's original request id of the payment,
+  # as in `doku`; external_id the document's name; payout_ref only on payout rows (bank name and last 4 digits only).
+  - name: entry_posted
+    label: {id: Gerakan dana DOKU, en: DOKU money movement}
+    via: webhook
+    verify:
+      signature:
+        header: X-Rangka-Signature
+        prefix: sha256=
+        alg: hmac-sha256
+        key: auth.webhook_key
+    emit:
+      entry_key: entry_key
+      kind: kind
+      amount: amount
+      gateway_ref: gateway_ref
+      external_id: external_id
+      method: method
+      occurred_at: occurred_at
+      payout_ref: payout_ref
+      note: note
+actions:
+  # A DOKU Checkout payment page for one document (sales invoice or POS receipt), QRIS by default.
+  - name: create_payment
+    label: {id: Buat pembayaran DOKU, en: Create a DOKU payment}
+    request:
+      method: POST
+      url: https://{auth.api_host}/checkout/v1/payment
+      body:
+        order:
+          amount: '{input.amount}'
+          invoice_number: '{input.external_id}'
+          currency: IDR
+          callback_url: '{input.return_url}'
+        payment:
+          payment_due_date: '{input.expires_in}'
+          payment_method_types: ['{input.method}']
+    input:
+      - {name: external_id, type: data, required: true, help: {id: 'Nama dokumen (faktur penjualan atau struk kasir, maks 64 karakter), kembali sebagai external_id'}}
+      - {name: amount, type: currency, required: true, help: {id: Rupiah utuh}}
+      - {name: method, type: data, default: "'QRIS'", help: {id: 'Saluran DOKU yang ditawarkan, misalnya QRIS'}}
+      # a payment page expires (expires_in): a new page for the same document and amount is the next attempt, so it
+      # is not taken for a repeat of the first call
+      - {name: attempt, type: int, default: '1', help: {id: 'Naikkan untuk membuat halaman bayar baru setelah yang lama kedaluwarsa'}}
+      - {name: expires_in, type: int, default: '15', help: {id: Menit}}
+      - {name: return_url, type: data}
+    output:
+      payment_url: response.payment.url
+      expires_at: response.payment.expired_date
+      external_id: response.order.invoice_number
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+    idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
+  # The status DOKU holds for one document's payment (its latest attempt). Read-only; money is recorded from
+  # entry_posted, never from this answer.
+  - name: get_payment
+    label: {id: Cek pembayaran DOKU, en: Check a DOKU payment}
+    request:
+      method: GET
+      url: https://{auth.api_host}/orders/v1/status/{input.external_id}
+    input:
+      - {name: external_id, type: data, required: true}
+    output:
+      status: transaction.status
+      paid_amount: order.amount
+      gateway_ref: transaction.original_request_id
+      channel: channel.id
+    retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  rate: per DOKU brand
+  note: {id: 'Akun DOKU dibuka Rangka Cloud per bisnis. Biaya dipotong dari pencairan; MDR QRIS mengikuti BI', en: 'Rangka Cloud opens one DOKU account per business. Fees are deducted from settlement; QRIS MDR follows BI'}

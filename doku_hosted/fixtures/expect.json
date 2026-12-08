@@ -1,0 +1,33 @@
+{
+  "create_payment.json": {
+    "payment_url": "https://sandbox.doku.com/checkout-link-v2/tok-contoh-0031",
+    "expires_at": "20261208103000",
+    "external_id": "STRK-KPI-2612-00031"
+  },
+  "get_payment.json": {
+    "status": "SUCCESS",
+    "paid_amount": 150000,
+    "gateway_ref": "5d0c7a2e-1b3f-4c8d-9e6a-7f8091a2b3c4",
+    "channel": "QRIS"
+  },
+  "entry_posted.json": {
+    "entry_key": "doku:9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d:capture",
+    "kind": "capture",
+    "amount": 150000,
+    "gateway_ref": "5d0c7a2e-1b3f-4c8d-9e6a-7f8091a2b3c4",
+    "external_id": "STRK-KPI-2612-00031",
+    "method": "qris",
+    "payout_ref": ""
+  },
+  "entry_posted_refund.json": {
+    "kind": "refund",
+    "amount": -50000,
+    "gateway_ref": "5d0c7a2e-1b3f-4c8d-9e6a-7f8091a2b3c4"
+  },
+  "entry_posted_va.json": {
+    "kind": "capture",
+    "amount": 2750000,
+    "external_id": "INV/TC/26/0042",
+    "method": "va"
+  }
+}
