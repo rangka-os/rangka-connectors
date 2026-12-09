@@ -26,7 +26,9 @@ import yaml
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "doku_hosted", "mock"))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
 import doku_hosted_mock as m  # noqa: E402
+from check_fixtures import PATH, MISSING, evaluate, resolve  # noqa: E402
 
 SPEC = yaml.safe_load(open(os.path.join(ROOT, "doku_hosted", "connector.rk")))
 DOKU = yaml.safe_load(open(os.path.join(ROOT, "doku", "connector.rk")))
@@ -142,13 +144,17 @@ def call(method, url, headers=None, body=None):
 
 
 def output(act, answer):
-    """output: over the answer's top-level fields (response is the whole answer), field paths only."""
+    """output: each mapping over the answer's top-level fields (response is the whole answer unless the answer has its
+    own response field), a field path or an expression; a missing field or a failed expression is null, as the
+    kernel maps it."""
     out = {}
-    for k, path in act["output"].items():
-        cur = answer if path.split(".")[0] in answer else {"response": answer}
-        for part in path.split("."):
-            cur = cur.get(part) if isinstance(cur, dict) else None
-        out[k] = cur
+    for k, src in act["output"].items():
+        src = str(src)
+        try:
+            v = resolve(answer if src.split(".")[0] in answer else {"response": answer}, src) if PATH.match(src) else evaluate(src, answer)
+        except (KeyError, ValueError, TypeError, IndexError):
+            v = None
+        out[k] = None if v is MISSING else v
     return out
 
 
@@ -202,13 +208,16 @@ def main():
     # create_payment from the manifest, QRIS by default.
     status, out, spec, full, hdr = act("create_payment", {"external_id": "INV/TC/26/0031", "amount": 150000, "return_url": "https://kopi.contoh/selesai"})
     res = output(spec, out)
-    check("create_payment answers a payment page", status == 200 and res["payment_url"] and res["expires_at"] and res["external_id"] == "INV/TC/26/0031", (status, out))
+    check("create_payment answers a payment page", status == 200 and res["payment_url"] and res["external_id"] == "INV/TC/26/0031", (status, out))
+    exp = out["response"]["payment"]["expired_date"]
+    check("expires_at is DOKU's expired_date (yyyyMMddHHmmss, UTC+7) as RFC 3339 with +07:00",
+          res["expires_at"] == f"{exp[:4]}-{exp[4:6]}-{exp[6:8]}T{exp[8:10]}:{exp[10:12]}:{exp[12:]}+07:00", (exp, res["expires_at"]))
     sent = json.loads(state.calls[-1]["body"])
     check("defaults: QRIS, 15 minutes, attempt 1", sent["payment"] == {"payment_due_date": 15, "payment_method_types": ["QRIS"]} and full["attempt"] == 1, sent)
     check("the body carries the invoice, the amount as a number, IDR and the return url",
           sent["order"] == {"amount": 150000, "invoice_number": "INV/TC/26/0031", "currency": "IDR", "callback_url": "https://kopi.contoh/selesai"}, sent)
     check("the Signature never reaches /calls", all(c["headers"].get("Signature") in (None, "REDACTED") for c in state.calls))
-    gateway_ref = hdr["Request-Id"]
+    gateway_ref = "INV/TC/26/0031"  # QRIS: no original_request_id, so the invoice number
     tok = out["response"]["payment"]["token_id"]
     status, out, *_ = act("create_payment", {"external_id": "INV/TC/26/0032", "amount": 20000})
     check("without return_url the key is left out", status == 200 and "callback_url" not in json.loads(state.calls[-1]["body"])["order"], state.calls[-1]["body"])
@@ -225,8 +234,9 @@ def main():
           method == "GET" and body is None and url.endswith("/orders/v1/status/INV%2FTC%2F26%2F0031"), (method, url, body))
     status, out, spec, _, _ = act("get_payment", {"external_id": "INV/TC/26/0031"})
     res = output(spec, out)
-    check("get_payment before payment: PENDING, the Checkout's request id as gateway_ref",
-          status == 200 and res == {"status": "PENDING", "paid_amount": 150000, "gateway_ref": gateway_ref, "channel": "QRIS"}, (status, out))
+    check("get_payment of a fresh page: PENDING with ORDER_GENERATED is pending, not paid and not an error",
+          status == 200 and res == {"status": "PENDING", "order_status": "ORDER_GENERATED", "paid": False, "state": "pending",
+                                    "paid_amount": 150000, "gateway_ref": gateway_ref, "channel": ""}, (status, out, res))
     check("its Request-Target is the escaped path", state.calls[-1]["path"] == "/orders/v1/status/INV%2FTC%2F26%2F0031", state.calls[-1])
     status, out, *_ = act("get_payment", {"external_id": "INV/TC/26/0031"}, a=other)
     check("another brand cannot read this brand's payment (404)", status == 404, (status, out))
@@ -237,30 +247,44 @@ def main():
     status, out = call("POST", f"{base}/simulate/pay/{tok}")
     check("a payment posts a capture the receiver verifies", status == 200 and out["hook_status"] == 200 and len(got) == 1, (status, out))
     e = got[-1] if got else {}
-    check("capture: + amount, gateway_ref = Checkout request id, external_id = invoice, method qris",
+    check("capture: + amount, gateway_ref = invoice (QRIS has no request id), external_id = invoice, method qris",
           e.get("kind") == "capture" and e.get("amount") == 150000 and e.get("gateway_ref") == gateway_ref
           and e.get("external_id") == "INV/TC/26/0031" and e.get("method") == "qris", e)
-    check("entry_key is doku:<Request-Id>:capture", bool(re.fullmatch(r"doku:[0-9a-f-]{36}:capture", e.get("entry_key", ""))), e)
+    check("entry_key is doku:<invoice_number>:capture", e.get("entry_key") == "doku:INV/TC/26/0031:capture", e)
     check("occurred_at carries an offset", bool(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+07:00", e.get("occurred_at", ""))), e)
     status, out, spec, _, _ = act("get_payment", {"external_id": "INV/TC/26/0031"})
-    check("get_payment after payment: SUCCESS", output(spec, out)["status"] == "SUCCESS", out)
+    res = output(spec, out)
+    check("get_payment after a QRIS payment: SUCCESS, paid, channel QRIS_DOKU, amount from \"150000.00\", gateway_ref the invoice",
+          res == {"status": "SUCCESS", "order_status": "ORDER_GENERATED", "paid": True, "state": "paid", "paid_amount": 150000,
+                  "gateway_ref": gateway_ref, "channel": "QRIS_DOKU"}, (out, res))
     status, out = call("POST", f"{base}/simulate/pay/{tok}")
     check("the same payment twice posts nothing more (409)", status == 409 and len(got) == 1, (status, out))
 
-    # A refund: negative, the same gateway_ref.
+    # A refund: negative, the invoice as gateway_ref, keyed on its Back Office refund id.
     status, out = call("POST", f"{base}/simulate/refund/{tok}?amount=50000")
     r = got[-1]
-    check("a refund posts a refund entry, amount negative, same gateway_ref and document",
-          out.get("hook_status") == 200 and r["kind"] == "refund" and r["amount"] == -50000 and r["gateway_ref"] == gateway_ref
-          and r["external_id"] == "INV/TC/26/0031" and r["entry_key"].endswith(":refund") and r["entry_key"] != e["entry_key"], r)
-    status, out = call("POST", f"{base}/simulate/refund/{tok}?amount=999999")
-    check("a refund above the payment is refused", status == 400, (status, out))
+    check("a refund posts a refund entry, amount negative, gateway_ref and document the invoice",
+          out.get("hook_status") == 200 and r["kind"] == "refund" and r["amount"] == -50000 and r["gateway_ref"] == "INV/TC/26/0031"
+          and r["external_id"] == "INV/TC/26/0031", r)
+    check("refund entry_key is doku:<invoice_number>:refund:<BO id>", r["entry_key"] == f"doku:INV/TC/26/0031:refund:{out.get('refund_id')}"
+          and out.get("refund_id", "").startswith("BO-"), (r, out))
+    status, out, spec, _, _ = act("get_payment", {"external_id": "INV/TC/26/0031"})
+    res = output(spec, out)
+    check("get_payment after a partial refund: PARTIAL_REFUNDED, refunded, not paid", res["status"] == "PARTIAL_REFUNDED"
+          and res["state"] == "refunded" and res["paid"] is False, res)
+    status, out = call("POST", f"{base}/simulate/refund/{tok}?amount=100001")
+    check("a refund above what is left is refused", status == 400, (status, out))
+    status, out = call("POST", f"{base}/simulate/refund/{tok}")
+    r2 = got[-1]
+    check("a second partial refund has its own BO id and entry_key", r2["amount"] == -100000 and r2["entry_key"] != r["entry_key"]
+          and r2["entry_key"].startswith("doku:INV/TC/26/0031:refund:BO-"), r2)
 
     # A VA payment of the other brand.
-    status, out, *_ = act("create_payment", {"external_id": "INV/TC/26/0042", "amount": 2750000, "method": "VIRTUAL_ACCOUNT_BCA"}, a=other)
+    status, out, _, _, vhdr = act("create_payment", {"external_id": "INV/TC/26/0042", "amount": 2750000, "method": "VIRTUAL_ACCOUNT_BCA"}, a=other)
     check("the other brand's own key works for its own brand", status == 200, (status, out))
     call("POST", f"{base}/simulate/pay/{out['response']['payment']['token_id']}")
-    check("a VA payment is method va", got[-1]["method"] == "va" and got[-1]["amount"] == 2750000, got[-1])
+    check("a VA payment is method va, gateway_ref its original_request_id", got[-1]["method"] == "va" and got[-1]["amount"] == 2750000
+          and got[-1]["gateway_ref"] == vhdr["Request-Id"] and got[-1]["entry_key"] == "doku:INV/TC/26/0042:capture", got[-1])
 
     # Later kinds, through /simulate/entry: the signs are the contract's.
     status, out = call("POST", f"{base}/simulate/entry", body={"kind": "payout", "amount": -1000000, "payout_ref": "BCA ****1234"})

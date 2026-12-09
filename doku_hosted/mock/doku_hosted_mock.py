@@ -16,21 +16,25 @@ Stdlib only. What it does:
 - POST /checkout/v1/payment  DOKU Checkout: Client-Id must be a known brand and Signature (HMACSHA256= + base64
   HMAC-SHA256 with that brand's key over Client-Id, Request-Id, Request-Timestamp, Request-Target and Digest lines)
   must match, else 401 invalid_signature. Answers response.payment.url, token_id, expired_date and
-  response.order.invoice_number. The Request-Id becomes the payment's original_request_id (gateway_ref).
+  response.order.invoice_number. A page for any method but QRIS keeps the Request-Id as its original_request_id.
 - GET  /orders/v1/status/<invoice>  DOKU's order status for that brand's latest payment of the invoice: the same
-  signature without the Digest line, over the path as sent (an invoice with / arrives as %2F). Answers order,
-  transaction (status PENDING, SUCCESS or FAILED; original_request_id), service, acquirer and channel. A payment of
-  another brand is 404, as is an unknown invoice.
+  signature without the Digest line, over the path as sent (an invoice with / arrives as %2F). As DOKU answers for
+  accounts from December 2024: a fresh page is order.status ORDER_GENERATED with transaction.status PENDING and an empty
+  channel (not 404); then SUCCESS, PARTIAL_REFUNDED or REFUNDED. QRIS carries no original_request_id and the amount as
+  a decimal ("150000.00"). A payment of another brand is 404, as is an unknown invoice.
 - POST /simulate/pay/<token>[?channel=VIRTUAL_ACCOUNT_BCA]  the payment succeeds and the host posts a `capture`
   entry (amount +), signed with X-Rangka-Signature: sha256=<hex HMAC-SHA256 with the webhook key>.
-- POST /simulate/refund/<token>[?amount=N]  a refund of a paid payment (all, or N): a `refund` entry, amount negative.
-- POST /simulate/entry {kind, amount, gateway_ref, external_id, method, payout_ref, note}  any entry of the contract's
+- POST /simulate/refund/<token>[?amount=N]  a refund of what is left of a paid payment (all, or N): a `refund` entry,
+  amount negative, keyed on a new Back Office refund id (BO-...) as DOKU's refund notification carries it.
+- POST /simulate/entry {kind, amount, gateway_ref, external_id, method, payout_ref, note, entry_key}  any entry of the contract's
   kinds (fee, payout and the rest come in a later phase; this lets a flow be tried with them now).
 - POST /simulate/redeliver[?key=<other>]  the last entry again, the same bytes (the host retries an entry that got no
   2xx), optionally signed with another key to test the receiver's check.
 - GET  /calls  every request it received (Signature headers redacted), for tests. GET /entries. GET /healthz.
 
-entry_key is doku:<the DOKU notification's Request-Id>:<kind>, as Rangka Cloud makes it: stable across retries.
+entry_key is what Rangka Cloud makes, never from DOKU's notification Request-Id: doku:<invoice_number>:capture and
+doku:<invoice_number>:refund:<BO id>. gateway_ref is the payment's original_request_id, else the invoice number (QRIS
+sends none); a refund's gateway_ref is always the invoice number.
 """
 from __future__ import annotations
 
@@ -77,12 +81,20 @@ def sign_event(key: str, body: bytes) -> str:
 
 
 def method_of(channel: str) -> str:
-    """The entry's method from DOKU's channel, as rangka-apps payment_from_doku maps it."""
-    if channel == "QRIS":
+    """The entry's method from DOKU's channel: qris for QRIS_DOKU (any channel starting QRIS), va for VIRTUAL_ACCOUNT_*."""
+    if channel.startswith("QRIS"):
         return "qris"
     if channel.startswith("VIRTUAL_ACCOUNT"):
         return "va"
     return "other"
+
+
+def service_of(channel: str) -> str:
+    if channel.startswith("QRIS"):
+        return "QRIS"
+    if channel.startswith("VIRTUAL_ACCOUNT"):
+        return "VIRTUAL_ACCOUNT"
+    return channel
 
 
 class State:
@@ -91,7 +103,8 @@ class State:
             if not is_dummy(k):
                 raise ValueError("dummy keys only (a part dummy or test, e.g. SK-test-dummy-brand)")
         self.brands, self.webhook_key, self.hook_url = dict(brands), webhook_key, hook_url
-        self.payments = {}   # token -> {brand, invoice_number, amount, request_id, status, channel, paid_at}
+        self.payments = {}   # token -> {brand, invoice_number, amount, request_id, status, channel, paid_at, refunded}
+        self.bo = 34200      # the next Back Office refund id (BO-...)
         self.entries = []    # every entry posted, with the hook's answer
         self.last = None     # (body bytes) of the last entry, for redelivery
         self.calls = []
@@ -120,13 +133,21 @@ def post_entry(state: State, entry: dict | None = None, body: bytes | None = Non
     return code
 
 
-def entry(kind: str, amount: int, p: dict | None = None, **extra) -> dict:
+def gateway_ref(p: dict) -> str:
+    """The payment's identity: original_request_id when DOKU sends one (not for QRIS), else the invoice number."""
+    return p.get("request_id") or p.get("invoice_number", "")
+
+
+def entry(kind: str, amount: int, p: dict | None = None, refund_id: str | None = None, **extra) -> dict:
     p = p or {}
+    inv = p.get("invoice_number", "")
+    key = f"doku:{inv}:capture" if kind == "capture" else (f"doku:{inv}:refund:{refund_id}" if kind == "refund" and refund_id
+                                                           else f"doku:{inv or uuid.uuid4()}:{kind}:{uuid.uuid4()}")
     out = {
-        "entry_key": f"doku:{uuid.uuid4()}:{kind}",
+        "entry_key": key,
         "kind": kind,
         "amount": int(amount),
-        "gateway_ref": p.get("request_id", ""),
+        "gateway_ref": inv if kind == "refund" else gateway_ref(p),
         "external_id": p.get("invoice_number", ""),
         "method": method_of(p.get("channel", "QRIS")),
         "occurred_at": datetime.now(WIB).isoformat(timespec="seconds"),
@@ -190,13 +211,18 @@ def handler(state: State):
                 if not mine:
                     return self.send(404, {"error": {"code": "not_found", "message": "Order not found"}})
                 p = mine[-1]
+                ch = p["channel"] if p["status"] != "PENDING" else ""
+                qris = ch.startswith("QRIS") or (not ch and p["types"][0] == "QRIS")
+                tx = {"status": p["status"], "date": p.get("paid_at") or p["created_at"]}
+                if p["request_id"]:
+                    tx["original_request_id"] = p["request_id"]
                 return self.send(200, {
-                    "order": {"invoice_number": p["invoice_number"], "amount": p["amount"]},
-                    "transaction": {"status": p["status"], "date": p.get("paid_at") or p["created_at"],
-                                    "original_request_id": p["request_id"]},
-                    "service": {"id": "QRIS" if p["channel"] == "QRIS" else "VIRTUAL_ACCOUNT"},
-                    "acquirer": {"id": "QRIS" if p["channel"] == "QRIS" else p["channel"].rsplit("_", 1)[-1]},
-                    "channel": {"id": p["channel"]}})
+                    "order": {"invoice_number": p["invoice_number"], "amount": f"{p['amount']}.00" if qris else p["amount"],
+                              "status": "ORDER_GENERATED"},
+                    "transaction": tx,
+                    "service": {"id": service_of(ch)},
+                    "acquirer": {"id": ("DOKU" if ch.startswith("QRIS") else ch.rsplit("_", 1)[-1]) if ch else ""},
+                    "channel": {"id": ch}})
             self.send(404, {"error": {"code": "not_found"}})
 
         def do_POST(self):
@@ -219,9 +245,12 @@ def handler(state: State):
                 due = int(pay.get("payment_due_date") or 60)
                 tok = "tok-" + uuid.uuid4().hex[:12]
                 with state.lock:
-                    state.payments[tok] = {"brand": brand, "invoice_number": invoice, "amount": amount,
-                                           "request_id": self.headers.get("Request-Id"), "status": "PENDING",
-                                           "channel": types[0], "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+                    # QRIS notifications carry no original_request_id: only other methods keep the Request-Id
+                    state.payments[tok] = {"brand": brand, "invoice_number": invoice, "amount": amount, "types": types,
+                                           "request_id": None if types[0] == "QRIS" else self.headers.get("Request-Id"),
+                                           "status": "PENDING", "refunded": 0,
+                                           "channel": "QRIS_DOKU" if types[0] == "QRIS" else types[0],
+                                           "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
                 expires = (datetime.now(WIB) + timedelta(minutes=due)).strftime("%Y%m%d%H%M%S")
                 host = self.headers.get("Host", "127.0.0.1")
                 return self.send(200, {"message": ["SUCCESS"], "response": {
@@ -233,21 +262,32 @@ def handler(state: State):
                 p = state.payments.get(u.path.rsplit("/", 1)[-1])
                 if not p:
                     return self.send(404, {"error": {"code": "not_found"}})
-                if p["status"] == "SUCCESS":
+                if p["status"] != "PENDING":
                     return self.send(409, {"error": {"code": "already_paid"}})
                 p["channel"] = q.get("channel", [p["channel"]])[0]
+                if p["channel"].startswith("QRIS"):
+                    p["request_id"] = None
                 p["status"], p["paid_at"] = "SUCCESS", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                 code = post_entry(state, entry("capture", p["amount"], p))
                 return self.send(200, {"hook_status": code})
             if u.path.startswith("/simulate/refund/"):
                 p = state.payments.get(u.path.rsplit("/", 1)[-1])
-                if not p or p["status"] != "SUCCESS":
+                if not p or p["status"] not in ("SUCCESS", "PARTIAL_REFUNDED"):
                     return self.send(404, {"error": {"code": "not_paid"}})
-                amount = int(q.get("amount", [str(p["amount"])])[0])
-                if amount <= 0 or amount > p["amount"]:
+                left = p["amount"] - p["refunded"]
+                try:
+                    amount = int(q.get("amount", [str(left)])[0])
+                except ValueError:
                     return self.send(400, {"error": {"code": "invalid_amount"}})
-                code = post_entry(state, entry("refund", -amount, p))
-                return self.send(200, {"hook_status": code, "amount": -amount})
+                if amount <= 0 or amount > left:
+                    return self.send(400, {"error": {"code": "invalid_amount"}})
+                with state.lock:
+                    state.bo += 1
+                    bo = f"BO-{state.bo}"
+                    p["refunded"] += amount
+                    p["status"] = "REFUNDED" if p["refunded"] == p["amount"] else "PARTIAL_REFUNDED"
+                code = post_entry(state, entry("refund", -amount, p, refund_id=bo))
+                return self.send(200, {"hook_status": code, "amount": -amount, "refund_id": bo})
             if u.path == "/simulate/entry":
                 try:
                     b = json.loads(raw or b"{}")
@@ -257,7 +297,7 @@ def handler(state: State):
                 if kind not in KINDS or (KINDS[kind] and amount * KINDS[kind] <= 0):
                     return self.send(400, {"error": {"code": "invalid_kind_or_sign"}})
                 p = {"request_id": b.get("gateway_ref", ""), "invoice_number": b.get("external_id", ""), "channel": "OTHER"}
-                e = entry(kind, amount, p, payout_ref=b.get("payout_ref"), note=b.get("note"))
+                e = entry(kind, amount, p, payout_ref=b.get("payout_ref"), note=b.get("note"), entry_key=b.get("entry_key"))
                 if "method" in b:
                     e["method"] = b["method"]
                 return self.send(200, {"hook_status": post_entry(state, e)})

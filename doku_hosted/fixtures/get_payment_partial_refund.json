@@ -1,0 +1,5 @@
+{"order": {"invoice_number": "cybersource_authorize_visa_off_us_014", "amount": 1000, "currency": "IDR"},
+ "transaction": {"status": "PARTIAL_REFUNDED", "type": "PARTIAL_REFUND", "date": "2025-08-14T08:12:35Z",
+                 "original_request_id": "BO-796109", "amount": "500"},
+ "service": {"id": "CREDIT_CARD"}, "acquirer": {"id": "BNI"}, "channel": {"id": "CREDIT_CARD"},
+ "refund": {"amount": "500"}}

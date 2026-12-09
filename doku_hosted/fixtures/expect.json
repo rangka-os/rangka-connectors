@@ -1,30 +1,67 @@
 {
   "create_payment.json": {
     "payment_url": "https://sandbox.doku.com/checkout-link-v2/tok-contoh-0031",
-    "expires_at": "20261208103000",
+    "expires_at": "2026-12-08T10:30:00+07:00",
     "external_id": "STRK-KPI-2612-00031"
   },
   "get_payment.json": {
     "status": "SUCCESS",
+    "order_status": null,
+    "paid": true,
+    "state": "paid",
     "paid_amount": 150000,
     "gateway_ref": "5d0c7a2e-1b3f-4c8d-9e6a-7f8091a2b3c4",
     "channel": "QRIS"
   },
+  "get_payment_qris.json": {
+    "status": "SUCCESS",
+    "order_status": "ORDER_GENERATED",
+    "paid": true,
+    "state": "paid",
+    "paid_amount": 150000,
+    "gateway_ref": "STRK-KPI-2612-00031",
+    "channel": "QRIS_DOKU"
+  },
+  "get_payment_order_generated.json": {
+    "status": "PENDING",
+    "order_status": "ORDER_GENERATED",
+    "paid": false,
+    "state": "pending",
+    "paid_amount": 120000,
+    "gateway_ref": "3719",
+    "channel": ""
+  },
+  "get_payment_after_channel.json": {
+    "status": "PENDING",
+    "order_status": "ORDER_GENERATED",
+    "paid": false,
+    "state": "pending",
+    "paid_amount": 120000,
+    "channel": "JENIUS_PAY"
+  },
+  "get_payment_partial_refund.json": {
+    "status": "PARTIAL_REFUNDED",
+    "paid": false,
+    "state": "refunded",
+    "gateway_ref": "cybersource_authorize_visa_off_us_014"
+  },
   "entry_posted.json": {
-    "entry_key": "doku:9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d:capture",
+    "entry_key": "doku:STRK-KPI-2612-00031:capture",
     "kind": "capture",
     "amount": 150000,
-    "gateway_ref": "5d0c7a2e-1b3f-4c8d-9e6a-7f8091a2b3c4",
+    "gateway_ref": "STRK-KPI-2612-00031",
     "external_id": "STRK-KPI-2612-00031",
     "method": "qris",
     "payout_ref": ""
   },
   "entry_posted_refund.json": {
+    "entry_key": "doku:STRK-KPI-2612-00031:refund:BO-34204",
     "kind": "refund",
     "amount": -50000,
-    "gateway_ref": "5d0c7a2e-1b3f-4c8d-9e6a-7f8091a2b3c4"
+    "gateway_ref": "STRK-KPI-2612-00031"
   },
   "entry_posted_va.json": {
+    "entry_key": "doku:INV/TC/26/0042:capture",
     "kind": "capture",
     "amount": 2750000,
     "external_id": "INV/TC/26/0042",

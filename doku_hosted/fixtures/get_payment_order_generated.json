@@ -1,0 +1,3 @@
+{"order": {"invoice_number": "INV-5489910000093492", "amount": 120000, "status": "ORDER_GENERATED", "date": "2025-07-09T02:58:30Z"},
+ "transaction": {"status": "PENDING", "date": "2025-07-09T02:58:30Z", "original_request_id": "3719"},
+ "service": {"id": ""}, "acquirer": {"id": ""}, "channel": {"id": ""}}

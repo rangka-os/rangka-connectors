@@ -1,0 +1,3 @@
+{"order": {"invoice_number": "STRK-KPI-2612-00031", "amount": "150000.00", "status": "ORDER_GENERATED"},
+ "transaction": {"status": "SUCCESS", "date": "2026-12-08T03:15:00Z"},
+ "service": {"id": "QRIS"}, "acquirer": {"id": "DOKU"}, "channel": {"id": "QRIS_DOKU"}}

@@ -9,14 +9,16 @@
 #   does not relay payment calls. What the kernel holds works for this brand only; Rangka's DOKU partner credentials
 #   never enter a tenant kernel, which its company controls.
 # - Events come from the host, not from DOKU: DOKU notifies the Cloud for every brand, the Cloud verifies the DOKU
-#   signature with that brand's shared_key, dedupes on DOKU's Request-Id and posts one ledger entry to entry_posted,
-#   signed over the raw body with this business's own webhook_key (X-Rangka-Signature, as rangka_whatsapp). One
-#   trigger then carries captures and refunds now, and fees and payouts later, in one shape for the `payments` ledger.
+#   signature with that brand's shared_key, drops a repeated DOKU Request-Id (this only saves work; the entry_key
+#   does not depend on it) and posts one ledger entry to entry_posted, signed over the raw body with this business's
+#   own webhook_key (X-Rangka-Signature, as rangka_whatsapp). One trigger then carries captures and refunds now, and
+#   fees and payouts later, in one shape for the `payments` ledger.
 # - No payout action and no destination field: the kernel cannot start a payout, choose where money goes or name a
 #   refund destination. DOKU settles to the business's verified bank account on its own schedule.
 # - refund, get_statement, get_balance and the daily `statement` poll are not here yet: whether DOKU offers them per
 #   brand is contract 0063 Open 2. Only DOKU Checkout and order status are used, both documented per brand.
-# README.md has the entry kinds and signs; fixtures/ are synthetic.
+# README.md has the entry kinds and signs and the DOKU doc pages these rules come from; fixtures/ hold DOKU's own
+# status samples (get_payment_order_generated, _after_channel, _partial_refund) next to synthetic ones.
 name: doku_hosted
 label: {id: Pembayaran dari Rangka Cloud (DOKU), en: Payments from Rangka Cloud (DOKU)}
 summary:
@@ -65,10 +67,14 @@ auth:
       - 'Digest:{request.digest}'
 triggers:
   # One ledger entry for this business (the `payments` module's gateway_entry). entry_key is unique and stable across
-  # the host's retries (doku:<DOKU notification Request-Id>:<kind>); amount is whole rupiah, signed by its effect on
-  # the unsettled balance (+ capture, payout_returned; − refund, fee, chargeback, payout). Phase 1 sends capture (DOKU
-  # SALE SUCCESS) and refund (DOKU REFUND SUCCESS, negative). gateway_ref is DOKU's original request id of the payment,
-  # as in `doku`; external_id the document's name; payout_ref only on payout rows (bank name and last 4 digits only).
+  # the host's retries and never depends on DOKU's notification Request-Id (DOKU does not say whether a retry reuses
+  # it): doku:<invoice_number>:capture, doku:<invoice_number>:refund:<refund id> (DOKU's BO-... id, else refund.id,
+  # else the notification's Request-Id). amount is whole rupiah, signed by its effect on the unsettled balance
+  # (+ capture, payout_returned; − refund, fee, chargeback, payout). Phase 1 sends capture (DOKU status SUCCESS with no
+  # type or SALE) and refund (status REFUNDED, PARTIAL_REFUNDED or VOIDED, negative). gateway_ref is the payment's
+  # identity, as in `doku`: original_request_id, else the invoice number (QRIS sends none; a refund always has the
+  # invoice number, since its original_request_id is the BO refund id); external_id the document's name; payout_ref
+  # only on payout rows (bank name and last 4 digits only).
   - name: entry_posted
     label: {id: Gerakan dana DOKU, en: DOKU money movement}
     via: webhook
@@ -115,12 +121,15 @@ actions:
       - {name: return_url, type: data}
     output:
       payment_url: response.payment.url
-      expires_at: response.payment.expired_date
+      # DOKU's response.payment.expired_date is yyyyMMddHHmmss in UTC+7 (20261208103000): as RFC 3339 with +07:00
+      expires_at: "response.payment.expired_date.matches('^[0-9]{14}$') ? string(int(response.payment.expired_date) / 10000000000) + '-' + ((int(response.payment.expired_date) / 100000000 % 100) < 10 ? '0' : '') + string(int(response.payment.expired_date) / 100000000 % 100) + '-' + ((int(response.payment.expired_date) / 1000000 % 100) < 10 ? '0' : '') + string(int(response.payment.expired_date) / 1000000 % 100) + 'T' + ((int(response.payment.expired_date) / 10000 % 100) < 10 ? '0' : '') + string(int(response.payment.expired_date) / 10000 % 100) + ':' + ((int(response.payment.expired_date) / 100 % 100) < 10 ? '0' : '') + string(int(response.payment.expired_date) / 100 % 100) + ':' + ((int(response.payment.expired_date) % 100) < 10 ? '0' : '') + string(int(response.payment.expired_date) % 100) + '+07:00' : null"
       external_id: response.order.invoice_number
     retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
     idempotency: input.external_id + ':' + string(input.amount) + ':' + string(input.attempt)
   # The status DOKU holds for one document's payment (its latest attempt). Read-only; money is recorded from
-  # entry_posted, never from this answer.
+  # entry_posted, never from this answer. A fresh Checkout order may answer transaction.status PENDING with
+  # order.status ORDER_GENERATED (accounts from December 2024) instead of 404: not paid yet, never an error and never
+  # paid. ORDER_GENERATED stays on the order after it is paid, so only transaction.status says paid.
   - name: get_payment
     label: {id: Cek pembayaran DOKU, en: Check a DOKU payment}
     request:
@@ -129,10 +138,20 @@ actions:
     input:
       - {name: external_id, type: data, required: true}
     output:
+      # DOKU's transaction.status as sent: PENDING, SUCCESS, FAILED, EXPIRED, REFUNDED, PARTIAL_REFUNDED, VOIDED, ...
       status: transaction.status
-      paid_amount: order.amount
-      gateway_ref: transaction.original_request_id
-      channel: channel.id
+      # DOKU's order-level status where the account has it: ORDER_GENERATED, ORDER_EXPIRED, ORDER_RECOVERED; else null
+      order_status: "'status' in order ? order.status : null"
+      # paid: SUCCESS with no type or SALE, the capture rule of entry_posted
+      paid: "transaction.status == 'SUCCESS' && (!('type' in transaction) || transaction.type == null || transaction.type == '' || transaction.type == 'SALE')"
+      # paid, refunded, expired or pending: PENDING, ORDER_GENERATED, FAILED (Checkout says to ignore it; the payer may
+      # try again on the same page), TIMEOUT and REDIRECT are all pending
+      state: "transaction.status == 'SUCCESS' && (!('type' in transaction) || transaction.type == null || transaction.type == '' || transaction.type == 'SALE') ? 'paid' : ('status' in transaction && transaction.status in ['REFUNDED', 'PARTIAL_REFUNDED', 'FULL_REFUND', 'PARTIAL_REFUND', 'VOIDED', 'VOID'] ? 'refunded' : (transaction.status == 'EXPIRED' || ('status' in order && order.status == 'ORDER_EXPIRED') ? 'expired' : 'pending'))"
+      # whole rupiah (DOKU may answer 120000.0); null for a fraction of a rupiah, never rounded
+      paid_amount: "(double(string(order.amount)) == double(int(double(string(order.amount)))) ? int(double(string(order.amount))) : null)"
+      gateway_ref: "!('status' in transaction && transaction.status in ['REFUNDED', 'PARTIAL_REFUNDED', 'FULL_REFUND', 'PARTIAL_REFUND', 'VOIDED', 'VOID']) && 'original_request_id' in transaction && transaction.original_request_id != null && transaction.original_request_id != '' ? transaction.original_request_id : order.invoice_number"
+      # empty before the payer picks a channel
+      channel: "'channel' in response && 'id' in channel ? channel.id : null"
     retry: {max: 5, backoff: exponential, on: [429, 500, 502, 503]}
 limits:
   rate: per DOKU brand

@@ -1,0 +1,6 @@
+{"order": {"invoice_number": "INV-548991000009310030", "amount": 120000.0, "status": "ORDER_GENERATED"},
+ "transaction": {"status": "PENDING", "date": "2025-07-10T03:00:48Z", "original_request_id": "76392"},
+ "service": {"id": "DIGITAL_BANKING"}, "acquirer": {"id": "BTPN", "name": "Bank Tabungan Pensiunan Nasional"},
+ "channel": {"id": "JENIUS_PAY"},
+ "additional_info": {"origin": {"product": "CHECKOUT", "system": "mid-jokul-checkout-system", "api_format": "JOKUL", "source": "direct"}},
+ "digital_banking_payment": {}}

@@ -2,3 +2,4 @@
 *.log
 .pgtemp*/
 .pgtemp*
+__pycache__/
