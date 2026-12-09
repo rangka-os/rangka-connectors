@@ -1,0 +1,6 @@
+{"order": {"invoice_number": "irminsul_subscription_fee", "amount": 5000},
+ "customer": {"name": "Nahida", "email": "Nahida@dokupayment.com"},
+ "transaction": {"status": "VOIDED", "date": "2026-06-17T11:34:38Z", "original_request_id": "BO-258898"},
+ "service": {"id": "CREDIT_CARD"}, "acquirer": {"id": "BANK_CIMB"}, "channel": {"id": "CREDIT_CARD"},
+ "card_payment": {"masked_card_number": "455633******4805", "response_code": "00",
+                  "response_message": "Transaction Has Been Successfully Void"}}

@@ -1,0 +1,6 @@
+{"order": {"invoice_number": "INV-1779245067", "amount": 1001},
+ "customer": {"name": "Anton Budiman", "email": "anton@doku.com"},
+ "transaction": {"status": "REFUNDED", "date": "2026-05-25T03:05:24Z", "original_request_id": "BO-34204"},
+ "service": {"id": "CREDIT_CARD"}, "acquirer": {"id": "BANK_MANDIRI"}, "channel": {"id": "CREDIT_CARD"},
+ "card_payment": {"masked_card_number": "455633******8800", "approval_code": "078786", "response_code": "00",
+                  "response_message": "Transaction Has Been Successfully Refund"}}

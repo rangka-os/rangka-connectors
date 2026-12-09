@@ -1,0 +1,3 @@
+{"order": {"invoice_number": "INV/TC/26/0013", "amount": 300000},
+ "transaction": {"type": "AUTHORIZE", "status": "SUCCESS", "date": "2026-12-09T06:00:00Z", "original_request_id": "6a1b2c3d-4e5f-4a6b-9c7d-8e9f0a1b2c3d"},
+ "service": {"id": "CREDIT_CARD"}, "acquirer": {"id": "BNI"}, "channel": {"id": "CREDIT_CARD"}}

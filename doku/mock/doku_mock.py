@@ -16,13 +16,24 @@ reports/keputusan-riset/doku-connector.md):
   Request-Id, Request-Timestamp, Request-Target and Digest lines), answers like DOKU Checkout (response.payment.url,
   token_id, expired_date). A bad signature is 401 {"error": {"code": "invalid_signature"}}.
 - GET  /checkout-link-v2/<token>  a small page standing in for DOKU's payment page (QRIS text and a pay button).
-- POST /simulate/pay/<token>[?status=FAILED]  marks the payment and sends the signed HTTP notification to
-  --notify-url, the way DOKU's sandbox simulator does; answers with the notification's status code.
-- POST /simulate/refund/<token>[?amount=N]  a paid payment refunded (all, or N): a notification of transaction.type
-  REFUND, status SUCCESS, same original_request_id, as DOKU sends after a refund from Back Office. Not money in.
-- POST /simulate/notify  body {"invoice_number", "amount", "status", "type"}: a notification for an invoice without
-  Checkout (a static QRIS paid at the counter); type SALE by default, REFUND for a refund.
+- POST /simulate/pay/<token>[?status=FAILED][&channel=QRIS_DOKU|VIRTUAL_ACCOUNT_BCA|CREDIT_CARD]  marks the payment and
+  sends the signed HTTP notification to --notify-url, the way DOKU's sandbox simulator does, in the shape of DOKU's
+  sample for that channel; answers with the notification's status code.
+- POST /simulate/refund/<token>[?amount=N]  a paid payment refunded from Back Office (all, or N), as DOKU's samples
+  show it: no transaction.type, original_request_id DOKU's Back Office refund id (BO-...), not the payment's. A full
+  refund is status REFUNDED with no refund amount (the card refund notification); a partial one PARTIAL_REFUNDED with
+  transaction.amount and refund.amount as texts ("500"; the status API's partial refund). Not money in.
+- POST /simulate/void/<token>  a paid payment voided before settlement: status VOIDED, a BO- id, the whole amount.
+- POST /simulate/notify  body {"invoice_number", "amount", "status", "channel", "original_request_id", "type"}: a
+  notification for an invoice without Checkout (a static QRIS paid at the counter); channel QRIS_DOKU by default, type
+  only when given.
 - GET  /calls  every request it received (for tests).
+
+Shapes, from DOKU's notification samples (developers.doku.com/get-started-with-doku-api/notification/
+http-notification-sample-non-snap): QRIS is service QRIS, acquirer DOKU, channel QRIS_DOKU, no
+transaction.original_request_id, no type, order.amount a decimal ("20000.00"); a virtual account carries
+original_request_id and no type; a card sale carries type SALE and original_request_id. DOKU never sends type REFUND
+with status SUCCESS, so neither does this mock.
 
 The kernel only sends signed requests over https to api-sandbox.doku.com or api.doku.com (rangka-os contract 0017
 §5), so a local kernel never calls this mock: the mock is the payer's side. Its Checkout endpoint is what a test calls
@@ -70,24 +81,58 @@ class State:
 
     def __init__(self, client_id, secret, notify_url):
         self.client_id, self.secret, self.notify_url = client_id, secret, notify_url
-        self.payments = {}   # token -> {invoice_number, amount, request_id, status}
+        self.payments = {}   # token -> {invoice_number, amount, request_id, status, channel, refunded}
+        self.bo = 34200      # the next Back Office refund id (BO-...)
         self.calls = []
         self.lock = threading.Lock()
 
 
-def notify(state: State, invoice: str, amount: int, status: str, original_request_id: str, channel="QRIS", type_="SALE") -> int:
+def channel_parts(channel: str) -> tuple[str, str]:
+    """(service.id, acquirer.id) DOKU sends with a channel.id."""
+    if channel.startswith("QRIS"):
+        return "QRIS", "DOKU"
+    if channel.startswith("VIRTUAL_ACCOUNT"):
+        return "VIRTUAL_ACCOUNT", channel.rsplit("_", 1)[-1]
+    if channel == "CREDIT_CARD":
+        return "CREDIT_CARD", "BANK_MANDIRI"
+    return channel, channel
+
+
+def notification(invoice: str, amount: int, status: str, channel: str = "QRIS_DOKU", original_request_id: str | None = None,
+                 type_: str | None = None, extra_tx: dict | None = None, refund: dict | None = None) -> dict:
+    """One notification body in the shape of DOKU's sample for the channel (module docstring)."""
+    service, acquirer = channel_parts(channel)
+    tx = {"status": status, "date": now_utc()}
+    if type_:
+        tx["type"] = type_
+    if original_request_id:
+        tx["original_request_id"] = original_request_id
+    tx.update(extra_tx or {})
+    body = {"service": {"id": service}, "acquirer": {"id": acquirer}, "channel": {"id": channel},
+            # QRIS sends the amount as a decimal (20000.00); the other samples as a whole number
+            "order": {"invoice_number": invoice, "amount": f"{amount}.00" if service == "QRIS" else amount},
+            "transaction": tx,
+            "additional_info": {"origin": {"product": "QRIS" if service == "QRIS" else "CHECKOUT", "source": "doku-mock"}}}
+    if refund:
+        body["refund"] = refund
+    return body
+
+
+def payment_notification(p: dict, status: str) -> dict:
+    """The notification of a Checkout payment: QRIS without original_request_id, a card with type SALE."""
+    ch = p["channel"]
+    rid = None if ch.startswith("QRIS") else p["request_id"]
+    return notification(p["invoice_number"], p["amount"], status, ch, rid, "SALE" if ch == "CREDIT_CARD" else None)
+
+
+def notify(state: State, body: dict) -> int:
     """Send one signed notification to the notify URL, as DOKU does; returns the HTTP status (0 when unreachable)."""
-    body = json.dumps({
-        "order": {"invoice_number": invoice, "amount": amount},
-        "transaction": {"type": type_, "status": status, "date": now_utc(), "original_request_id": original_request_id},
-        "service": {"id": "QRIS" if channel == "QRIS" else "VIRTUAL_ACCOUNT"}, "acquirer": {"id": "QRIS"},
-        "channel": {"id": channel}, "additional_info": {"origin": {"product": "CHECKOUT", "source": "doku-mock"}},
-    }, separators=(",", ":")).encode()
+    raw = json.dumps(body, separators=(",", ":")).encode()
     req_id, ts = str(uuid.uuid4()), now_utc()
     target = urllib.parse.urlparse(state.notify_url).path
-    req = urllib.request.Request(state.notify_url, data=body, method="POST", headers={
+    req = urllib.request.Request(state.notify_url, data=raw, method="POST", headers={
         "Content-Type": "application/json", "Client-Id": state.client_id, "Request-Id": req_id, "Request-Timestamp": ts,
-        "Signature": sign_lines(state.secret, state.client_id, req_id, ts, target, body)})
+        "Signature": sign_lines(state.secret, state.client_id, req_id, ts, target, raw)})
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return r.status
@@ -151,7 +196,10 @@ def handler(state: State):
                 tok = "tok-" + uuid.uuid4().hex[:12]
                 due = int(pay.get("payment_due_date") or 60)
                 with state.lock:
-                    state.payments[tok] = {"invoice_number": invoice, "amount": amount, "request_id": h.get("Request-Id"), "status": "PENDING"}
+                    types = pay.get("payment_method_types") or ["QRIS"]
+                    state.payments[tok] = {"invoice_number": invoice, "amount": amount, "request_id": h.get("Request-Id"),
+                                           "status": "PENDING", "refunded": 0,
+                                           "channel": "QRIS_DOKU" if types[0] == "QRIS" else types[0]}
                 host = self.headers.get("Host", "127.0.0.1")
                 expires = (datetime.now(timezone(timedelta(hours=7))) + timedelta(minutes=due)).strftime("%Y%m%d%H%M%S")
                 return self.send(200, {"message": ["SUCCESS"], "response": {
@@ -159,32 +207,50 @@ def handler(state: State):
                     "payment": {"payment_method_types": pay.get("payment_method_types") or ["QRIS"], "payment_due_date": due,
                                 "token_id": tok, "url": f"http://{host}/checkout-link-v2/{tok}", "expired_date": expires},
                     "headers": {"request_id": h.get("Request-Id")}}})
+            q = urllib.parse.parse_qs(u.query)
             if u.path.startswith("/simulate/pay/"):
                 tok = u.path.rsplit("/", 1)[-1]
                 p = state.payments.get(tok)
                 if not p:
                     return self.send(404, {"error": {"code": "not_found"}})
-                status = urllib.parse.parse_qs(u.query).get("status", ["SUCCESS"])[0]
-                p["status"] = status
-                code = notify(state, p["invoice_number"], p["amount"], status, p["request_id"])
+                status = q.get("status", ["SUCCESS"])[0]
+                p["status"], p["channel"] = status, q.get("channel", [p["channel"]])[0]
+                code = notify(state, payment_notification(p, status))
                 return self.send(200, {"notified": code, "status": status})
-            if u.path.startswith("/simulate/refund/"):
+            if u.path.startswith("/simulate/refund/") or u.path.startswith("/simulate/void/"):
                 tok = u.path.rsplit("/", 1)[-1]
                 p = state.payments.get(tok)
                 if not p or p["status"] != "SUCCESS":
                     return self.send(404, {"error": {"code": "not_paid"}})
-                amount = int(urllib.parse.parse_qs(u.query).get("amount", [str(p["amount"])])[0])
-                code = notify(state, p["invoice_number"], amount, "SUCCESS", p["request_id"], type_="REFUND")
-                return self.send(200, {"notified": code, "type": "REFUND", "amount": amount})
+                left = p["amount"] - p["refunded"]
+                void = u.path.startswith("/simulate/void/")
+                try:
+                    amount = left if void else int(q.get("amount", [str(left)])[0])
+                except ValueError:
+                    return self.send(400, {"error": {"code": "invalid_amount"}})
+                if amount <= 0 or amount > left or (void and p["refunded"]):
+                    return self.send(400, {"error": {"code": "invalid_amount"}})
+                with state.lock:
+                    state.bo += 1
+                    bo = f"BO-{state.bo}"
+                    p["refunded"] += amount
+                if void:
+                    body = notification(p["invoice_number"], p["amount"], "VOIDED", p["channel"], bo)
+                elif amount == p["amount"]:
+                    body = notification(p["invoice_number"], p["amount"], "REFUNDED", p["channel"], bo)
+                else:
+                    body = notification(p["invoice_number"], p["amount"], "PARTIAL_REFUNDED", p["channel"], bo,
+                                        extra_tx={"amount": str(amount)}, refund={"amount": str(amount)})
+                code = notify(state, body)
+                return self.send(200, {"notified": code, "status": body["transaction"]["status"], "amount": amount, "refund_id": bo})
             if u.path == "/simulate/notify":
                 try:
                     req = json.loads(raw or b"{}")
-                    code = notify(state, str(req["invoice_number"]), int(req["amount"]), req.get("status", "SUCCESS"),
-                                  req.get("original_request_id") or str(uuid.uuid4()), req.get("channel", "QRIS"),
-                                  req.get("type", "SALE"))
+                    body = notification(str(req["invoice_number"]), int(req["amount"]), req.get("status", "SUCCESS"),
+                                        req.get("channel", "QRIS_DOKU"), req.get("original_request_id"), req.get("type"))
                 except (ValueError, KeyError, TypeError):
                     return self.send(400, {"error": {"code": "invalid_request"}})
-                return self.send(200, {"notified": code})
+                return self.send(200, {"notified": notify(state, body)})
             self.send(404, {"error": {"code": "not_found"}})
     return H
 

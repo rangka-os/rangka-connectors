@@ -1,0 +1,9 @@
+{"service": {"id": "QRIS", "name": "QRIS"},
+ "acquirer": {"id": "DOKU", "name": "DOKU"},
+ "channel": {"id": "QRIS_DOKU", "name": "QRIS-DOKU"},
+ "customer": {"doku_id": "1673637808", "name": "accountsnap_1747637808", "email": "accountsnap_1747637808@gmail.com", "phone": "6281747637808"},
+ "order": {"invoice_number": "5ffa5675bb114404a4e426241cf05be0", "amount": "20000.00"},
+ "emoney_payment": {"account_id": "1673637808", "approval_code": "234604941"},
+ "transaction": {"status": "SUCCESS", "date": "2025-06-20T04:26:26Z"},
+ "additional_info": {"postalCode": "13120", "feeType": "1",
+   "origin": {"product": "QRIS", "system": "snap-adapter", "apiFormat": "SNAP", "source": "DIRECT"}}}

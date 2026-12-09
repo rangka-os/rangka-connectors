@@ -1,0 +1,4 @@
+{"order": {"invoice_number": "INV/TC/26/0012", "amount": 1000},
+ "transaction": {"status": "PARTIAL_REFUNDED", "date": "2026-12-09T05:00:00Z", "original_request_id": "BO-900001", "amount": "250.50"},
+ "service": {"id": "CREDIT_CARD"}, "acquirer": {"id": "BNI"}, "channel": {"id": "CREDIT_CARD"},
+ "refund": {"amount": "250.50"}}

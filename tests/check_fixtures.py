@@ -8,10 +8,10 @@ Needs PyYAML (pip install pyyaml), as the rangka-os validator does.
 For a connector with a fixtures/ folder:
 - a trigger with confirm: has `confirmed` in each fixture, holding exactly the confirm action's outputs;
 - every trigger has at least one fixture (<trigger>.json or <trigger>_<case>.json), every action with an output one
-  (<action>.json, the answer of the API);
+  (<action>.json, the answer of the API; more answers as <action>_<case>.json);
 - every emit / output that is a field path resolves in each of its fixtures (null is allowed: the field is there);
-- an emit that is an expression (comparisons, ||, &&, a ? b : c, text methods, list indexes) is evaluated on the
-  fixture;
+- an emit that is an expression (comparisons, ||, &&, a ? b : c, arithmetic, int/double/string, text methods, list
+  indexes) is evaluated on the fixture, with the kernel's semantics for the functions it uses;
 - fixtures/expect.json pins values per fixture ({"<file>": {"<emit>": value}}); a field pinned to null may be absent;
 - every {input.x}, {auth.x} and settings.x the spec reads is declared (in requests and in a mail connector's mail:);
 - a mail: fetch answer (rangka-os contract 0068) has messages and a cursor, each message every field its trigger emits.
@@ -39,13 +39,64 @@ def resolve(doc, path):
     return cur
 
 
-TOKEN = re.compile(r"\s*(?:(?P<str>'[^']*')|(?P<num>\d+(?:\.\d+)?)|(?P<op>==|!=|>=|<=|\|\||&&|[!?:()\[\],.<>+])|(?P<id>[A-Za-z_][A-Za-z0-9_]*))")
+TOKEN = re.compile(r"\s*(?:(?P<str>'[^']*')|(?P<num>\d+(?:\.\d+)?)|(?P<op>==|!=|>=|<=|\|\||&&|[!?:()\[\],.<>+\-*/%])|(?P<id>[A-Za-z_][A-Za-z0-9_]*))")
+
+
+def arith(op, l, r):
+    """+ - * / % as the kernel computes them: texts concatenate, two whole numbers stay whole (/ and % truncate toward
+    zero, as Go), anything else is a double."""
+    if op == "+" and isinstance(l, str) and isinstance(r, str):
+        return l + r
+    if any(isinstance(x, (bool, str)) or x is None for x in (l, r)):
+        raise ValueError(f"no such overload: {l!r} {op} {r!r}")
+    if isinstance(l, int) and isinstance(r, int):
+        if op in ("/", "%") and r == 0:
+            raise ValueError("division by zero")
+        q = abs(l) // abs(r) * (1 if (l >= 0) == (r >= 0) else -1)
+        return {"+": l + r, "-": l - r, "*": l * r, "/": q, "%": l - r * q}[op]
+    l, r = float(l), float(r)
+    return {"+": l + r, "-": l - r, "*": l * r, "/": l / r, "%": __import__("math").fmod(l, r)}[op]
+
+
+def convert(fn, v):
+    """int(), double() and string() as the kernel's CEL converts (kernel/internal/cel/eval.go); an error is a
+    ValueError, which the kernel turns into a null emit."""
+    if fn == "int":
+        if isinstance(v, bool):
+            return int(v)
+        if isinstance(v, int):
+            return v
+        if isinstance(v, float):
+            return int(v)
+        if isinstance(v, str) and re.fullmatch(r"[+-]?[0-9]+", v):
+            return int(v)
+        raise ValueError(f"cannot convert {v!r} to int")
+    if fn == "double":
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return float(v)
+        if isinstance(v, str):
+            try:
+                return float(v)
+            except ValueError:
+                pass
+        raise ValueError(f"cannot convert {v!r} to double")
+    if v is None:
+        return ""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, float):
+        return str(int(v)) if v.is_integer() else repr(v)
+    if isinstance(v, (int, str)):
+        return str(v)
+    raise ValueError(f"cannot convert {v!r} to string")
 
 
 def evaluate(expr, doc):
     """A CEL subset, enough for emit and output: field paths (body and response are the payload itself), 'strings',
     numbers, true/false/null, == != > < >= <=, !, || and && (short-circuit), a ? b : c, 'key' in path, x in [list],
-    list[i], size(x), + on texts, and the text methods endsWith, startsWith, contains and replace.
+    list[i], size(x), + on texts, + - * / % on numbers (whole numbers divide toward zero, as Go), int(x), double(x) and
+    string(x) as the kernel converts (int('20000.00') is an error, double('20000.00') is 20000.0, string(20000.0) is
+    '20000', string(null) is ''), and the text methods endsWith, startsWith, contains, matches and replace.
 
     A path that is not in the fixture fails only if it is evaluated, as in CEL."""
     toks, pos = [], 0
@@ -117,11 +168,19 @@ def evaluate(expr, doc):
         return left
 
     def add():
+        left = mul()
+        while peek() in ("+", "-"):
+            op = take()[1]
+            l, r = left, mul()
+            left = (lambda l, r, op: lambda: arith(op, l(), r()))(l, r, op)
+        return left
+
+    def mul():
         left = postfix()
-        while peek() == "+":
-            take()
+        while peek() in ("*", "/", "%"):
+            op = take()[1]
             l, r = left, postfix()
-            left = (lambda l, r: lambda: l() + r())(l, r)
+            left = (lambda l, r, op: lambda: arith(op, l(), r()))(l, r, op)
         return left
 
     def args():
@@ -156,9 +215,14 @@ def evaluate(expr, doc):
         elif kind == "id" and val == "size" and peek() == "(":
             a = args()
             node = lambda: len(a[0]())
+        elif kind == "id" and val in ("int", "double", "string") and peek() == "(":
+            a = args()
+            node = (lambda fn, a: lambda: convert(fn, a[0]()))(val, a)
         elif kind == "id":
             def root(name=val):
-                if name in ("body", "response"):
+                # the kernel binds body (a trigger) or response (an action) to the whole payload, then each top-level
+                # field by its name, so a payload's own `response` field wins (DOKU Checkout answers {response: ...})
+                if name in ("body", "response") and name not in doc:
                     return doc
                 if name not in doc:
                     raise KeyError(name)
@@ -172,11 +236,11 @@ def evaluate(expr, doc):
                 _, name = take()
                 if peek() == "(":
                     a, recv = args(), node
-                    if name not in ("endsWith", "startsWith", "contains", "replace"):
+                    if name not in ("endsWith", "startsWith", "contains", "matches", "replace"):
                         raise ValueError(f"outside the checked subset: {expr}")
                     node = (lambda recv, name, a: lambda: {
                         "endsWith": lambda s: s.endswith(a[0]()), "startsWith": lambda s: s.startswith(a[0]()),
-                        "contains": lambda s: a[0]() in s, "replace": lambda s: s.replace(a[0](), a[1]())}[name](recv()))(recv, name, a)
+                        "contains": lambda s: a[0]() in s, "matches": lambda s: re.search(a[0](), s) is not None, "replace": lambda s: s.replace(a[0](), a[1]())}[name](recv()))(recv, name, a)
                 else:
                     def field(recv=node, name=name):
                         v = recv()
@@ -219,7 +283,14 @@ def check(name):
                 val = str(val)
                 try:
                     got[key] = resolve(doc, val) if PATH.match(val) else evaluate(val, doc)
-                except (KeyError, ValueError) as e:
+                except KeyError as e:
+                    # a field the payload leaves out: the kernel emits null, allowed where expect.json pins null
+                    if key in expect.get(base, {}) and expect[base][key] is None:
+                        got[key] = None
+                        continue
+                    errs.append(f"{base}: {key} = {val}: no such field {e}")
+                    continue
+                except (ValueError, TypeError, IndexError) as e:
                     errs.append(f"{base}: {key} = {val}: {e}")
                     continue
                 if got[key] is MISSING:
@@ -236,6 +307,13 @@ def check(name):
                     errs.append(f"{base}: {key} = {got[key]!r}, want {want!r}")
 
     outputs = {a["name"]: set((a.get("output") or {}).keys()) for a in spec.get("actions", [])}
+    units = [u["name"] for u in spec.get("triggers", []) + spec.get("actions", [])]
+
+    def owner(f):
+        """The trigger or action a fixture belongs to: the longest name it is (<name>.json) or starts (<name>_<case>)."""
+        stem = os.path.basename(f)[:-len(".json")]
+        hits = [u for u in units if stem == u or stem.startswith(u + "_")]
+        return max(hits, key=len) if hits else None
     for t in spec.get("triggers", []):
         files = sorted(glob.glob(os.path.join(fx, t["name"] + ".json")) + glob.glob(os.path.join(fx, t["name"] + "_*.json")))
         # a trigger with confirm: (rangka-os contract 0002): its fixture is the body plus `confirmed`, the confirm
@@ -261,7 +339,8 @@ def check(name):
             for x in sorted(set(names) - declared):
                 errs.append(f"action {a['name']}: {kind}.{x} is not declared")
         if a.get("output"):
-            mapping("action", a["name"], a["output"], sorted(glob.glob(os.path.join(fx, a["name"] + ".json"))))
+            mapping("action", a["name"], a["output"], [f for f in sorted(glob.glob(os.path.join(fx, a["name"] + ".json")) + glob.glob(os.path.join(fx, a["name"] + "_*.json")))
+                                                       if owner(f) == a["name"]])
     # a mail connector (rangka-os contract 0068): the mail: block reads declared auth fields only, and the answer of a
     # mail: fetch action (<action>.json) holds messages and a cursor, each message with every field the poll trigger
     # that sends it emits from item

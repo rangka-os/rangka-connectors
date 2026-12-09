@@ -9,10 +9,22 @@
 # The kernel signs calls with auth.sign and checks notifications with verify.signature.lines (rangka-os contract 0002,
 # refinement of 11 Nov 2026). The notification URL registered in DOKU Back Office is the hook's full path
 # (https://<site>/hooks/<org>/doku/payment_notified); a proxy must not rewrite the path, it is signed.
-# Every notification emits gateway_ref (DOKU's original request id of the payment), external_id (our invoice number)
-# and paid (true only for transaction.status SUCCESS of a SALE, or of a notification without a type, with a null or
-# an empty one, which DOKU's examples never send but a channel might; a REFUND notification is never paid): a flow that records money starts with `if: event.paid` and
-# uses gateway_ref as idempotency key, as with xendit.
+# Every notification emits (rules from DOKU's docs, read 9 Dec 2026; doku/README.md has the sources):
+# - gateway_ref, the payment's identity: transaction.original_request_id when present and not empty, else
+#   order.invoice_number. QRIS notifications carry no original_request_id, and one Checkout invoice number is one
+#   payment (a new page is a new invoice number), so the invoice number is a stable identity. On a refund
+#   original_request_id is DOKU's Back Office refund id (BO-34204), not the payment's: a refund's gateway_ref is the
+#   invoice number, and the refund links to its payment through external_id.
+# - external_id (our invoice number) and paid: true only for transaction.status SUCCESS without a transaction.type
+#   (every channel but cards sends none; null or empty count the same) or with type SALE. Another card type with
+#   SUCCESS (AUTHORIZE, ...) is not money in; FAILED, PENDING and EXPIRED are not paid (Checkout says to ignore FAILED).
+# - refunded: transaction.status REFUNDED, PARTIAL_REFUNDED or VOIDED (the status API also says FULL_REFUND,
+#   PARTIAL_REFUND, VOID). DOKU never sends type REFUND with status SUCCESS. refund_amount: refund.amount, else
+#   transaction.amount when it differs from order.amount (a partial refund), else order.amount (a full refund or a
+#   void); refund_id: original_request_id (the BO id), else refund.id (OVO), else null.
+# - paid_amount and refund_amount are whole rupiah: DOKU sends 750000, 20000.00 or "500"; a fraction of a rupiah is
+#   emitted as null (never rounded), so a flow that needs the amount tells the owner instead of booking it.
+# A flow that records money starts with `if: event.paid` and uses gateway_ref as idempotency key, as with xendit.
 # Test mode: api_host api-sandbox.doku.com with sandbox keys from DOKU; the sandbox simulator pays and notifies. Until a
 # sandbox account exists, doku/mock/doku_mock.py answers Checkout and sends signed notifications locally.
 name: doku
@@ -73,18 +85,25 @@ triggers:
           - 'Request-Target:{request.target}'
           - 'Digest:{request.digest}'
     emit:
-      gateway_ref: transaction.original_request_id
+      # the payment's identity: original_request_id, else the invoice number (QRIS sends none; a refund's is its BO id)
+      gateway_ref: "!('status' in transaction && transaction.status in ['REFUNDED', 'PARTIAL_REFUNDED', 'FULL_REFUND', 'PARTIAL_REFUND', 'VOIDED', 'VOID']) && 'original_request_id' in transaction && transaction.original_request_id != null && transaction.original_request_id != '' ? transaction.original_request_id : order.invoice_number"
       external_id: order.invoice_number
-      paid_amount: order.amount
+      # whole rupiah from 750000, 20000.00 or "20000.00"; null for a fraction of a rupiah (never rounded)
+      paid_amount: "(double(string(order.amount)) == double(int(double(string(order.amount)))) ? int(double(string(order.amount))) : null)"
       paid_at: transaction.date
       status: transaction.status
-      # DOKU's transaction type: SALE for a payment; a REFUND (or anything but a sale) of status SUCCESS is not money in
+      # DOKU's transaction type: only card notifications carry one (SALE, AUTHORIZE, ...); null for every other channel
       type: transaction.type
       # a notification without transaction.type counts as a sale (paid true), never as null: a null paid would be
       # skipped by the flows without telling anyone
-      paid: "transaction.status == 'SUCCESS' && (!('type' in transaction) || transaction.type == null || transaction.type == 'SALE' || transaction.type == '')"
-      # DOKU's channel (QRIS, VIRTUAL_ACCOUNT_BCA, ...) and service (QRIS, VIRTUAL_ACCOUNT, ...); flows map them to
-      # payment.method
+      paid: "transaction.status == 'SUCCESS' && (!('type' in transaction) || transaction.type == null || transaction.type == '' || transaction.type == 'SALE')"
+      # money back to the payer (a refund or a void); never paid
+      refunded: "'status' in transaction && transaction.status in ['REFUNDED', 'PARTIAL_REFUNDED', 'FULL_REFUND', 'PARTIAL_REFUND', 'VOIDED', 'VOID']"
+      refund_amount: "'status' in transaction && transaction.status in ['REFUNDED', 'PARTIAL_REFUNDED', 'FULL_REFUND', 'PARTIAL_REFUND', 'VOIDED', 'VOID'] ? ('refund' in body && 'amount' in refund && refund.amount != null && string(refund.amount) != '' ? (double(string(refund.amount)) == double(int(double(string(refund.amount)))) ? int(double(string(refund.amount))) : null) : ('amount' in transaction && transaction.amount != null && string(transaction.amount) != '' && double(string(transaction.amount)) != double(string(order.amount)) ? (double(string(transaction.amount)) == double(int(double(string(transaction.amount)))) ? int(double(string(transaction.amount))) : null) : (double(string(order.amount)) == double(int(double(string(order.amount)))) ? int(double(string(order.amount))) : null))) : null"
+      # the refund's own id: DOKU's Back Office refund id (BO-...), else refund.id; null when DOKU sends neither
+      refund_id: "'status' in transaction && transaction.status in ['REFUNDED', 'PARTIAL_REFUNDED', 'FULL_REFUND', 'PARTIAL_REFUND', 'VOIDED', 'VOID'] && 'original_request_id' in transaction && transaction.original_request_id != null && transaction.original_request_id != '' ? transaction.original_request_id : ('status' in transaction && transaction.status in ['REFUNDED', 'PARTIAL_REFUNDED', 'FULL_REFUND', 'PARTIAL_REFUND', 'VOIDED', 'VOID'] && 'refund' in body && 'id' in refund && refund.id != null && refund.id != '' ? refund.id : null)"
+      # DOKU's channel (QRIS_DOKU, VIRTUAL_ACCOUNT_BCA, CREDIT_CARD, ...) and service (QRIS, VIRTUAL_ACCOUNT, ...);
+      # flows map them to payment.method: qris when channel starts with QRIS or service is QRIS
       channel: channel.id
       service: service.id
 actions:

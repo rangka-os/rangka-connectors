@@ -5,24 +5,93 @@
     "paid_amount": 750000,
     "status": "SUCCESS",
     "paid": true,
+    "refunded": false,
+    "refund_amount": null,
+    "refund_id": null,
     "channel": "QRIS",
     "service": "QRIS",
     "type": "SALE"
   },
+  "payment_notified_qris.json": {
+    "gateway_ref": "5ffa5675bb114404a4e426241cf05be0",
+    "external_id": "5ffa5675bb114404a4e426241cf05be0",
+    "paid_amount": 20000,
+    "paid_at": "2025-06-20T04:26:26Z",
+    "status": "SUCCESS",
+    "type": null,
+    "paid": true,
+    "refunded": false,
+    "refund_amount": null,
+    "refund_id": null,
+    "channel": "QRIS_DOKU",
+    "service": "QRIS"
+  },
   "payment_notified_failed.json": {
     "external_id": "INV/TC/26/0008",
     "paid": false,
+    "refunded": false,
     "channel": "VIRTUAL_ACCOUNT_BCA"
+  },
+  "payment_notified_authorize.json": {
+    "type": "AUTHORIZE",
+    "status": "SUCCESS",
+    "paid": false,
+    "refunded": false
+  },
+  "payment_notified_card_refund.json": {
+    "gateway_ref": "INV-1779245067",
+    "external_id": "INV-1779245067",
+    "status": "REFUNDED",
+    "type": null,
+    "paid": false,
+    "refunded": true,
+    "refund_amount": 1001,
+    "refund_id": "BO-34204",
+    "channel": "CREDIT_CARD"
+  },
+  "payment_notified_partial_refund.json": {
+    "gateway_ref": "cybersource_authorize_visa_off_us_014",
+    "paid_amount": 1000,
+    "paid": false,
+    "refunded": true,
+    "refund_amount": 500,
+    "refund_id": "BO-796109"
+  },
+  "payment_notified_void.json": {
+    "gateway_ref": "irminsul_subscription_fee",
+    "status": "VOIDED",
+    "paid": false,
+    "refunded": true,
+    "refund_amount": 5000,
+    "refund_id": "BO-258898",
+    "type": null
+  },
+  "payment_notified_ovo_refund.json": {
+    "gateway_ref": "INV-20210124-0001",
+    "paid_amount": null,
+    "paid": false,
+    "refunded": true,
+    "refund_amount": 6000,
+    "refund_id": "4bb5232-3fe6-47a5-b0b0-d0fc3c6b5fdb",
+    "channel": "EMONEY_OVO",
+    "type": null
+  },
+  "payment_notified_fraction.json": {
+    "gateway_ref": "INV/TC/26/0011",
+    "paid": true,
+    "paid_amount": null,
+    "type": null
+  },
+  "payment_notified_refund_fraction.json": {
+    "refunded": true,
+    "refund_amount": null,
+    "refund_id": "BO-900001",
+    "type": null
   },
   "create_checkout.json": {
     "payment_url": "https://sandbox.doku.com/checkout-link-v2/tok-contoh-0007",
     "token_id": "tok-contoh-0007",
     "external_id": "INV/TC/26/0007"
-  },
-  "payment_notified_refund.json": {
-    "type": "REFUND",
-    "status": "SUCCESS",
-    "paid": false
   },
   "payment_notified_no_type.json": {
     "external_id": "INV/TC/26/0009",

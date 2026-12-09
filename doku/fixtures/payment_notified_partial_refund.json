@@ -1,0 +1,9 @@
+{"order": {"invoice_number": "cybersource_authorize_visa_off_us_014", "amount": 1000, "currency": "IDR"},
+ "transaction": {"status": "PARTIAL_REFUNDED", "type": "PARTIAL_REFUND", "date": "2025-08-14T08:12:35Z",
+                 "original_request_id": "BO-796109", "amount": "500"},
+ "service": {"id": "CREDIT_CARD"}, "acquirer": {"id": "BNI", "name": "PT BANK NEGARA INDONESIA (PERSERO) Tbk"},
+ "channel": {"id": "CREDIT_CARD"},
+ "card_payment": {"card_masked": "455633******4805", "response_message": "Transaction Has Been Successfully Refund",
+                  "type": "PARTIAL_REFUND", "request_id": "BO-796109", "transaction_status": "SUCCESS", "brand": "VISA",
+                  "date": "2025-08-14T08:12:35Z"},
+ "refund": {"amount": "500"}}
