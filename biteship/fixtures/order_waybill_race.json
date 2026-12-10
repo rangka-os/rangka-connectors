@@ -1,0 +1,18 @@
+{
+  "event": "order.waybill_id",
+  "order_id": "ord-contoh-0001",
+  "courier_tracking_id": "trk-contoh-0001",
+  "courier_waybill_id": "WYB-CONTOH-0001",
+  "status": "picked",
+  "confirmed": {
+    "shipment_ref": "ord-contoh-0001",
+    "reference": "KRM-2026-00001",
+    "status": "picked",
+    "price": 18000,
+    "waybill": null,
+    "tracking_id": "trk-contoh-0001",
+    "courier": "jne",
+    "service": "reg",
+    "link": "https://track.example.test/WYB-CONTOH-0001"
+  }
+}

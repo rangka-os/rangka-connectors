@@ -11,5 +11,16 @@
   "courier_link": null,
   "order_id": "ord-contoh-0002",
   "order_price": 15000,
-  "status": "courier_not_found"
+  "status": "courier_not_found",
+  "confirmed": {
+    "shipment_ref": "ord-contoh-0002",
+    "reference": "KRM-2026-00002",
+    "status": "courier_not_found",
+    "price": 15000,
+    "waybill": null,
+    "tracking_id": "trk-contoh-0002",
+    "courier": "sicepat",
+    "service": "reg",
+    "link": null
+  }
 }

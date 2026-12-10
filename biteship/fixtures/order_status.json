@@ -11,5 +11,16 @@
   "courier_link": "https://track.example.test/WYB-CONTOH-0001",
   "order_id": "ord-contoh-0001",
   "order_price": 18000,
-  "status": "delivered"
+  "status": "delivered",
+  "confirmed": {
+    "shipment_ref": "ord-contoh-0001",
+    "reference": "KRM-2026-00001",
+    "status": "delivered",
+    "price": 18000,
+    "waybill": "WYB-CONTOH-0001",
+    "tracking_id": "trk-contoh-0001",
+    "courier": "jne",
+    "service": "reg",
+    "link": "https://track.example.test/WYB-CONTOH-0001"
+  }
 }

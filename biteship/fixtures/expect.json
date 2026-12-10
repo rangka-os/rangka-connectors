@@ -1,9 +1,12 @@
 {
-  "order_status.json": {"shipment_ref": "ord-contoh-0001", "waybill": "WYB-CONTOH-0001", "status": "delivered", "price": 18000, "delivered": true, "failed": false, "on_the_way": false},
-  "order_status_cancelled.json": {"shipment_ref": "ord-contoh-0002", "waybill": null, "delivered": false, "failed": true},
-  "order_price.json": {"price": 27000, "shipping_fee": 27000, "status": "picked"},
-  "order_waybill.json": {"waybill": "WYB-CONTOH-0001", "tracking_id": "trk-contoh-0001"},
-  "create_order.json": {"shipment_ref": "ord-contoh-0001", "tracking_id": "trk-contoh-0001", "waybill": "WYB-CONTOH-0001", "price": 18000, "status": "confirmed", "reference": "SJ-2026-00001"},
+  "order_status.json": {"shipment_ref": "ord-contoh-0001", "waybill": "WYB-CONTOH-0001", "status": "delivered", "price": 18000, "delivered": true, "failed": false, "on_the_way": false, "reference": "KRM-2026-00001", "notified_status": "delivered"},
+  "order_status_cancelled.json": {"shipment_ref": "ord-contoh-0002", "waybill": null, "delivered": false, "failed": true, "reference": "KRM-2026-00002", "status": "courier_not_found"},
+  "order_price.json": {"price": 27000, "shipping_fee": 27000, "status": "picked", "reference": "KRM-2026-00001", "notified_price": 27000},
+  "order_waybill.json": {"waybill": "WYB-CONTOH-0001", "tracking_id": "trk-contoh-0001", "reference": "KRM-2026-00001", "status": "picked"},
+  "create_order.json": {"shipment_ref": "ord-contoh-0001", "tracking_id": "trk-contoh-0001", "waybill": "WYB-CONTOH-0001", "price": 18000, "status": "confirmed", "reference": "KRM-2026-00001"},
   "cancel_order.json": {"status": "cancelled"},
-  "get_tracking.json": {"status": "delivered", "courier": "jne"}
+  "get_tracking.json": {"status": "delivered", "courier": "jne"},
+  "order_status_relabelled.json": {"reference": "KRM-2026-00001", "status": "dropping_off", "notified_status": "delivered", "delivered": false, "failed": false, "on_the_way": true},
+  "order_waybill_race.json": {"reference": "KRM-2026-00001", "waybill": "WYB-CONTOH-0001"},
+  "get_order.json": {"shipment_ref": "ord-contoh-0001", "reference": "KRM-2026-00001", "status": "dropping_off", "waybill": "WYB-CONTOH-0001", "courier": "jne", "service": "reg", "link": "https://track.example.test/WYB-CONTOH-0001"}
 }
