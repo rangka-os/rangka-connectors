@@ -91,12 +91,59 @@ def convert(fn, v):
     raise ValueError(f"cannot convert {v!r} to string")
 
 
+TEXT_METHODS = ("endsWith", "startsWith", "contains", "matches", "replace", "split", "substring", "trim", "indexOf",
+                "lastIndexOf", "lowerAscii", "upperAscii")
+
+
+def text_method(name, s, a):
+    """The kernel's text methods (CEL strings extension names, contract 0087 §1); a receiver that is not text is an
+    error, as in the kernel."""
+    if not isinstance(s, str):
+        raise ValueError(f"{name}() on {s!r}")
+    if name == "split":
+        if len(a) > 1:
+            n = a[1]
+            return [] if n == 0 else (s.split(a[0]) if n < 0 else s.split(a[0], n - 1))
+        return list(s) if a[0] == "" else s.split(a[0])
+    if name == "substring":
+        end = a[1] if len(a) > 1 else len(s)
+        if a[0] < 0 or end > len(s) or a[0] > end:
+            raise ValueError(f"substring({a}) out of range of {s!r}")
+        return s[a[0]:end]
+    return {"endsWith": lambda: s.endswith(a[0]), "startsWith": lambda: s.startswith(a[0]),
+            "contains": lambda: a[0] in s, "matches": lambda: re.search(a[0], s) is not None,
+            "replace": lambda: s.replace(a[0], a[1]), "trim": lambda: s.strip(), "indexOf": lambda: s.find(a[0]),
+            "lastIndexOf": lambda: s.rfind(a[0]), "lowerAscii": lambda: s.lower(), "upperAscii": lambda: s.upper()}[name]()
+
+
+def kernel_fn(fn, a):
+    """sha256 (null for null or ''), now (RFC 3339 UTC), epoch (RFC 3339 or a date to Unix seconds) and timestamp
+    (Unix seconds to RFC 3339 UTC), as kernel/internal/cel computes them."""
+    import datetime
+    import hashlib
+    if fn == "sha256":
+        return None if a[0] in (None, "") else hashlib.sha256(str(a[0]).encode()).hexdigest()
+    if fn == "now":
+        return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if fn == "epoch":
+        v = a[0]
+        if v in (None, ""):
+            return None
+        t = datetime.datetime.fromisoformat(v.replace("Z", "+00:00")) if "T" in v else datetime.datetime.fromisoformat(v + "T00:00:00+00:00")
+        return int(t.timestamp())
+    v = a[0]
+    return None if v in (None, "") else datetime.datetime.fromtimestamp(int(float(v)), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def evaluate(expr, doc):
     """A CEL subset, enough for emit and output: field paths (body and response are the payload itself), 'strings',
     numbers, true/false/null, == != > < >= <=, !, || and && (short-circuit), a ? b : c, 'key' in path, x in [list],
     list[i], size(x), + on texts, + - * / % on numbers (whole numbers divide toward zero, as Go), int(x), double(x) and
     string(x) as the kernel converts (int('20000.00') is an error, double('20000.00') is 20000.0, string(20000.0) is
-    '20000', string(null) is ''), and the text methods endsWith, startsWith, contains, matches and replace.
+    '20000', string(null) is ''), the text methods endsWith, startsWith, contains, matches, replace, split, substring,
+    trim, indexOf, lastIndexOf, lowerAscii and upperAscii (rangka-os contract 0087 §1), the list macros filter, exists
+    and all, and the functions sha256 (lower-case hex), now, epoch and timestamp (Unix seconds and RFC 3339 UTC, as
+    the kernel's CEL). A quoted text takes CEL's backslash escapes (a backslash before any character keeps that character).
 
     A path that is not in the fixture fails only if it is evaluated, as in CEL."""
     toks, pos = [], 0
@@ -110,6 +157,10 @@ def evaluate(expr, doc):
         toks.append((m.lastgroup, m.group(m.lastgroup)))
     toks.append(("end", ""))
     i = 0
+    scope = []  # macro variables (filter, exists, all), innermost last
+
+    def unquote(v):
+        return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), v)
 
     def peek():
         return toks[i][1] if toks[i][0] in ("op", "id") else None
@@ -196,7 +247,7 @@ def evaluate(expr, doc):
     def postfix():
         kind, val = take()
         if kind == "str":
-            node = (lambda v: lambda: v)(val[1:-1])
+            node = (lambda v: lambda: v)(unquote(val[1:-1]))
         elif kind == "num":
             node = (lambda v: lambda: v)(float(val) if "." in val else int(val))
         elif kind == "op" and val == "(":
@@ -218,8 +269,14 @@ def evaluate(expr, doc):
         elif kind == "id" and val in ("int", "double", "string") and peek() == "(":
             a = args()
             node = (lambda fn, a: lambda: convert(fn, a[0]()))(val, a)
+        elif kind == "id" and val in ("sha256", "now", "epoch", "timestamp") and peek() == "(":
+            a = args()
+            node = (lambda fn, a: lambda: kernel_fn(fn, [x() for x in a]))(val, a)
         elif kind == "id":
             def root(name=val):
+                for frame in reversed(scope):
+                    if name in frame:
+                        return frame[name]
                 # the kernel binds body (a trigger) or response (an action) to the whole payload, then each top-level
                 # field by its name, so a payload's own `response` field wins (DOKU Checkout answers {response: ...})
                 if name in ("body", "response") and name not in doc:
@@ -234,13 +291,18 @@ def evaluate(expr, doc):
             if peek() == ".":
                 take()
                 _, name = take()
-                if peek() == "(":
+                if peek() == "(" and name in ("filter", "exists", "all"):
+                    take("(")
+                    _, var = take()
+                    take(",")
+                    pred, recv = ternary(), node
+                    take(")")
+                    node = (lambda recv, name, var, pred: lambda: macro(name, var, pred, recv()))(recv, name, var, pred)
+                elif peek() == "(":
                     a, recv = args(), node
-                    if name not in ("endsWith", "startsWith", "contains", "matches", "replace"):
+                    if name not in TEXT_METHODS:
                         raise ValueError(f"outside the checked subset: {expr}")
-                    node = (lambda recv, name, a: lambda: {
-                        "endsWith": lambda s: s.endswith(a[0]()), "startsWith": lambda s: s.startswith(a[0]()),
-                        "contains": lambda s: a[0]() in s, "matches": lambda s: re.search(a[0](), s) is not None, "replace": lambda s: s.replace(a[0](), a[1]())}[name](recv()))(recv, name, a)
+                    node = (lambda recv, name, a: lambda: text_method(name, recv(), [x() for x in a]))(recv, name, a)
                 else:
                     def field(recv=node, name=name):
                         v = recv()
@@ -255,6 +317,20 @@ def evaluate(expr, doc):
                 node = (lambda recv, idx: lambda: recv()[idx()])(recv, idx)
             else:
                 return node
+
+    def macro(name, var, pred, items):
+        if not isinstance(items, list):
+            raise ValueError(f"{name}() needs a list")
+        out = []
+        for x in items:
+            scope.append({var: x})
+            try:
+                out.append((x, bool(pred())))
+            finally:
+                scope.pop()
+        if name == "filter":
+            return [x for x, ok in out if ok]
+        return any(ok for _, ok in out) if name == "exists" else all(ok for _, ok in out)
 
     tree = ternary()
     if toks[i][0] != "end":
