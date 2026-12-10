@@ -1,0 +1,185 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Flip for Business (Indonesia), Money Transfer API: pays suppliers and staff from the business's Flip deposit to any
+# Indonesian bank account or e-wallet, one transfer per call, and tells the outcome by callback.
+# Docs (public, read 10 Dec 2026; the request and answer shapes are the OpenAPI the pages embed):
+#   overview and base URLs  https://docs.flip.id/docs/api/flip-for-business-api-documentation/
+#   create                  https://docs.flip.id/docs/api/create-disbursement/   (POST /v3/disbursement)
+#   account inquiry         https://docs.flip.id/docs/api/account-inquiry/       (POST /v2/disbursement/bank-account-inquiry)
+#   balance                 https://docs.flip.id/docs/api/get-balance/           (GET /v2/general/balance)
+#   signature               https://docs.flip.id/docs/money-transfer/signature/
+#   callbacks               https://docs.flip.id/docs/handling-notification/
+#   idempotency             https://docs.flip.id/docs/idempotent-request/
+#   bank codes              https://docs.flip.id/docs/money-transfer/destination-bank/
+#   sandbox dummy accounts  https://docs.flip.id/docs/money-transfer/list-dummy-acc/
+# Auth: HTTP Basic, the secret key as user name and an empty password (auth.basic, contract 0087 §5).
+# Signature (mandatory once Flip registers the public key, in sandbox and production alike): X-Signature = base64 of
+# SHA256withRSA over the request parameters as compact JSON, every value a string, in the order sent. For the JSON
+# body of create_disbursement that payload is the body itself, which the kernel signs as {request.body} (contracts
+# 0077 §2, 0087 §3). The kernel's JSON encoder escapes & < > as & < > and keeps / and UTF-8 as they
+# are, which is the Money Transfer rule. Every value of the body is a string: amount goes out as amount_text.
+# Bank account inquiry and balance are not on Flip's list of signed APIs: they carry sign: false (contract 0087 §4).
+# Not callable from here: GET /v3/get-disbursement and GET /v3/disbursement. Both are signed, and their payload is the
+# query as JSON ({"id":"..."}), which auth.sign cannot render for a GET; flip/README.md "Needs from the kernel".
+# The outcome therefore comes from the callback only, which Flip sends for DONE and CANCELLED, retries 5 times 2
+# minutes apart until it gets 200, and lets the owner resend from the dashboard (Transaction History > See Log >
+# Resend Callback).
+# Callback: application/x-www-form-urlencoded with data (the transaction as a JSON string) and token (the validation
+# token of the environment). body: form and verify.field (contract 0086 §1, §7) check the token in constant time. The
+# expression dialect has no JSON decoder, so emit reads the scalar fields it needs out of data by text: each value is
+# what follows "<key>": up to the next , or }. That holds for these keys only (ids, codes, amounts, enums, dates and the
+# receipt URL hold no comma or quote); the free-text fields (remark, recipient_name) are not emitted.
+# Idempotency: the payout line's document number is the idempotency-key header (letters, digits and hyphens only;
+# Flip answers a repeat of the key with the first transfer, never a second one). A payroll or supplier batch names its
+# lines <batch>-<n> (PAY-2026-00012-3) and every event emits batch_ref (the key up to its last hyphen), so a flow
+# can close the batch when its last line is DONE or CANCELLED.
+# Statuses: PENDING (created), DONE (received by the recipient), CANCELLED (failed; amount and fee back to the
+# deposit; reason says why). Transaction ids are 19-digit numbers: emitted as text.
+# Status: community (written from the public docs; no Flip account used). Local check: flip/mock/flip_mock.py and
+# tests/check_flip_mock.py (a key pair generated per run, dummy tokens, never a real endpoint).
+name: flip
+label: {id: Flip for Business}
+summary:
+  id: Transfer ke rekening supplier dan karyawan dari deposit Flip, dengan status lewat callback.
+  en: Pay suppliers and staff from a Flip deposit to bank accounts, with the outcome by callback.
+category: finance
+icon: bank-line
+version: 0.1.0
+vendor: Flip
+docs: https://docs.flip.id/docs/api/flip-for-business-api-documentation/
+money: true
+hosts: [api-sandbox.flip.id, bigflip.id]
+certification: {tier: community}
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_base: 'https://api-sandbox.flip.id/api'}
+  - name: production
+    label: {id: Transaksi nyata, en: Production}
+    values: {api_base: 'https://bigflip.id/api'}
+auth:
+  type: basic
+  basic: {username: '{auth.secret_key}', password: ''}
+  sign:
+    alg: rsa-sha256
+    key: private_key
+    encoding: base64
+    header: X-Signature
+    lines: ['{request.body}']
+  fields:
+    - name: secret_key
+      label: {id: Secret key}
+      secret: true
+      required: true
+      help: {id: 'Dashboard Flip for Business > Manage API > Secret Key. Berbeda untuk sandbox dan produksi'}
+    - name: private_key
+      label: {id: Kunci privat RSA (PEM)}
+      secret: true
+      required: true
+      help: {id: 'Kunci RSA 2048-bit yang kunci publiknya didaftarkan ke Flip. Hanya menandatangani, tidak dikirim'}
+    - name: validation_token
+      label: {id: Validation token callback}
+      secret: true
+      required: true
+      help: {id: 'Dashboard Flip for Business > Manage API > Validation Token. Berbeda untuk sandbox dan produksi'}
+triggers:
+  # Register https://<site>/hooks/<org>/flip/disbursement_done under Manage API > Callback (Transaction callback URL).
+  - name: disbursement_done
+    label: {id: Transfer Flip selesai}
+    via: webhook
+    body: form
+    verify:
+      field: token
+      equals: validation_token
+    emit:
+      # Flip's transaction id (19 digits, as text)
+      payout_ref: "data.split('\"id\":')[1].split(',')[0].split('}')[0].trim().replace('\"', '')"
+      # our payout line number, the idempotency-key of create_disbursement
+      external_id: "data.contains('\"idempotency_key\":') ? data.split('\"idempotency_key\":')[1].split(',')[0].split('}')[0].trim().replace('\"', '') : null"
+      batch_ref: "data.contains('\"idempotency_key\":') && data.split('\"idempotency_key\":')[1].split(',')[0].split('}')[0].trim().replace('\"', '').lastIndexOf('-') > 0 ? data.split('\"idempotency_key\":')[1].split(',')[0].split('}')[0].trim().replace('\"', '').substring(0, data.split('\"idempotency_key\":')[1].split(',')[0].split('}')[0].trim().replace('\"', '').lastIndexOf('-')) : null"
+      status: "data.split('\"status\":')[1].split(',')[0].split('}')[0].trim().replace('\"', '')"
+      # the money reached the recipient; never true for any other status
+      paid_out: "data.split('\"status\":')[1].split(',')[0].split('}')[0].trim().replace('\"', '') == 'DONE'"
+      # failed: amount and fee are back in the deposit; reason says why
+      failed: "data.split('\"status\":')[1].split(',')[0].split('}')[0].trim().replace('\"', '') == 'CANCELLED'"
+      # whole rupiah ("10000" or 10000); null for anything else (never rounded)
+      amount: "data.split('\"amount\":')[1].split(',')[0].split('}')[0].trim().replace('\"', '').matches('^[0-9]+$') ? int(data.split('\"amount\":')[1].split(',')[0].split('}')[0].trim().replace('\"', '')) : null"
+      fee: "data.contains('\"fee\":') && data.split('\"fee\":')[1].split(',')[0].split('}')[0].trim().replace('\"', '').matches('^[0-9]+$') ? int(data.split('\"fee\":')[1].split(',')[0].split('}')[0].trim().replace('\"', '')) : null"
+      reason: "data.contains('\"reason\":') && data.split('\"reason\":')[1].split(',')[0].split('}')[0].trim() != 'null' ? data.split('\"reason\":')[1].split(',')[0].split('}')[0].trim().replace('\"', '') : null"
+      bank_code: "data.contains('\"bank_code\":') ? data.split('\"bank_code\":')[1].split(',')[0].split('}')[0].trim().replace('\"', '') : null"
+      account_number: "data.contains('\"account_number\":') ? data.split('\"account_number\":')[1].split(',')[0].split('}')[0].trim().replace('\"', '') : null"
+      # when the transfer finished (GMT+7, yyyy-mm-dd hh:mm:ss); only meaningful for DONE
+      done_at: "data.contains('\"time_served\":') ? data.split('\"time_served\":')[1].split(',')[0].split('}')[0].trim().replace('\"', '') : null"
+      receipt: "data.contains('\"receipt\":') ? data.split('\"receipt\":')[1].split(',')[0].split('}')[0].trim().replace('\"', '').replace('\\\\/', '/') : null"
+actions:
+  # POST /v3/disbursement, signed. Not retried on any answer: a 5xx or a timeout after Flip took the request may
+  # still have made the transfer. The next attempt (a new job of the flow) sends the same idempotency-key, which Flip
+  # answers with the first transfer. 422 code 1035 in the sandbox: the test balance is short.
+  - name: create_disbursement
+    label: {id: Kirim transfer}
+    request:
+      method: POST
+      url: '{env.api_base}/v3/disbursement'
+      headers: {idempotency-key: '{input.payout_ref}'}
+      body:
+        account_number: '{input.account_number}'
+        bank_code: '{input.bank_code}'
+        amount: '{input.amount_text}'
+        remark: '{input.remark}'
+        recipient_city: '{input.recipient_city}'
+        beneficiary_email: '{input.beneficiary_email}'
+    input:
+      - {name: payout_ref, type: data, required: true, help: {id: 'Nomor baris payout: huruf, angka dan strip saja, mis. PAY-2026-00012-3. Jadi idempotency-key: transfer yang sama tidak terkirim dua kali'}}
+      - {name: account_number, type: data, required: true}
+      - {name: bank_code, type: data, required: true, help: {id: 'Kode bank Flip, mis. bca, bni, bri, mandiri, bsm (BSI)'}}
+      - {name: amount, type: int, required: true, help: {id: Rupiah utuh}}
+      # Flip signs every value as text: the body sends the amount as a string. Never set it; it follows amount.
+      - {name: amount_text, type: data, default: 'string(int(input.amount))'}
+      - {name: remark, type: data, help: {id: 'Berita transfer (BCA: 15 karakter untuk Rp10.000 sampai Rp50.000.000)'}}
+      - {name: recipient_city, type: data, help: {id: 'Kode kota Flip, kosongkan kalau tidak perlu'}}
+      - {name: beneficiary_email, type: data, help: {id: 'Email penerima bukti transfer, pisahkan dengan koma'}}
+    # no payout_ref here: Flip's id is a 19-digit JSON number and the kernel reads answer numbers as float64, which
+    # loses its last digits (1234567890123456789 reads as 1234567890123456800). The callback carries it as text.
+    output:
+      external_id: "'idempotency_key' in response ? idempotency_key : null"
+      status: status
+      amount: amount
+      fee: "'fee' in response ? fee : null"
+      recipient_name: "'recipient_name' in response ? recipient_name : null"
+    idempotency: input.payout_ref
+  # POST /v2/disbursement/bank-account-inquiry: the holder's name before the owner approves a payout. Synchronous.
+  # status SUCCESS (valid), INVALID_ACCOUNT_NUMBER, SUSPECTED_ACCOUNT (still payable), BLACK_LISTED and CLOSED (not
+  # payable), FAILED (ask again), PENDING (rare; ask again after a short wait).
+  - name: bank_account_inquiry
+    label: {id: Cek nama pemilik rekening}
+    sign: false
+    request:
+      method: POST
+      url: '{env.api_base}/v2/disbursement/bank-account-inquiry'
+      body:
+        account_number: '{input.account_number}'
+        bank_code: '{input.bank_code}'
+        inquiry_key: '{input.inquiry_key}'
+    input:
+      - {name: account_number, type: data, required: true}
+      - {name: bank_code, type: data, required: true}
+      - {name: inquiry_key, type: data, help: {id: 'Kunci unik pengecekan (huruf, angka, strip), boleh kosong'}}
+    output:
+      account_holder: account_holder
+      status: status
+      payable: "status == 'SUCCESS' || status == 'SUSPECTED_ACCOUNT'"
+      is_virtual_account: "'is_virtual_account' in response ? is_virtual_account : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # GET /v2/general/balance: the deposit in whole rupiah, before a batch is sent.
+  - name: get_balance
+    label: {id: Cek saldo deposit Flip}
+    sign: false
+    request:
+      method: GET
+      url: '{env.api_base}/v2/general/balance'
+    output:
+      balance: balance
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  rate: per Flip account
+  note: {id: 'Biaya per transfer dipotong dari deposit Flip. Status transfer datang lewat callback'}

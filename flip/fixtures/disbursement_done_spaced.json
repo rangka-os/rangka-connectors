@@ -1,0 +1,4 @@
+{
+  "data": "{\n \"id\": \"1234567890123456792\",\n \"user_id\": \"20\",\n \"amount\": \"5250000\",\n \"status\": \"DONE\",\n \"reason\": \"\",\n \"timestamp\": \"2026-12-10 09:30:12\",\n \"bank_code\": \"bca\",\n \"account_number\": \"5465327020\",\n \"recipient_name\": \"SITI RAHAYU, S.E.\",\n \"sender_bank\": \"bri\",\n \"remark\": \"GAJI DES 2026\",\n \"receipt\": \"https://flip-receipt.oss-ap-southeast-5.aliyuncs.com/debit_receipt/126316_3d07f9fef9612c7275b3c36f7e1e5762.jpg\",\n \"time_served\": \"2026-12-10 09:35:40\",\n \"bundle_id\": 0,\n \"company_id\": 7,\n \"recipient_city\": 391,\n \"created_from\": \"API\",\n \"direction\": \"DOMESTIC_TRANSFER\",\n \"sender\": null,\n \"fee\": 2500,\n \"beneficiary_email\": \"\",\n \"idempotency_key\": \"PAY-2026-00012-5\",\n \"is_virtual_account\": false\n}",
+  "token": "dummy-validation-token"
+}

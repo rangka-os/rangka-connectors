@@ -1,0 +1,4 @@
+{
+  "data": "{\"id\":\"1234567890123456789\",\"user_id\":\"20\",\"amount\":\"5250000\",\"status\":\"DONE\",\"reason\":\"\",\"timestamp\":\"2026-12-10 09:30:12\",\"bank_code\":\"bca\",\"account_number\":\"5465327020\",\"recipient_name\":\"SITI RAHAYU, S.E.\",\"sender_bank\":\"bri\",\"remark\":\"GAJI DES 2026\",\"receipt\":\"https:\\/\\/flip-receipt.oss-ap-southeast-5.aliyuncs.com\\/debit_receipt\\/126316_3d07f9fef9612c7275b3c36f7e1e5762.jpg\",\"time_served\":\"2026-12-10 09:35:40\",\"bundle_id\":0,\"company_id\":7,\"recipient_city\":391,\"created_from\":\"API\",\"direction\":\"DOMESTIC_TRANSFER\",\"sender\":null,\"fee\":2500,\"beneficiary_email\":\"\",\"idempotency_key\":\"PAY-2026-00012-3\",\"is_virtual_account\":false}",
+  "token": "dummy-validation-token"
+}

@@ -1,0 +1,65 @@
+{
+  "disbursement_done.json": {
+    "payout_ref": "1234567890123456789",
+    "external_id": "PAY-2026-00012-3",
+    "batch_ref": "PAY-2026-00012",
+    "status": "DONE",
+    "paid_out": true,
+    "failed": false,
+    "amount": 5250000,
+    "fee": 2500,
+    "reason": "",
+    "bank_code": "bca",
+    "account_number": "5465327020",
+    "done_at": "2026-12-10 09:35:40",
+    "receipt": "https://flip-receipt.oss-ap-southeast-5.aliyuncs.com/debit_receipt/126316_3d07f9fef9612c7275b3c36f7e1e5762.jpg"
+  },
+  "disbursement_done_cancelled.json": {
+    "payout_ref": "1234567890123456790",
+    "external_id": "PAY-2026-00012-4",
+    "batch_ref": "PAY-2026-00012",
+    "status": "CANCELLED",
+    "paid_out": false,
+    "failed": true,
+    "amount": 4800000,
+    "reason": "INACTIVE_ACCOUNT"
+  },
+  "disbursement_done_single.json": {
+    "external_id": "SUP0042",
+    "batch_ref": null,
+    "reason": null,
+    "paid_out": true,
+    "amount": 1500000
+  },
+  "create_disbursement.json": {
+    "external_id": "PAY-2026-00012-3",
+    "status": "PENDING",
+    "amount": 5250000,
+    "fee": 2500,
+    "recipient_name": "-"
+  },
+  "bank_account_inquiry.json": {
+    "account_holder": "SITI RAHAYU",
+    "status": "SUCCESS",
+    "payable": true,
+    "is_virtual_account": false
+  },
+  "bank_account_inquiry_blacklisted.json": {
+    "status": "BLACK_LISTED",
+    "payable": false
+  },
+  "get_balance.json": {
+    "balance": 49656053
+  },
+  "disbursement_done_spaced.json": {
+    "payout_ref": "1234567890123456792",
+    "external_id": "PAY-2026-00012-5",
+    "batch_ref": "PAY-2026-00012",
+    "status": "DONE",
+    "paid_out": true,
+    "amount": 5250000,
+    "fee": 2500,
+    "done_at": "2026-12-10 09:35:40",
+    "receipt": "https://flip-receipt.oss-ap-southeast-5.aliyuncs.com/debit_receipt/126316_3d07f9fef9612c7275b3c36f7e1e5762.jpg"
+  }
+}
