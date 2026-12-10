@@ -1,0 +1,28 @@
+{
+  "responseCode": "2001400",
+  "responseMessage": "Successful",
+  "referenceNo": "2026121077770000000010",
+  "partnerReferenceNo": "1234567890-1796900100",
+  "accountNo": "1234567890",
+  "name": "PT KOPI SENJA",
+  "accountInfos": [
+    {
+      "amount": {
+        "value": "152212500.50",
+        "currency": "IDR"
+      },
+      "floatAmount": {
+        "value": "0.00",
+        "currency": "IDR"
+      },
+      "holdAmount": {
+        "value": "0.00",
+        "currency": "IDR"
+      },
+      "availableBalance": {
+        "value": "152212500.00",
+        "currency": "IDR"
+      }
+    }
+  ]
+}

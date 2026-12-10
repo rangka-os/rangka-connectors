@@ -1,0 +1,42 @@
+{
+  "statement_line.json": {
+    "account": "1234567890",
+    "date": "2026-12-09",
+    "amount": 2500000,
+    "credit": 2500000,
+    "debit": 0,
+    "occurrences": 1,
+    "type": "CREDIT",
+    "line_key": "c30f90989ce7032546004e6a9f3fdb5bd010ec99823e493859f787279d5e7203"
+  },
+  "statement_line_twin.json": {
+    "amount": 150000,
+    "credit": 0,
+    "debit": 150000,
+    "occurrences": 2
+  },
+  "statement_line_dbit.json": {
+    "type": "DBIT",
+    "credit": 0,
+    "debit": 50000000,
+    "occurrences": 1
+  },
+  "statement_line_fraction.json": {
+    "amount_raw": "12500.50",
+    "amount": null,
+    "credit": null,
+    "debit": 0
+  },
+  "bank_statement.json": {
+    "response_code": "2001400",
+    "ending_balance_raw": "152212500.50",
+    "debit_count": "3",
+    "partnerReferenceNo": "1234567890-1796900000"
+  },
+  "balance_inquiry.json": {
+    "available_balance": 152212500,
+    "balance": null,
+    "balance_raw": "152212500.50",
+    "account_no": "1234567890"
+  }
+}

@@ -1,0 +1,206 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# BCA (Bank Central Asia), SNAP-based BCA API (Standar Nasional Open API Pembayaran, Bank Indonesia / ASPI): the
+# account statement (mutasi rekening) of one KlikBCA Bisnis account, pulled every 15 minutes, and its balance.
+# Docs (public, read 10 Dec 2026): https://developer.bca.co.id/en/Dokumentasi, sections "SNAP Banking Balance Inquiry"
+# and "SNAP Bank Statement", "Get Access Token B2B" and "Symmetric Signature"; SNAP overview
+# https://developer.bca.co.id/en/pages/homepage/snap%20api. bca/README.md has the rules and the open questions.
+#
+# Auth, all run by the kernel (rangka-os contracts 0077, 0084, 0085, 0087):
+# - B2B access token: POST /openapi/v1.0/access-token/b2b, body {"grantType":"client_credentials"}, headers X-CLIENT-KEY
+#   (client id), X-TIMESTAMP (ISO 8601, +07:00) and X-SIGNATURE = base64(SHA256withRSA(private key, client_id + "|" +
+#   X-TIMESTAMP)). Answer accessToken, expiresIn "900" (seconds, a string). auth.type oauth2, grant client_credentials,
+#   token_sign rsa-sha256 (0084 §1, 0077 §2). The kernel obtains it before a call and again once on a 401.
+# - Every service call: Authorization: Bearer <token>, X-TIMESTAMP, X-PARTNER-ID, CHANNEL-ID, X-EXTERNAL-ID and
+#   X-SIGNATURE = base64(HMAC-SHA512(client secret, METHOD ":" RelativeUrl ":" AccessToken ":"
+#   lowercase(hex(SHA-256(minified body))) ":" X-TIMESTAMP)). auth.sign: {request.target_query} is the relative URL,
+#   {request.digest_hex} the hex SHA-256 of the body as sent (compact JSON, so already "minified"), and
+#   {auth.access_token} the token the kernel holds (it is obtained before the request is signed).
+# - X-EXTERNAL-ID: numeric, at most 32 characters, unique per day ({request.epoch_ms}, 13 digits, one per call; a repeat
+#   is 409 4091400 and is not retried, the next poll asks again).
+#
+# Statement rules (the page's field table; the page's own JSON samples are malformed, so the fixtures are synthetic):
+# - Window: at most 31 days back from now; mutations come newest first, at most 20,000 per call (4291400 beyond that).
+#   The poll asks from 00:00 WIB of yesterday (or of the last poll's day, at most 7 days back, after an outage) until
+#   now, so every day it reads is read whole.
+# - A line (detailData[]) has amount {value: "10000.00", currency}, transactionDate (ISO 8601), remark and type CREDIT
+#   or DEBIT (the sample also shows DBIT: the first letter decides). No line id, no running balance.
+# - Two equal lines on one day (same time, amount, type and remark) cannot be told apart, and the kernel drops an
+#   emitted event it has seen (contract 0002 dedupe): each line therefore emits occurrences, the number of equal lines
+#   in the window. A third equal transfer later changes the count and so arrives as a new event; the flow keeps that
+#   many statement lines (README "Flow").
+# - amount is whole rupiah; a fraction of a rupiah is emitted as null (never rounded), credit/debit with it.
+# - The account number comes back through partnerReferenceNo, which the request sets to "<account>-<epoch seconds>".
+#
+# Hosts: sandbox.bca.co.id (documented). Production api.klikbca.com is BCA's long-standing API host (devapi.klikbca.com
+# is its development twin in BCA's FAQ) but the SNAP pages show only the sandbox: confirm it with BCA at onboarding.
+# One plain field, api_host, serves both the token URL and the actions: contract 0079 §3 leaves {env.x} out of
+# token_url (phase 2), and one field keeps the token and the calls on the same host.
+# Status: community (written from the public docs; no BCA account used). Local check: bca/mock/bca_mock.py and
+# tests/check_bca_mock.py (dummy keys generated per run, never a real endpoint).
+name: bca
+label: {id: BCA (SNAP)}
+summary:
+  id: Tarik mutasi dan saldo rekening KlikBCA Bisnis lewat SNAP API BCA.
+  en: Pull the statement and balance of a KlikBCA Bisnis account through BCA's SNAP API.
+category: finance
+icon: bank-line
+version: 0.1.0
+vendor: Bank Central Asia
+docs: https://developer.bca.co.id/en/Dokumentasi
+money: true
+hosts: [sandbox.bca.co.id, api.klikbca.com]
+certification: {tier: community}
+auth:
+  type: oauth2
+  grant: client_credentials
+  token_url: https://{auth.api_host}/openapi/v1.0/access-token/b2b
+  client_auth: none
+  token_body: json
+  token_params: {grant_type: null, grantType: client_credentials}
+  token_sign:
+    alg: rsa-sha256
+    key: private_key
+    encoding: base64
+    header: X-SIGNATURE
+    timestamp_offset: '+07:00'
+    headers: {X-CLIENT-KEY: '{auth.client_id}', X-TIMESTAMP: '{request.timestamp}'}
+    lines: ['{auth.client_id}|{request.timestamp}']
+  token_response: {access_token: accessToken, expires_in: expiresIn}
+  sign:
+    alg: hmac-sha512
+    key: client_secret
+    encoding: base64
+    header: X-SIGNATURE
+    timestamp_offset: '+07:00'
+    headers:
+      X-TIMESTAMP: '{request.timestamp}'
+      X-PARTNER-ID: '{auth.partner_id}'
+      CHANNEL-ID: '{auth.channel_id}'
+      X-EXTERNAL-ID: '{request.epoch_ms}'
+    lines: ['{request.method}:{request.target_query}:{auth.access_token}:{request.digest_hex}:{request.timestamp}']
+  fields:
+    - name: client_id
+      label: {id: Client ID}
+      required: true
+      help: {id: 'Dari developer.bca.co.id setelah registrasi API. Dikirim sebagai X-CLIENT-KEY'}
+    - name: client_secret
+      label: {id: Client secret}
+      secret: true
+      required: true
+      help: {id: 'Kunci HMAC-SHA512 tanda tangan transaksi. Hanya menandatangani, tidak dikirim'}
+    - name: private_key
+      label: {id: Kunci privat RSA (PEM)}
+      secret: true
+      required: true
+      help: {id: 'Pasangan kunci publik yang didaftarkan ke BCA, untuk token B2B. Hanya menandatangani, tidak dikirim'}
+    - name: partner_id
+      label: {id: Corporate ID KlikBCA Bisnis (X-PARTNER-ID)}
+      required: true
+      help: {id: 'Kode 10 karakter dari BCA'}
+    - name: channel_id
+      label: {id: CHANNEL-ID}
+      required: true
+      help: {id: '95051 untuk layanan KlikBCA Bisnis'}
+    - name: account_no
+      label: {id: Nomor rekening BCA}
+      required: true
+      help: {id: 'Rekening KlikBCA Bisnis yang mutasinya ditarik, 10 digit'}
+    - name: api_host
+      label: {id: Server BCA}
+      required: true
+      help: {id: 'sandbox.bca.co.id untuk uji, api.klikbca.com untuk rekening nyata'}
+    - name: access_token
+      label: {id: Access token B2B}
+      secret: true
+      required: false
+      help: {id: 'Diisi otomatis oleh Rangka (berlaku 900 detik). Kosongkan'}
+    - name: expires_at
+      label: {id: Token berlaku sampai}
+      required: false
+      help: {id: Diisi otomatis oleh Rangka}
+triggers:
+  - name: statement_line
+    label: {id: Mutasi rekening BCA}
+    via: poll
+    every: 15m
+    action: bank_statement
+    input:
+      # 00:00 WIB of yesterday; after an outage, of the last poll's day, but never more than 7 days back
+      from: "(cursor != null && cursor < timestamp(epoch(now()) - 61200).substring(0, 10) ? (cursor < timestamp(epoch(now()) - 579600).substring(0, 10) ? timestamp(epoch(now()) - 579600).substring(0, 10) : cursor) : timestamp(epoch(now()) - 61200).substring(0, 10)) + 'T00:00:00+07:00'"
+      to: "timestamp(epoch(now()) + 25200).substring(0, 19) + '+07:00'"
+      reference: "string(epoch(now()))"
+    # today's date in WIB: the next poll starts from this day's 00:00 at the latest
+    cursor: "timestamp(epoch(now()) + 25200).substring(0, 10)"
+    for_each: detailData[]
+    emit:
+      account: "'partnerReferenceNo' in body && partnerReferenceNo != null ? partnerReferenceNo.split('-')[0] : null"
+      date: item.transactionDate.substring(0, 10)
+      posted_at: item.transactionDate
+      description: item.remark
+      type: item.type
+      amount_raw: item.amount.value
+      currency: item.amount.currency
+      # whole rupiah from "10000.00"; null for a fraction of a rupiah (never rounded)
+      amount: "double(item.amount.value) == double(int(double(item.amount.value))) ? int(double(item.amount.value)) : null"
+      credit: "item.type.startsWith('C') ? (double(item.amount.value) == double(int(double(item.amount.value))) ? int(double(item.amount.value)) : null) : 0"
+      debit: "item.type.startsWith('D') ? (double(item.amount.value) == double(int(double(item.amount.value))) ? int(double(item.amount.value)) : null) : 0"
+      # equal lines in the window (same time, amount, type, remark): the flow keeps this many statement lines
+      occurrences: "size(detailData.filter(x, x == item))"
+      # stable identity of the line's content, without the count: a flow's lookup key
+      line_key: "sha256(item.transactionDate + '|' + item.type + '|' + item.amount.value + '|' + item.remark)"
+actions:
+  # POST /openapi/v1.0/bank-statement (service 14, success 2001400). Read only: retried on 5xx; 409 (a repeated
+  # X-EXTERNAL-ID) and 429 (4291400, more than 20,000 lines) are not, the next poll asks again.
+  - name: bank_statement
+    label: {id: Mutasi rekening}
+    request:
+      method: POST
+      url: https://{auth.api_host}/openapi/v1.0/bank-statement
+      body:
+        partnerReferenceNo: '{auth.account_no}-{input.reference}'
+        accountNo: '{auth.account_no}'
+        fromDateTime: '{input.from}'
+        toDateTime: '{input.to}'
+    input:
+      - {name: from, type: data, required: true, help: {id: 'ISO 8601 +07:00, paling lama 31 hari ke belakang, mis. 2026-12-09T00:00:00+07:00'}}
+      - {name: to, type: data, required: true, help: {id: 'ISO 8601 +07:00'}}
+      - {name: reference, type: data, required: true, help: {id: 'Angka unik permintaan ini; dikirim sebagai bagian partnerReferenceNo'}}
+    output:
+      response_code: responseCode
+      response_message: responseMessage
+      reference_no: "'referenceNo' in response ? referenceNo : null"
+      partnerReferenceNo: "'partnerReferenceNo' in response ? partnerReferenceNo : null"
+      starting_balance_raw: "size(balance) > 0 ? balance[0].startingBalance.value : null"
+      ending_balance_raw: "size(balance) > 0 ? balance[0].endingBalance.value : null"
+      credit_count: totalCreditEntries.numberOfEntries
+      credit_total_raw: totalCreditEntries.amount.value
+      debit_count: totalDebitEntries.numberOfEntries
+      debit_total_raw: totalDebitEntries.amount.value
+      detailData: detailData
+    retry: {max: 3, backoff: exponential, on: [500, 502, 503, 504]}
+  # POST /openapi/v1.0/balance-inquiry (service 11; BCA's page shows 2001400 as the success code, the SNAP standard
+  # says 2001100: never gate on it). Balances are whole rupiah or null for a fraction.
+  - name: balance_inquiry
+    label: {id: Cek saldo rekening}
+    request:
+      method: POST
+      url: https://{auth.api_host}/openapi/v1.0/balance-inquiry
+      body:
+        partnerReferenceNo: '{auth.account_no}-{input.reference}'
+        accountNo: '{auth.account_no}'
+    input:
+      - {name: reference, type: data, required: true, help: {id: 'Angka unik permintaan ini, mis. nomor rekonsiliasi'}}
+    output:
+      response_code: responseCode
+      account_no: accountNo
+      name: "'name' in response ? name : null"
+      available_balance_raw: accountInfos[0].availableBalance.value
+      available_balance: "double(accountInfos[0].availableBalance.value) == double(int(double(accountInfos[0].availableBalance.value))) ? int(double(accountInfos[0].availableBalance.value)) : null"
+      balance_raw: accountInfos[0].amount.value
+      balance: "double(accountInfos[0].amount.value) == double(int(double(accountInfos[0].amount.value))) ? int(double(accountInfos[0].amount.value)) : null"
+      hold_raw: accountInfos[0].holdAmount.value
+      currency: accountInfos[0].availableBalance.currency
+    retry: {max: 3, backoff: exponential, on: [500, 502, 503, 504]}
+limits:
+  rate: per BCA API agreement
+  note: {id: 'Token B2B 900 detik. Mutasi maks 31 hari ke belakang, 20.000 baris per panggilan. Butuh KlikBCA Bisnis dan registrasi API BCA'}

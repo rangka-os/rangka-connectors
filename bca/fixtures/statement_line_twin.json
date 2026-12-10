@@ -1,0 +1,59 @@
+{
+  "item": {
+    "amount": {
+      "value": "150000.00",
+      "currency": "IDR"
+    },
+    "transactionDate": "2026-12-09T14:00:00+07:00",
+    "remark": "TRSF E-BANKING DB 0912/FTFVA/WS95051 BIAYA ADM",
+    "type": "DEBIT"
+  },
+  "partnerReferenceNo": "1234567890-1796900000",
+  "detailData": [
+    {
+      "amount": {
+        "value": "2500000.00",
+        "currency": "IDR"
+      },
+      "transactionDate": "2026-12-09T16:05:11+07:00",
+      "remark": "TRSF E-BANKING CR 0912/FTSCY/WS95051 INV-2026-00031 CV MAJU",
+      "type": "CREDIT"
+    },
+    {
+      "amount": {
+        "value": "150000.00",
+        "currency": "IDR"
+      },
+      "transactionDate": "2026-12-09T14:00:00+07:00",
+      "remark": "TRSF E-BANKING DB 0912/FTFVA/WS95051 BIAYA ADM",
+      "type": "DEBIT"
+    },
+    {
+      "amount": {
+        "value": "150000.00",
+        "currency": "IDR"
+      },
+      "transactionDate": "2026-12-09T14:00:00+07:00",
+      "remark": "TRSF E-BANKING DB 0912/FTFVA/WS95051 BIAYA ADM",
+      "type": "DEBIT"
+    },
+    {
+      "amount": {
+        "value": "50000000.00",
+        "currency": "IDR"
+      },
+      "transactionDate": "2026-12-09T09:30:00+07:00",
+      "remark": "TRSF E-BANKING DB 0912/FTSCY/WS95051 TOPUP FLIP GAJI DES",
+      "type": "DBIT"
+    },
+    {
+      "amount": {
+        "value": "12500.50",
+        "currency": "IDR"
+      },
+      "transactionDate": "2026-12-09T08:00:00+07:00",
+      "remark": "BUNGA",
+      "type": "CREDIT"
+    }
+  ]
+}
