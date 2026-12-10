@@ -1,0 +1,27 @@
+{
+ "scale.weighed.json": {
+  "mg": 1234000,
+  "value": "1.234",
+  "unit": "kg",
+  "stable": true,
+  "item": "TAHU-PUTIH",
+  "qty": 1.234,
+  "uom": "Kg"
+ },
+ "scale.weighed_grams.json": {
+  "mg": 250400,
+  "unit": "g",
+  "item": "CABAI-RAWIT",
+  "qty": 250.0,
+  "uom": "Gram"
+ },
+ "scale.weighed_bare.json": {
+  "mg": 1500030,
+  "value": "3.307",
+  "unit": "lb",
+  "stable": true,
+  "item": null,
+  "qty": null,
+  "uom": null
+ }
+}
