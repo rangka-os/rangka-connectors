@@ -157,6 +157,7 @@ actions:
       headers: {Authorization: '{auth.api_key}'}
       body:
         origin_area_id: '{input.origin_area_id}'
+        origin_postal_code: '{input.origin_postal_code}'
         destination_area_id: '{input.destination_area_id}'
         destination_postal_code: '{input.destination_postal_code}'
         couriers: '{input.couriers}'
@@ -166,6 +167,7 @@ actions:
         items: '{input.items}'
     input:
       - {name: origin_area_id, type: data, default: settings.origin_area_id}
+      - {name: origin_postal_code, type: int, help: {id: 'Dipakai kalau area asal kosong'}}
       - {name: destination_area_id, type: data}
       - {name: destination_postal_code, type: int, help: {id: 'Dipakai kalau area tujuan kosong'}}
       - {name: couriers, type: data, default: settings.couriers}
@@ -192,6 +194,7 @@ actions:
         origin_contact_phone: '{input.origin_contact_phone}'
         origin_address: '{input.origin_address}'
         origin_area_id: '{input.origin_area_id}'
+        origin_postal_code: '{input.origin_postal_code}'
         origin_collection_method: '{input.collection_method}'
         destination_contact_name: '{input.destination_contact_name}'
         destination_contact_phone: '{input.destination_contact_phone}'
@@ -208,7 +211,7 @@ actions:
         order_note: '{input.note}'
         items: '{input.items}'
     input:
-      - {name: reference, type: data, required: true, help: {id: 'Nomor dokumen kita, misalnya KRM-2026-00001; Biteship menolak reference_id yang sudah dipakai, dan setiap webhook membawanya kembali lewat Ambil data pengiriman'}}
+      - {name: reference, type: data, required: true, help: {id: 'Nomor dokumen kita, misalnya KRM-2026-00001; Biteship menolak reference_id yang sudah dipakai'}}
       - {name: shipper_name, type: data}
       - {name: shipper_phone, type: data}
       - {name: shipper_organization, type: data}
@@ -216,6 +219,7 @@ actions:
       - {name: origin_contact_phone, type: data, required: true}
       - {name: origin_address, type: text, required: true}
       - {name: origin_area_id, type: data, default: settings.origin_area_id}
+      - {name: origin_postal_code, type: int, help: {id: 'Dipakai kalau area asal kosong'}}
       - {name: collection_method, type: data, default: "'pickup'", help: {id: 'pickup (kurir menjemput) atau drop_off'}}
       - {name: destination_contact_name, type: data, required: true}
       - {name: destination_contact_phone, type: data, required: true}
