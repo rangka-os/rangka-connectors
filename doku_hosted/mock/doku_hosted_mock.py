@@ -27,13 +27,14 @@ Stdlib only. What it does:
 - POST /simulate/refund/<token>[?amount=N]  a refund of what is left of a paid payment (all, or N): a `refund` entry,
   amount negative, keyed on a new Back Office refund id (BO-...) as DOKU's refund notification carries it.
 - POST /simulate/entry {kind, amount, gateway_ref, external_id, method, payout_ref, note, entry_key}  any entry of the contract's
-  kinds (fee, payout and the rest come in a later phase; this lets a flow be tried with them now).
+  kinds. Phase 1's real host also sends a `fee` entry per capture (estimated from Zafdoz's rates); /simulate/pay does
+  not emit one, so this is how a flow is tried with a fee, a payout or the rest.
 - POST /simulate/redeliver[?key=<other>]  the last entry again, the same bytes (the host retries an entry that got no
   2xx), optionally signed with another key to test the receiver's check.
 - GET  /calls  every request it received (Signature headers redacted), for tests. GET /entries. GET /healthz.
 
 entry_key is what Rangka Cloud makes, never from DOKU's notification Request-Id: doku:<invoice_number>:capture and
-doku:<invoice_number>:refund:<BO id>. gateway_ref is the payment's original_request_id, else the invoice number (QRIS
+doku:<invoice_number>:refund:<BO id>; the real host's fee is doku:<invoice_number>:fee (the mock's pay never makes it). gateway_ref is the payment's original_request_id, else the invoice number (QRIS
 sends none); a refund's gateway_ref is always the invoice number.
 """
 from __future__ import annotations
