@@ -25,7 +25,7 @@ kernel /hooks/<org>/doku_hosted/entry_posted ◄── Rangka Cloud, one ledger 
   business's Brand ID as `Client-Id` and its `shared_key` as the key. The host relays no payment call, and Rangka's
   DOKU partner credentials never enter a tenant kernel.
 - **Events come from the host**, not from DOKU: DOKU notifies one URL for every brand, the Cloud checks it with that
-  brand's key and posts one ledger entry to this business only. Captures and refunds now, fees and payouts later, all
+  brand's key and posts one ledger entry to this business only. Captures, refunds and estimated fees now, payouts later, all
   in one shape for the `payments` ledger (`gateway_entry`).
 - **No payout action and no destination field.** The kernel cannot start a payout, choose where money goes or name a
   refund destination. DOKU settles to the business's verified bank account on its own schedule.
@@ -79,7 +79,7 @@ webhook_key>`.
 
 | Field | What |
 | --- | --- |
-| `entry_key` | Unique and the same on every retry, never built from DOKU's notification Request-Id (DOKU does not say whether a retry reuses it): `doku:<invoice_number>:capture` (one Checkout invoice number is one payment); `doku:<invoice_number>:refund:<id>`, where id is the refund's `transaction.original_request_id` (DOKU's Back Office refund id, `BO-34204`), else `refund.id`, else the notification's Request-Id |
+| `entry_key` | Unique and the same on every retry, never built from DOKU's notification Request-Id (DOKU does not say whether a retry reuses it): `doku:<invoice_number>:capture` (one Checkout invoice number is one payment); `doku:<invoice_number>:fee` (one estimated fee per capture); `doku:<invoice_number>:refund:<id>`, where id is the refund's `transaction.original_request_id` (DOKU's Back Office refund id, `BO-34204`), else `refund.id`, else the notification's Request-Id |
 | `kind` | `capture`, `refund`, `fee`, `chargeback`, `payout`, `payout_returned`, `adjustment` |
 | `amount` | whole rupiah, signed by its effect on the unsettled balance: + `capture`, `payout_returned`; − `refund`, `fee`, `chargeback`, `payout`; ± `adjustment` |
 | `gateway_ref` | The payment's identity, as in `doku`: `transaction.original_request_id` when present, else `order.invoice_number` (QRIS sends no `original_request_id`). A refund's is always the invoice number, since its `original_request_id` is the BO refund id; a refund links to its capture through `external_id`. |
@@ -92,9 +92,16 @@ webhook_key>`.
 Phase 1 sends `capture` (`transaction.status` SUCCESS with no type, or SALE; FAILED, PENDING and EXPIRED post nothing)
 and `refund` (status REFUNDED, PARTIAL_REFUNDED or VOIDED, amount negative: `refund.amount`, else `transaction.amount`
 when it differs from the order total, else the order total; a void is always the order total). DOKU never sends
-`type: REFUND` with SUCCESS. Amounts arrive as `20000`, `20000.00` or `"500"`; the Cloud posts whole rupiah and
+`type: REFUND` with SUCCESS.
+
+Phase 1 also sends `fee`: for each capture the Cloud adds a second entry, `entry_key` `doku:<invoice_number>:fee`,
+`amount` the negative fee in whole rupiah, and the capture's `gateway_ref`, `external_id`, `method` and `occurred_at`.
+The fee is **estimated** from the rate Zafdoz staff set for the method (`round_half_up(amount × bps / 10000) + fixed`,
+never above the amount), not read from DOKU; `note` is `perkiraan biaya · <rate id>`. No rate or a zero fee sends no
+fee entry, and a refund sends none. The business sees only the rupiah fee, never the rate or Zafdoz's cost. The owner
+settles the estimate against what DOKU pays out with a payout document in the kernel. Amounts arrive as `20000`, `20000.00` or `"500"`; the Cloud posts whole rupiah and
 refuses a fraction with an error, never rounding it. Residual risk: a refund with neither a BO id nor `refund.id`,
-retried by DOKU under a new Request-Id, could post twice; none of DOKU's samples look like that. Fees, payouts and
+retried by DOKU under a new Request-Id, could post twice; none of DOKU's samples look like that. Real fees, payouts and
 the statement need DOKU's report APIs, which DOKU does not publish (Open 2). A flow posts the entry with idempotency `event.entry_key`; a `capture`
 creates the payment with the `gateway_ref_claim` guard (root README), so a repeated entry never pays a document twice.
 
