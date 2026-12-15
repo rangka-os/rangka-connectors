@@ -18,6 +18,10 @@
 # ONE URL, ONE TRIGGER (rule 12): the callback URL is a single default in the dashboard (or callback_url per request) and
 # the three report shapes arrive on it, so `delivery_report` emits all of them (`kind` = miscall | sms) with nullable fields.
 # Idempotency: Citcall has none; the kernel's key is input.message_ref, which is also sent as client_id and returned in the callback.
+# notify channel sms (rangka-os contract 0136 section 4): notify_sms takes exactly the inputs the kernel fills for an sms
+# notify step (to, text and the message id in message_ref) and sends from the owner's approved sender id (auth.sender_id),
+# so system.rk says `notify: {sms: {call: citcall.notify_sms, ref: message_ref}}`. send_sms stays for flows that pick a
+# sender per message.
 name: citcall
 label: {id: Citcall}
 summary:
@@ -37,6 +41,9 @@ auth:
       secret: true
       required: true
       help: {id: 'Login portal.citcall.com untuk membuat API key. Daftarkan juga IP server di dashboard.citcall.com'}
+    - name: sender_id
+      label: {id: Sender ID SMS notifikasi, en: Notification SMS sender id}
+      help: {id: 'Sender ID yang sudah disetujui Citcall, dipakai notify_sms (notifikasi SMS dari flow)'}
 triggers:
   # Dashboard > default callback URL. Fields: https://docs.citcall.com (Callback). Retries are not described.
   - name: delivery_report
@@ -106,6 +113,38 @@ actions:
       - {name: sender_id, type: data, required: true, help: {id: 'Sender ID yang sudah disetujui Citcall'}}
       - {name: text, type: text, required: true}
       - {name: message_ref, type: data, required: true}
+    output:
+      ok: rc == 0
+      rc: rc
+      info: info
+      message_ref: trxid
+      to: msisdn
+      sms_count: sms_count
+      currency: currency
+      price: price
+    retry: {max: 1, backoff: exponential, on: [429]}
+    idempotency: input.message_ref
+  # The same SMS call shaped for the kernel's sms notify step (contract 0136 section 4): to, text and message_ref are
+  # what the kernel fills (to is the number as the step resolved it, digits and an optional +; message_ref is 32 hex
+  # characters, stable per message and number, so a rerun of the step sends once), the sender is auth.sender_id.
+  - name: notify_sms
+    label: {id: Kirim SMS notifikasi, en: Send a notification SMS}
+    request:
+      method: POST
+      url: https://citcall.pub/v3/sms
+      headers:
+        Authorization: 'Apikey {auth.api_key}'
+        Content-Type: application/json
+        Accept: application/json
+      body:
+        msisdn: '{input.to}'
+        senderid: '{auth.sender_id}'
+        text: '{input.text}'
+        client_id: '{input.message_ref}'
+    input:
+      - {name: to, type: phone, required: true}
+      - {name: text, type: text, required: true}
+      - {name: message_ref, type: data, required: true, help: {id: 'ID pesan dari kernel (notify.sms ref), dikirim sebagai client_id'}}
     output:
       ok: rc == 0
       rc: rc

@@ -40,5 +40,20 @@
   "client_ref": null,
   "delivered": false,
   "failed": false
+ },
+ "notify_sms.json": {
+  "ok": true,
+  "message_ref": "20261216101501",
+  "to": "6281234567890",
+  "price": "450"
+ },
+ "notify_sms_refused.json": {
+  "ok": false,
+  "rc": 44,
+  "message_ref": null,
+  "to": null,
+  "sms_count": null,
+  "currency": null,
+  "price": null
  }
 }
