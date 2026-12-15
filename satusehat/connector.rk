@@ -10,7 +10,7 @@
 #   resources       .../resource-and-terminologi/daftar-resources-and-terminologi/{patient,encounter,observation,organization,location}
 #   outpatient flow .../modul-interoperabilitas/rawat-jalan/{pendaftaran-pasien,pendaftaran-kunjungan-pasien,pengiriman-data-hasil-pemeriksaan-fisik}
 # Hosts: staging api-satusehat-stg.dto.kemkes.go.id and production api-satusehat.kemkes.go.id, chosen by the environment
-# (api_host). Auth server: https://{env.api_host}/oauth2/v1, FHIR server: https://{env.api_host}/fhir-r4/v1.
+# (api_host). Auth server: https://{auth.api_host}/oauth2/v1, FHIR server: https://{auth.api_host}/fhir-r4/v1.
 # Auth: OAuth 2.0 client credentials. POST {auth}/accesstoken?grant_type=client_credentials with the form body client_id and
 # client_secret answers a Bearer access_token and expires_in (a text, sample "3599": about an hour). Read on 28 Nov 2026 at
 # https://satusehat.kemkes.go.id/platform/docs/id/api-catalogue/authentication/apis/token/ (staging host; the production
@@ -37,20 +37,16 @@ version: 0.1.0
 vendor: Kementerian Kesehatan RI
 docs: https://satusehat.kemkes.go.id/platform/docs/id/index.html
 hosts: [api-satusehat-stg.dto.kemkes.go.id, api-satusehat.kemkes.go.id]
-environments:
-  - name: sandbox
-    label: {id: Uji coba, en: Sandbox}
-    test: true
-    values: {api_host: api-satusehat-stg.dto.kemkes.go.id}
-  - name: production
-    label: {id: Produksi, en: Production}
-    values: {api_host: api-satusehat.kemkes.go.id}
 auth:
   type: oauth2
   grant: client_credentials
-  token_url: 'https://{env.api_host}/oauth2/v1/accesstoken?grant_type=client_credentials'
+  token_url: 'https://{auth.api_host}/oauth2/v1/accesstoken?grant_type=client_credentials'
   token_params: {grant_type: null}
   fields:
+    - name: api_host
+      label: {id: Server API}
+      required: true
+      help: {id: 'api-satusehat-stg.dto.kemkes.go.id untuk uji coba, api-satusehat.kemkes.go.id untuk produksi'}
     - name: client_id
       label: {id: Client ID}
       required: true
@@ -79,7 +75,7 @@ actions:
     label: {id: Cari pasien dari NIK}
     request:
       method: GET
-      url: https://{env.api_host}/fhir-r4/v1/Patient
+      url: https://{auth.api_host}/fhir-r4/v1/Patient
       headers:
         Authorization: 'Bearer {auth.access_token}'
       query:
@@ -97,7 +93,7 @@ actions:
     label: {id: Cari nakes dari NIK}
     request:
       method: GET
-      url: https://{env.api_host}/fhir-r4/v1/Practitioner
+      url: https://{auth.api_host}/fhir-r4/v1/Practitioner
       headers:
         Authorization: 'Bearer {auth.access_token}'
       query:
@@ -115,7 +111,7 @@ actions:
     label: {id: Kirim kunjungan pasien (Encounter)}
     request:
       method: POST
-      url: https://{env.api_host}/fhir-r4/v1/Encounter
+      url: https://{auth.api_host}/fhir-r4/v1/Encounter
       headers:
         Authorization: 'Bearer {auth.access_token}'
         Content-Type: application/json
@@ -167,7 +163,7 @@ actions:
     label: {id: Kirim tanda vital (Observation)}
     request:
       method: POST
-      url: https://{env.api_host}/fhir-r4/v1/Observation
+      url: https://{auth.api_host}/fhir-r4/v1/Observation
       headers:
         Authorization: 'Bearer {auth.access_token}'
         Content-Type: application/json
@@ -216,7 +212,7 @@ actions:
     label: {id: Lihat organisasi}
     request:
       method: GET
-      url: https://{env.api_host}/fhir-r4/v1/Organization/{input.organization_id}
+      url: https://{auth.api_host}/fhir-r4/v1/Organization/{input.organization_id}
       headers:
         Authorization: 'Bearer {auth.access_token}'
     input:
@@ -231,7 +227,7 @@ actions:
     label: {id: Lihat lokasi (poli/ruang)}
     request:
       method: GET
-      url: https://{env.api_host}/fhir-r4/v1/Location/{input.location_id}
+      url: https://{auth.api_host}/fhir-r4/v1/Location/{input.location_id}
       headers:
         Authorization: 'Bearer {auth.access_token}'
     input:

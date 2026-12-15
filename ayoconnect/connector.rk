@@ -34,21 +34,17 @@ vendor: Ayoconnect
 docs: https://docs.payments.of.ayoconnect.id
 money: true
 hosts: [sandbox.api.of.ayoconnect.id, api.of.ayoconnect.id]
-environments:
-  - name: sandbox
-    label: {id: Uji coba, en: Sandbox}
-    test: true
-    values: {api_host: sandbox.api.of.ayoconnect.id}
-  - name: production
-    label: {id: Produksi, en: Production}
-    values: {api_host: api.of.ayoconnect.id}
 auth:
   type: oauth2
   grant: client_credentials
-  token_url: 'https://{env.api_host}/v1/oauth/client_credential/accesstoken?grant_type=client_credentials'
+  token_url: 'https://{auth.api_host}/v1/oauth/client_credential/accesstoken?grant_type=client_credentials'
   token_params: {grant_type: null}
   token_response: {access_token: accessToken, expires_in: expiresIn}
   fields:
+    - name: api_host
+      label: {id: Server API}
+      required: true
+      help: {id: 'sandbox.api.of.ayoconnect.id untuk uji coba, api.of.ayoconnect.id untuk produksi'}
     - name: merchant_code
       label: {id: Kode merchant}
       required: true
@@ -114,7 +110,7 @@ actions:
     label: {id: Saldo transfer}
     request:
       method: GET
-      url: https://{env.api_host}/api/v1/merchants/balance
+      url: https://{auth.api_host}/api/v1/merchants/balance
       headers:
         Authorization: 'Bearer {auth.access_token}'
         A-Correlation-ID: '{input.correlation_id}'
@@ -138,7 +134,7 @@ actions:
     label: {id: Kirim transfer}
     request:
       method: POST
-      url: https://{env.api_host}/api/v1/bank-disbursements/disbursement
+      url: https://{auth.api_host}/api/v1/bank-disbursements/disbursement
       headers:
         Authorization: 'Bearer {auth.access_token}'
         A-Correlation-ID: '{input.payout_ref}'
@@ -181,7 +177,7 @@ actions:
     label: {id: Cek status transfer}
     request:
       method: GET
-      url: https://{env.api_host}/api/v1/bank-disbursements/status/{input.payout_ref}
+      url: https://{auth.api_host}/api/v1/bank-disbursements/status/{input.payout_ref}
       headers:
         Authorization: 'Bearer {auth.access_token}'
         A-Correlation-ID: '{input.correlation_id}'

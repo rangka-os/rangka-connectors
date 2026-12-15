@@ -48,20 +48,16 @@ vendor: PayPal
 docs: https://developer.paypal.com/api/rest/
 money: true
 hosts: [api-m.paypal.com, api-m.sandbox.paypal.com]
-environments:
-  - name: sandbox
-    label: {id: Uji coba, en: Sandbox}
-    test: true
-    values: {api_host: api-m.sandbox.paypal.com}
-  - name: production
-    label: {id: Produksi, en: Production}
-    values: {api_host: api-m.paypal.com}
 auth:
   type: oauth2
   grant: client_credentials
-  token_url: 'https://{env.api_host}/v1/oauth2/token'
+  token_url: 'https://{auth.api_host}/v1/oauth2/token'
   client_auth: basic
   fields:
+    - name: api_host
+      label: {id: Server API}
+      required: true
+      help: {id: 'api-m.sandbox.paypal.com untuk uji coba, api-m.paypal.com untuk produksi'}
     - name: client_id
       label: {id: Client ID}
       required: true
@@ -118,7 +114,7 @@ actions:
     label: {id: Buat order PayPal}
     request:
       method: POST
-      url: https://{env.api_host}/v2/checkout/orders
+      url: https://{auth.api_host}/v2/checkout/orders
       headers:
         Authorization: 'Bearer {auth.access_token}'
         Content-Type: application/json
@@ -162,7 +158,7 @@ actions:
     label: {id: Capture order PayPal}
     request:
       method: POST
-      url: https://{env.api_host}/v2/checkout/orders/{input.order_id}/capture
+      url: https://{auth.api_host}/v2/checkout/orders/{input.order_id}/capture
       headers:
         Authorization: 'Bearer {auth.access_token}'
         Content-Type: application/json
@@ -184,7 +180,7 @@ actions:
     label: {id: Cek order PayPal}
     request:
       method: GET
-      url: https://{env.api_host}/v2/checkout/orders/{input.order_id}
+      url: https://{auth.api_host}/v2/checkout/orders/{input.order_id}
       headers:
         Authorization: 'Bearer {auth.access_token}'
     input:
@@ -202,7 +198,7 @@ actions:
     label: {id: Buat refund PayPal}
     request:
       method: POST
-      url: https://{env.api_host}/v2/payments/captures/{input.capture_id}/refund
+      url: https://{auth.api_host}/v2/payments/captures/{input.capture_id}/refund
       headers:
         Authorization: 'Bearer {auth.access_token}'
         Content-Type: application/json
@@ -235,7 +231,7 @@ actions:
     label: {id: Ambil kejadian PayPal}
     request:
       method: GET
-      url: https://{env.api_host}/v1/notifications/webhooks-events/{input.event_id}
+      url: https://{auth.api_host}/v1/notifications/webhooks-events/{input.event_id}
       headers:
         Authorization: 'Bearer {auth.access_token}'
     input:
@@ -263,7 +259,7 @@ experimental:
   # verification_status is SUCCESS.
   webhook_verify:
     method: POST
-    url: https://{env.api_host}/v1/notifications/verify-webhook-signature
+    url: https://{auth.api_host}/v1/notifications/verify-webhook-signature
     headers: {Authorization: 'Bearer {auth.access_token}'}
     body:
       auth_algo: '{header.PAYPAL-AUTH-ALGO}'

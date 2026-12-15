@@ -92,13 +92,13 @@ actions:
       - {name: message_ref, type: data, required: true, help: {id: 'ID unik dari kita, dikirim sebagai client-ref (maks 100 karakter)'}}
     output:
       ok: "messages[0].status == '0'"
-      message_ref: "messages[0]['message-id']"
-      to: messages[0].to
+      message_ref: "'message-id' in messages[0] ? messages[0]['message-id'] : null"
+      to: "'to' in messages[0] ? messages[0].to : null"
       status: messages[0].status
       error_text: "'error-text' in messages[0] ? messages[0]['error-text'] : null"
       message_count: "response['message-count']"
-      remaining_balance: "messages[0]['remaining-balance']"
-      price: "messages[0]['message-price']"
+      remaining_balance: "'remaining-balance' in messages[0] ? messages[0]['remaining-balance'] : null"
+      price: "'message-price' in messages[0] ? messages[0]['message-price'] : null"
     retry: {max: 1, backoff: exponential, on: [429]}
     idempotency: input.message_ref
   # https://developer.vonage.com/en/api/verify (Verify v1, request). status "0" = started; request_id goes to check_otp.
@@ -146,8 +146,8 @@ actions:
       verified: status == '0'
       status: status
       request_id: request_id
-      price: price
-      currency: currency
+      price: "'price' in response ? price : null"
+      currency: "'currency' in response ? currency : null"
       error_text: "'error_text' in response ? error_text : null"
 limits:
   note:

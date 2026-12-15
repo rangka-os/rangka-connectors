@@ -112,10 +112,10 @@ actions:
       - {name: message_ref, type: data, required: true, help: {id: 'ID unik pesan dari kita, kunci idempotensi kernel (Fonnte tidak punya)'}}
     output:
       ok: status
-      message_ref: id[0]
+      message_ref: "'id' in response ? id[0] : null"
       request_ref: requestid
-      process: process
-      detail: detail
+      process: "'process' in response ? process : null"
+      detail: "'detail' in response ? detail : null"
       reason: reason
     retry: {max: 2, backoff: exponential, on: [429]}
     idempotency: input.message_ref
@@ -142,10 +142,10 @@ actions:
       - {name: message_ref, type: data, required: true}
     output:
       ok: status
-      message_ref: id[0]
+      message_ref: "'id' in response ? id[0] : null"
       request_ref: requestid
-      process: process
-      detail: detail
+      process: "'process' in response ? process : null"
+      detail: "'detail' in response ? detail : null"
       reason: reason
     retry: {max: 2, backoff: exponential, on: [429]}
     idempotency: input.message_ref
@@ -172,10 +172,10 @@ actions:
       - {name: message_ref, type: data, required: true}
     output:
       ok: status
-      message_ref: id[0]
+      message_ref: "'id' in response ? id[0] : null"
       request_ref: requestid
-      process: process
-      detail: detail
+      process: "'process' in response ? process : null"
+      detail: "'detail' in response ? detail : null"
       reason: reason
     retry: {max: 2, backoff: exponential, on: [429]}
     idempotency: input.message_ref
