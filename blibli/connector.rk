@@ -1,0 +1,293 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Blibli Seller API (Indonesia): orders, settlements and stock of one Blibli store, for the shared marketplace mapping of
+# this repository (marketplace/README.md: events, flags, lines, rules).
+# Status: spec, no account used, and NOT read from an official reference. Blibli's Seller API reference is a Postman
+# workspace issued to sellers (seller-api.blibli.com, after registration); no public page states its paths or fields.
+# What is known from integrators that use it (README, Sources): every call sends Basic auth with the API client id and
+# key, the header Api-Seller-Key, and the query parameters requestId, storeId (10001), channelId, username, storeCode and
+# businessPartnerCode; dates are epoch milliseconds (Asia/Jakarta); prices are IDR; paging starts at page 0; errors carry
+# errorCode and errorMessage; an order item's status is one of FP (new), PU (waiting for pickup), CX (in delivery by the
+# seller), BP (ready for the seller's own delivery), D (delivered), X (cancelled), CR (the customer asked to cancel), OS
+# (out of stock); rate limits: order list 100 per 30 minutes per store, order item detail 5 per 30 minutes per item,
+# stock update 60 per minute per store, 429 LIMIT_EXCEEDED beyond. Stock updates set an exact number.
+# The PATHS, the envelope {requestId, errorCode, errorMessage, success, content, pageMetaData} and the FIELD NAMES of
+# orders, items and settlements below are this repository's reading of an old merchant API copy and integrator pages:
+# every one is listed under experimental.to_confirm and must be checked against the Postman workspace before a store
+# uses this connector. blibli/mock follows this file, so the shared marketplace check runs; both change together.
+#
+# Signing: none. Seller API manager can set a "Signature Key"; once set Blibli wants a signed header on every call, which
+# this connector does not send. Integrators (Ginee, AnythingMCP) tell sellers to leave it off, and so does the README.
+# So this connector needs nothing the kernel lacks: auth.basic and one header.
+#
+# Orders: order_changed polls list_orders (orders whose last change is in the last two days), then get_order_detail per
+# order. Blibli has no single order status: like Lazada every order item has its own (orderItemStatus), and the detail
+# projects them to `statuses`. Flags (marketplace/README.md, column blibli):
+#   live      = FP, PU, BP, CX, D (Blibli lists an order to the seller only once it is paid: no unpaid status reaches it)
+#   sold      = at least one live item
+#   shipped   = sold, no item still FP, PU or BP, and at least one CX or D
+#   completed = sold, every live item D
+#   cancelled = every item X or OS (the seller's out of stock cancels the item)
+#   none      = CR alone (a cancellation the seller has not answered yet)
+# An item cancelled inside an order that goes on (X or OS beside live items) is not staged; a staged item that becomes X
+# or OS is reversed with a negative line (key ... :line_cancelled), as for Lazada.
+# Units: created_at, paid_at and updated_at are Blibli's epoch milliseconds divided by 1000; money stays as Blibli reports it
+# (rule 9, a flow uses double()); currency is IDR.
+#
+# Settlements: order_settled polls list_settlements (records released in the last month) and get_settlement per order.
+# net and commission_fee come from the record when Blibli reports them; service_fee, transaction_fee and adjusted_net are
+# null (no such single line is known); withheld_tax is the record's PPh 22 when reported, else null. income keeps the record
+# unchanged.
+#
+# No buyer data: get_order_detail projects the order to the fields a flow needs, so customerName, recipient, address
+# and phone never leave the action.
+# One store per company (rule 8): the keys below are those of one Seller API client bound to one store.
+# Webhooks: none known; orders arrive through polling.
+name: blibli
+label: {id: Blibli}
+summary:
+  id: Ambil pesanan dan dana cair Blibli, kirim stok ke Blibli.
+  en: Pull Blibli orders and settlements, push stock to Blibli.
+category: sales
+icon: shopping-bag-3-line
+version: 0.1.0
+vendor: Blibli
+docs: https://seller-api.blibli.com
+hosts: [api.blibli.com]
+auth:
+  type: basic
+  basic: {username: '{auth.client_id}', password: '{auth.client_key}'}
+  fields:
+    - name: client_id
+      label: {id: API client ID}
+      required: true
+      help: {id: 'Seller Center > menu profil > Seller API manager > API client'}
+    - name: client_key
+      label: {id: API client key}
+      secret: true
+      required: true
+      help: {id: 'Pasangan dari API client ID'}
+    - name: api_seller_key
+      label: {id: Seller API key}
+      secret: true
+      required: true
+      help: {id: 'Seller Center > menu profil > Seller API manager > Seller API key. Jangan aktifkan Signature Key'}
+    - name: business_partner_code
+      label: {id: Kode toko (merchant code), en: Store (merchant) code}
+      required: true
+      help: {id: 'Kode toko di Seller Center, misalnya TOC-60001'}
+    - name: channel_id
+      label: {id: Channel ID}
+      required: true
+      help: {id: 'Nama aplikasi API client Anda di Seller API manager'}
+    - name: username
+      label: {id: Email login Seller Center}
+      required: true
+      help: {id: 'Email pengguna Seller Center yang memegang API client'}
+triggers:
+  # Every 10 minutes: list_orders (the first page, 100 rows, of orders changed since two days back) runs first, then
+  # get_order_detail once per order. list_orders has one row per order item, so an order repeats: key order.orderNo.
+  - name: order_changed
+    label: {id: Pesanan Blibli baru atau berubah}
+    via: poll
+    every: 10m
+    action: get_order_detail
+    each: {action: list_orders, items: orders, as: order, key: order.orderNo}
+    input:
+      order_no: order.orderNo
+    for_each: detail
+    emit:
+      channel: "'blibli'"
+      storefront: "'BLIBLI'"
+      order_id: order.orderNo
+      status: item.statuses
+      sold: "'FP' in item.statuses || 'PU' in item.statuses || 'BP' in item.statuses || 'CX' in item.statuses || 'D' in item.statuses"
+      shipped: "!('FP' in item.statuses || 'PU' in item.statuses || 'BP' in item.statuses) && ('CX' in item.statuses || 'D' in item.statuses)"
+      completed: "'D' in item.statuses && !('FP' in item.statuses || 'PU' in item.statuses || 'BP' in item.statuses || 'CX' in item.statuses || 'CR' in item.statuses)"
+      cancelled: "size(item.statuses) > 0 && !('FP' in item.statuses || 'PU' in item.statuses || 'BP' in item.statuses || 'CX' in item.statuses || 'D' in item.statuses || 'CR' in item.statuses)"
+      created_at: item.order.orderDate / 1000
+      paid_at: "item.order.paymentDate != null ? item.order.paymentDate / 1000 : null"
+      updated_at: item.order.updatedDate / 1000
+      currency: "'IDR'"
+      buyer_total: item.order.totalOrderAmount
+      lines: item.lines
+  # Every hour: list_settlements (records released in the last month) runs first, then get_settlement per order.
+  - name: order_settled
+    label: {id: Dana pesanan Blibli cair}
+    via: poll
+    every: 1h
+    action: get_settlement
+    each: {action: list_settlements, items: records, as: record, key: record.orderNo}
+    input:
+      order_no: record.orderNo
+    for_each: settlement
+    emit:
+      channel: "'blibli'"
+      order_id: record.orderNo
+      currency: "'IDR'"
+      settled_at: "item.settlementDate != null ? item.settlementDate / 1000 : null"
+      net: "'netAmount' in item ? item.netAmount : null"
+      adjusted_net: "null"
+      commission_fee: "'commissionAmount' in item ? item.commissionAmount : null"
+      service_fee: "null"
+      transaction_fee: "null"
+      withheld_tax: "'pph22Amount' in item ? item.pph22Amount : null"
+      income: item
+actions:
+  # GET order list (Get Order List of the merchant API): orders whose last change falls between filterStartDate and
+  # filterEndDate (epoch ms), page from 0, size up to 100. One row per order item.
+  - name: list_orders
+    label: {id: Daftar pesanan berubah}
+    request:
+      method: GET
+      url: https://api.blibli.com/v2/proxy/mta/api/businesspartner/v1/order/orderList
+      headers: {Api-Seller-Key: '{auth.api_seller_key}', Accept: application/json}
+      query:
+        requestId: '{input.request_id}'
+        businessPartnerCode: '{auth.business_partner_code}'
+        storeCode: '{auth.business_partner_code}'
+        storeId: '10001'
+        channelId: '{auth.channel_id}'
+        username: '{auth.username}'
+        filterStartDate: '{input.from_ms}'
+        filterEndDate: '{input.to_ms}'
+        page: '{input.page}'
+        size: '100'
+    input:
+      - {name: request_id, type: data, default: "'rk-' + string(epoch(now()))", help: {id: 'ID permintaan, unik per panggilan'}}
+      - {name: from_ms, type: data, default: 'string((epoch(now()) - 172800) * 1000)', help: {id: 'Mulai, epoch milidetik'}}
+      - {name: to_ms, type: data, default: 'string(epoch(now()) * 1000)', help: {id: 'Sampai, epoch milidetik'}}
+      - {name: page, type: int, default: '0'}
+    output: {orders: content, total: pageMetaData.totalRecords, ok: success}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # GET order detail of one order: the order and its items. The output keeps only what a flow needs.
+  - name: get_order_detail
+    label: {id: Rincian pesanan}
+    request:
+      method: GET
+      url: https://api.blibli.com/v2/proxy/mta/api/businesspartner/v1/order/orderDetail
+      headers: {Api-Seller-Key: '{auth.api_seller_key}', Accept: application/json}
+      query:
+        requestId: '{input.request_id}'
+        businessPartnerCode: '{auth.business_partner_code}'
+        storeCode: '{auth.business_partner_code}'
+        storeId: '10001'
+        channelId: '{auth.channel_id}'
+        username: '{auth.username}'
+        orderNo: '{input.order_no}'
+    input:
+      - {name: order_no, type: data, required: true, help: {id: 'Nomor pesanan Blibli'}}
+      - {name: request_id, type: data, default: "'rk-' + string(epoch(now()))"}
+    output:
+      detail: "{'order': {'orderNo': content.orderNo, 'orderDate': content.orderDate, 'paymentDate': 'paymentDate' in content ? content.paymentDate : null, 'updatedDate': content.updatedDate, 'totalOrderAmount': content.totalOrderAmount}, 'statuses': content.items.map(i, i.orderItemStatus), 'lines': content.items.map(i, {'orderItemNo': i.orderItemNo, 'merchantSku': i.merchantSku, 'gdnSku': i.gdnSku, 'productName': i.productName, 'quantity': i.quantity, 'productPrice': i.productPrice, 'finalPrice': i.finalPrice, 'orderItemStatus': i.orderItemStatus, 'packageId': i.packageId, 'awbNumber': 'awbNumber' in i ? i.awbNumber : null, 'logisticsProvider': 'logisticsProvider' in i ? i.logisticsProvider : null})}"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # GET settlement records released between two dates (epoch ms), page from 0.
+  - name: list_settlements
+    label: {id: Daftar dana cair}
+    request:
+      method: GET
+      url: https://api.blibli.com/v2/proxy/mta/api/businesspartner/v1/settlement/settlementList
+      headers: {Api-Seller-Key: '{auth.api_seller_key}', Accept: application/json}
+      query:
+        requestId: '{input.request_id}'
+        businessPartnerCode: '{auth.business_partner_code}'
+        storeCode: '{auth.business_partner_code}'
+        storeId: '10001'
+        channelId: '{auth.channel_id}'
+        username: '{auth.username}'
+        filterStartDate: '{input.from_ms}'
+        filterEndDate: '{input.to_ms}'
+        page: '{input.page}'
+        size: '100'
+    input:
+      - {name: request_id, type: data, default: "'rk-' + string(epoch(now()))"}
+      - {name: from_ms, type: data, default: 'string((epoch(now()) - 2678400) * 1000)', help: {id: 'Mulai, epoch milidetik (bawaan 31 hari lalu)'}}
+      - {name: to_ms, type: data, default: 'string(epoch(now()) * 1000)'}
+      - {name: page, type: int, default: '0'}
+    output: {records: content, total: pageMetaData.totalRecords, ok: success}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # GET the settlement record of one order.
+  - name: get_settlement
+    label: {id: Dana cair satu pesanan}
+    request:
+      method: GET
+      url: https://api.blibli.com/v2/proxy/mta/api/businesspartner/v1/settlement/settlementDetail
+      headers: {Api-Seller-Key: '{auth.api_seller_key}', Accept: application/json}
+      query:
+        requestId: '{input.request_id}'
+        businessPartnerCode: '{auth.business_partner_code}'
+        storeCode: '{auth.business_partner_code}'
+        storeId: '10001'
+        channelId: '{auth.channel_id}'
+        username: '{auth.username}'
+        orderNo: '{input.order_no}'
+    input:
+      - {name: order_no, type: data, required: true}
+      - {name: request_id, type: data, default: "'rk-' + string(epoch(now()))"}
+    output: {settlement: content}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # POST update stock: sets the available stock of one Blibli SKU (gdnSku) to an absolute number, synchronously; the
+  # quantity of marketplace/README.md rule 1. Blibli answers success false with errorCode for a refusal, so failures is
+  # that error as a one-entry list (empty when Blibli took it); a flow treats a non-empty failures as a failed push.
+  # revision is in the idempotency key, as for every marketplace.
+  - name: update_stock
+    label: {id: Kirim stok ke Blibli}
+    request:
+      method: POST
+      url: https://api.blibli.com/v2/proxy/mta/api/businesspartner/v1/product/updateStock
+      headers: {Api-Seller-Key: '{auth.api_seller_key}', Accept: application/json, Content-Type: application/json}
+      query:
+        requestId: '{input.revision}'
+        businessPartnerCode: '{auth.business_partner_code}'
+        storeCode: '{auth.business_partner_code}'
+        storeId: '10001'
+        channelId: '{auth.channel_id}'
+        username: '{auth.username}'
+      body:
+        merchantCode: '{auth.business_partner_code}'
+        productRequests:
+          - gdnSku: '{input.gdn_sku}'
+            stock: '{input.quantity}'
+    input:
+      - {name: gdn_sku, type: data, required: true, help: {id: 'SKU Blibli (gdnSku) dari baris pesanan'}}
+      - {name: quantity, type: int, required: true, help: {id: 'Stok tersedia, angka mutlak, tidak boleh negatif'}}
+      - {name: revision, type: data, required: true, help: {id: 'Unik untuk setiap kiriman dan terus naik, misalnya waktu kirim dalam milidetik'}}
+    output:
+      ok: success
+      failures: "success ? [] : [{'code': errorCode, 'message': errorMessage}]"
+    retry: {max: 2, backoff: fixed, on: [429, 500, 502, 503]}
+    idempotency: input.gdn_sku + ':' + string(input.quantity) + ':' + input.revision
+  # The airway bill of an order's first item, from the order detail.
+  - name: get_tracking
+    label: {id: Nomor resi}
+    request:
+      method: GET
+      url: https://api.blibli.com/v2/proxy/mta/api/businesspartner/v1/order/orderDetail
+      headers: {Api-Seller-Key: '{auth.api_seller_key}', Accept: application/json}
+      query:
+        requestId: '{input.request_id}'
+        businessPartnerCode: '{auth.business_partner_code}'
+        storeCode: '{auth.business_partner_code}'
+        storeId: '10001'
+        channelId: '{auth.channel_id}'
+        username: '{auth.username}'
+        orderNo: '{input.order_no}'
+    input:
+      - {name: order_no, type: data, required: true}
+      - {name: request_id, type: data, default: "'rk-' + string(epoch(now()))"}
+    output:
+      tracking_number: "'awbNumber' in content.items[0] ? content.items[0].awbNumber : null"
+      provider: "'logisticsProvider' in content.items[0] ? content.items[0].logisticsProvider : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  rate: 'order list 100 per 30 minutes per store, order item detail 5 per 30 minutes per item, stock update 60 per minute per store; 429 LIMIT_EXCEEDED beyond (integrator pages)'
+  note: {id: 'Perlu Seller API client dari Seller Center. Jangan aktifkan Signature Key. Jalur dan nama field belum dicek ke dokumentasi Postman Blibli'}
+experimental:
+  # Not read by the kernel. Every item here must be checked against Blibli's Postman workspace before a store uses this.
+  to_confirm:
+    - the paths under /v2/proxy/mta/api/businesspartner/v1 (order/orderList, order/orderDetail, settlement/settlementList, settlement/settlementDetail, product/updateStock)
+    - the envelope {requestId, errorCode, errorMessage, success, content, pageMetaData.totalRecords}
+    - order fields orderNo, orderDate, paymentDate, updatedDate, totalOrderAmount; item fields orderItemNo, merchantSku, gdnSku, productName, quantity, productPrice, finalPrice, orderItemStatus, packageId, awbNumber, logisticsProvider
+    - whether the order list filters by last change (filterStartDate/filterEndDate) or by order date
+    - settlement fields settlementDate, netAmount, commissionAmount, pph22Amount, and whether a per-order settlement call exists
+    - the stock body {merchantCode, productRequests[{gdnSku, stock}]} and that stock is absolute
+    - the status list beyond FP, PU, CX, BP, D, X, CR, OS (a status not listed sets no flag)

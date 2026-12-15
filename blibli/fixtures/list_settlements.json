@@ -1,0 +1,20 @@
+{
+  "requestId": "rk-1796187600",
+  "errorCode": null,
+  "errorMessage": null,
+  "success": true,
+  "content": [
+    {
+      "orderNo": "12500000004",
+      "settlementDate": 1796446800000,
+      "settlementNo": "STL-20261213-0001",
+      "netAmount": 43005,
+      "paymentStatus": "PAID"
+    }
+  ],
+  "pageMetaData": {
+    "pageSize": 100,
+    "pageNumber": 0,
+    "totalRecords": 1
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "order": {
+    "orderNo": "12500000003",
+    "orderItemNo": "125000000032",
+    "packageId": "PKG-12500000003",
+    "orderItemStatus": "CX",
+    "orderDate": 1796187600000,
+    "updatedDate": 1796194800000,
+    "quantity": 2,
+    "merchantSku": "TH-PDS"
+  },
+  "item": {
+    "order": {
+      "orderNo": "12500000003",
+      "orderDate": 1796187600000,
+      "paymentDate": 1796187660000,
+      "updatedDate": 1796194800000,
+      "totalOrderAmount": 59000
+    },
+    "statuses": [
+      "CX",
+      "CX"
+    ],
+    "lines": [
+      {
+        "orderItemNo": "125000000031",
+        "merchantSku": "TH-ORI",
+        "gdnSku": "TOC-60001-00001-00001",
+        "productName": "Tahu goreng original",
+        "quantity": 1,
+        "productPrice": 15000,
+        "finalPrice": 15000,
+        "orderItemStatus": "CX",
+        "packageId": "PKG-12500000003",
+        "awbNumber": "BLX0000000003",
+        "logisticsProvider": "Blibli Express"
+      },
+      {
+        "orderItemNo": "125000000032",
+        "merchantSku": "TH-PDS",
+        "gdnSku": "TOC-60001-00002-00001",
+        "productName": "Tahu goreng pedas",
+        "quantity": 2,
+        "productPrice": 16000,
+        "finalPrice": 16000,
+        "orderItemStatus": "CX",
+        "packageId": "PKG-12500000003",
+        "awbNumber": "BLX0000000003",
+        "logisticsProvider": "Blibli Express"
+      }
+    ]
+  }
+}

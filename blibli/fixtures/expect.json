@@ -1,0 +1,161 @@
+{
+ "order_changed.json": {
+  "channel": "blibli",
+  "storefront": "BLIBLI",
+  "order_id": "12500000001",
+  "status": [
+   "FP",
+   "FP"
+  ],
+  "sold": true,
+  "shipped": false,
+  "completed": false,
+  "cancelled": false,
+  "created_at": 1796187600,
+  "paid_at": 1796187660,
+  "updated_at": 1796187780,
+  "currency": "IDR",
+  "buyer_total": 59000
+ },
+ "order_changed_pickup.json": {
+  "channel": "blibli",
+  "storefront": "BLIBLI",
+  "order_id": "12500000002",
+  "status": [
+   "PU",
+   "PU"
+  ],
+  "sold": true,
+  "shipped": false,
+  "completed": false,
+  "cancelled": false,
+  "created_at": 1796187600,
+  "paid_at": 1796187660,
+  "updated_at": 1796189400,
+  "currency": "IDR",
+  "buyer_total": 59000
+ },
+ "order_changed_shipping.json": {
+  "channel": "blibli",
+  "storefront": "BLIBLI",
+  "order_id": "12500000003",
+  "status": [
+   "CX",
+   "CX"
+  ],
+  "sold": true,
+  "shipped": true,
+  "completed": false,
+  "cancelled": false,
+  "created_at": 1796187600,
+  "paid_at": 1796187660,
+  "updated_at": 1796194800,
+  "currency": "IDR",
+  "buyer_total": 59000
+ },
+ "order_changed_completed.json": {
+  "channel": "blibli",
+  "storefront": "BLIBLI",
+  "order_id": "12500000004",
+  "status": [
+   "D",
+   "D"
+  ],
+  "sold": true,
+  "shipped": true,
+  "completed": true,
+  "cancelled": false,
+  "created_at": 1796187600,
+  "paid_at": 1796187660,
+  "updated_at": 1796223600,
+  "currency": "IDR",
+  "buyer_total": 59000
+ },
+ "order_changed_cancelled.json": {
+  "channel": "blibli",
+  "storefront": "BLIBLI",
+  "order_id": "12500000005",
+  "status": [
+   "X",
+   "OS"
+  ],
+  "sold": false,
+  "shipped": false,
+  "completed": false,
+  "cancelled": true,
+  "created_at": 1796187600,
+  "paid_at": 1796187660,
+  "updated_at": 1796190000,
+  "currency": "IDR",
+  "buyer_total": 59000
+ },
+ "order_changed_partial.json": {
+  "channel": "blibli",
+  "storefront": "BLIBLI",
+  "order_id": "12500000006",
+  "status": [
+   "FP",
+   "OS"
+  ],
+  "sold": true,
+  "shipped": false,
+  "completed": false,
+  "cancelled": false,
+  "created_at": 1796187600,
+  "paid_at": 1796187660,
+  "updated_at": 1796188500,
+  "currency": "IDR",
+  "buyer_total": 59000
+ },
+ "order_changed_cancel_requested.json": {
+  "channel": "blibli",
+  "storefront": "BLIBLI",
+  "order_id": "12500000007",
+  "status": [
+   "CR",
+   "CR"
+  ],
+  "sold": false,
+  "shipped": false,
+  "completed": false,
+  "cancelled": false,
+  "created_at": 1796187600,
+  "paid_at": 1796187660,
+  "updated_at": 1796188800,
+  "currency": "IDR",
+  "buyer_total": 59000
+ },
+ "order_settled.json": {
+  "channel": "blibli",
+  "order_id": "12500000004",
+  "currency": "IDR",
+  "settled_at": 1796446800,
+  "net": 43005,
+  "adjusted_net": null,
+  "commission_fee": 3760,
+  "service_fee": null,
+  "transaction_fee": null,
+  "withheld_tax": 235
+ },
+ "update_stock.json": {
+  "ok": true,
+  "failures": []
+ },
+ "update_stock_refused.json": {
+  "ok": false,
+  "failures": [
+   {
+    "code": "ERR-PA400012",
+    "message": "Product not found"
+   }
+  ]
+ },
+ "get_tracking.json": {
+  "tracking_number": "BLX0000000003",
+  "provider": "Blibli Express"
+ },
+ "list_orders.json": {
+  "total": 14,
+  "ok": true
+ }
+}

@@ -1,0 +1,50 @@
+{
+  "requestId": "rk-1796187600",
+  "errorCode": null,
+  "errorMessage": null,
+  "success": true,
+  "content": {
+    "orderNo": "12500000001",
+    "orderDate": 1796187600000,
+    "updatedDate": 1796187780000,
+    "totalOrderAmount": 59000,
+    "shippingCost": 12000,
+    "customerName": "contoh",
+    "customerEmail": "contoh@contoh.test",
+    "items": [
+      {
+        "orderItemNo": "125000000011",
+        "packageId": "PKG-12500000001",
+        "merchantSku": "TH-ORI",
+        "gdnSku": "TOC-60001-00001-00001",
+        "productName": "Tahu goreng original",
+        "quantity": 1,
+        "productPrice": 15000,
+        "finalPrice": 15000,
+        "orderItemStatus": "FP",
+        "logisticsProvider": "Blibli Express",
+        "customerName": "contoh",
+        "recipientName": "contoh",
+        "recipientPhone": "08****0000",
+        "shippingAddress": "contoh"
+      },
+      {
+        "orderItemNo": "125000000012",
+        "packageId": "PKG-12500000001",
+        "merchantSku": "TH-PDS",
+        "gdnSku": "TOC-60001-00002-00001",
+        "productName": "Tahu goreng pedas",
+        "quantity": 2,
+        "productPrice": 16000,
+        "finalPrice": 16000,
+        "orderItemStatus": "FP",
+        "logisticsProvider": "Blibli Express",
+        "customerName": "contoh",
+        "recipientName": "contoh",
+        "recipientPhone": "08****0000",
+        "shippingAddress": "contoh"
+      }
+    ],
+    "paymentDate": 1796187660000
+  }
+}

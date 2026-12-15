@@ -1,0 +1,31 @@
+{
+  "requestId": "rk-1796187600",
+  "errorCode": null,
+  "errorMessage": null,
+  "success": true,
+  "content": {
+    "orderNo": "12500000004",
+    "settlementDate": 1796446800000,
+    "settlementNo": "STL-20261213-0001",
+    "orderAmount": 47000,
+    "commissionAmount": 3760,
+    "pph22Amount": 235,
+    "shippingSubsidy": 0,
+    "netAmount": 43005,
+    "paymentStatus": "PAID",
+    "items": [
+      {
+        "orderItemNo": "125000000041",
+        "merchantSku": "TH-ORI",
+        "amount": 15000,
+        "commissionAmount": 1200
+      },
+      {
+        "orderItemNo": "125000000042",
+        "merchantSku": "TH-PDS",
+        "amount": 32000,
+        "commissionAmount": 2560
+      }
+    ]
+  }
+}

@@ -1,0 +1,153 @@
+{
+  "requestId": "rk-1796187600",
+  "errorCode": null,
+  "errorMessage": null,
+  "success": true,
+  "content": [
+    {
+      "orderNo": "12500000001",
+      "orderItemNo": "125000000011",
+      "packageId": "PKG-12500000001",
+      "orderItemStatus": "FP",
+      "orderDate": 1796187600000,
+      "updatedDate": 1796187780000,
+      "quantity": 1,
+      "merchantSku": "TH-ORI"
+    },
+    {
+      "orderNo": "12500000001",
+      "orderItemNo": "125000000012",
+      "packageId": "PKG-12500000001",
+      "orderItemStatus": "FP",
+      "orderDate": 1796187600000,
+      "updatedDate": 1796187780000,
+      "quantity": 2,
+      "merchantSku": "TH-PDS"
+    },
+    {
+      "orderNo": "12500000002",
+      "orderItemNo": "125000000021",
+      "packageId": "PKG-12500000002",
+      "orderItemStatus": "PU",
+      "orderDate": 1796187600000,
+      "updatedDate": 1796189400000,
+      "quantity": 1,
+      "merchantSku": "TH-ORI"
+    },
+    {
+      "orderNo": "12500000002",
+      "orderItemNo": "125000000022",
+      "packageId": "PKG-12500000002",
+      "orderItemStatus": "PU",
+      "orderDate": 1796187600000,
+      "updatedDate": 1796189400000,
+      "quantity": 2,
+      "merchantSku": "TH-PDS"
+    },
+    {
+      "orderNo": "12500000003",
+      "orderItemNo": "125000000031",
+      "packageId": "PKG-12500000003",
+      "orderItemStatus": "CX",
+      "orderDate": 1796187600000,
+      "updatedDate": 1796194800000,
+      "quantity": 1,
+      "merchantSku": "TH-ORI"
+    },
+    {
+      "orderNo": "12500000003",
+      "orderItemNo": "125000000032",
+      "packageId": "PKG-12500000003",
+      "orderItemStatus": "CX",
+      "orderDate": 1796187600000,
+      "updatedDate": 1796194800000,
+      "quantity": 2,
+      "merchantSku": "TH-PDS"
+    },
+    {
+      "orderNo": "12500000004",
+      "orderItemNo": "125000000041",
+      "packageId": "PKG-12500000004",
+      "orderItemStatus": "D",
+      "orderDate": 1796187600000,
+      "updatedDate": 1796223600000,
+      "quantity": 1,
+      "merchantSku": "TH-ORI"
+    },
+    {
+      "orderNo": "12500000004",
+      "orderItemNo": "125000000042",
+      "packageId": "PKG-12500000004",
+      "orderItemStatus": "D",
+      "orderDate": 1796187600000,
+      "updatedDate": 1796223600000,
+      "quantity": 2,
+      "merchantSku": "TH-PDS"
+    },
+    {
+      "orderNo": "12500000005",
+      "orderItemNo": "125000000051",
+      "packageId": "PKG-12500000005",
+      "orderItemStatus": "X",
+      "orderDate": 1796187600000,
+      "updatedDate": 1796190000000,
+      "quantity": 1,
+      "merchantSku": "TH-ORI"
+    },
+    {
+      "orderNo": "12500000005",
+      "orderItemNo": "125000000052",
+      "packageId": "PKG-12500000005",
+      "orderItemStatus": "OS",
+      "orderDate": 1796187600000,
+      "updatedDate": 1796190000000,
+      "quantity": 2,
+      "merchantSku": "TH-PDS"
+    },
+    {
+      "orderNo": "12500000006",
+      "orderItemNo": "125000000061",
+      "packageId": "PKG-12500000006",
+      "orderItemStatus": "FP",
+      "orderDate": 1796187600000,
+      "updatedDate": 1796188500000,
+      "quantity": 1,
+      "merchantSku": "TH-ORI"
+    },
+    {
+      "orderNo": "12500000006",
+      "orderItemNo": "125000000062",
+      "packageId": "PKG-12500000006",
+      "orderItemStatus": "OS",
+      "orderDate": 1796187600000,
+      "updatedDate": 1796188500000,
+      "quantity": 2,
+      "merchantSku": "TH-PDS"
+    },
+    {
+      "orderNo": "12500000007",
+      "orderItemNo": "125000000071",
+      "packageId": "PKG-12500000007",
+      "orderItemStatus": "CR",
+      "orderDate": 1796187600000,
+      "updatedDate": 1796188800000,
+      "quantity": 1,
+      "merchantSku": "TH-ORI"
+    },
+    {
+      "orderNo": "12500000007",
+      "orderItemNo": "125000000072",
+      "packageId": "PKG-12500000007",
+      "orderItemStatus": "CR",
+      "orderDate": 1796187600000,
+      "updatedDate": 1796188800000,
+      "quantity": 2,
+      "merchantSku": "TH-PDS"
+    }
+  ],
+  "pageMetaData": {
+    "pageSize": 100,
+    "pageNumber": 0,
+    "totalRecords": 14
+  }
+}
