@@ -41,6 +41,24 @@ cannot normally make a second event, though Google's docs say a collision may no
 - Back to Rangka: `event_changed` tells a flow that someone moved or deleted the
   event in Calendar. The flow finds the booking by `rangka_ref` and updates the date or cancels it. A flow must ignore the
   change its own write caused (same `etag` as the one the create/update answer returned).
+- Built: rangka-apps module `calendar_sync` does the appointments part. A submitted appointment calls `create_event` with
+  event id `rk` + sha256(appointment name) (hex fits the a-v, 0-9 alphabet; the same booking always has the same id) and
+  `rangka_ref`; a cancel calls `update_event` with `status: cancelled`. On `event_changed`, an event Rangka made never
+  moves the booking (head office is told of a move or deletion; a deletion carries only the id, so the flow finds the
+  booking through its own link row); an event made in Calendar becomes a draft appointment keyed by `external_ref`
+  `google_calendar:<id>`, moves with the event while it is a draft and is deleted with it. The flow's idempotency is
+  event id + etag.
+
+## Mock
+
+`google_calendar/mock/google_calendar_mock.py serve` (stdlib, 127.0.0.1 only, a dummy bearer from
+`GOOGLE_CALENDAR_MOCK_TOKEN`) answers events insert (the caller's id, 409 duplicate, 400 for an id outside a-v0-9), patch
+(status cancelled deletes), delete, list (full and incremental with `syncToken`/`nextSyncToken`, deletions as
+`{id, etag, status: cancelled}`, 410 `fullSyncRequired` for an expired token, `privateExtendedProperty`, paging), a
+pending then ready Meet link, `/calls` with the bearer masked, and `/simulate/create|move/<id>|cancel/<id>|expire_sync`
+for what a person does in Calendar. `python3 tests/check_google_calendar_mock.py` (PyYAML) builds every request from
+`connector.rk` and runs the sync both ways: a booking in, the duplicate refused, then the person's new event, move and
+deletion back through `poll_events` with exactly the emit keys of `event_changed`.
 
 ## Setup for the owner
 

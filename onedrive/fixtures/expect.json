@@ -64,5 +64,15 @@
   "poll_changes_shape_e.json": {
     "delta_link": "https://graph.microsoft.com/v1.0/me/drive/delta?token=contohTok"
   },
-  "drive_notification.json": {"notification_ref": "lsgTZMr9KwAAA", "change_type": "updated", "resource_id": "01ABCDE"}
+  "drive_notification.json": {
+    "notification_ref": "lsgTZMr9KwAAA",
+    "change_type": "updated",
+    "resource_id": "01ABCDE"
+  },
+  "upload_file.json": {
+    "item_id": "01CONTOHUPLOAD0001",
+    "name": "INV-2026-00007.pdf",
+    "size": 48213,
+    "web_url": "https://contoh-my.sharepoint.com/personal/contoh/Documents/Rangka/INV-2026-00007.pdf"
+  }
 }

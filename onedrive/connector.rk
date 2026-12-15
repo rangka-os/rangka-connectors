@@ -10,8 +10,9 @@
 # scope, so the refresh token must be minted for this resource (Graph Files/Sites scopes, plus offline_access).
 # Drive addressing: the actions use /drives/{auth.drive_id}/..., so one connector covers a user's OneDrive (GET /me/drive
 # gives its id) or a SharePoint library (GET /sites/{site-id}/drive). A path-escaped placeholder cannot carry "me/drive".
-# Uploading content: PUT .../content takes a raw binary body and the upload-session chunks are binary PUTs with
-# Content-Range: the kernel sends JSON only, so uploads are under experimental: and not actions.
+# Uploading content: upload_file sends the bytes of an attachment with PUT .../{parent}:/{file name}:/content (request.encoding:
+# raw, rangka-os contract 0083; up to 250 MB), named and placed in one call. Upload sessions (chunked binary PUTs with
+# Content-Range to a pre-authenticated URL) are not covered and stay under experimental.upload_session.
 # Changes: Graph change notifications (subscriptions) are the webhook trigger drive_notification (rangka-os contract 0086): the
 # validationToken POST is answered by `handshake` and clientState inside the JSON body is checked with verify.field + equals.
 # The delta poll below stays the way to read what changed.
@@ -219,14 +220,31 @@ actions:
       next_link: "'@odata.nextLink' in response ? response['@odata.nextLink'] : null"
       delta_link: "'@odata.deltaLink' in response ? response['@odata.deltaLink'] : null"
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://learn.microsoft.com/en-us/graph/api/driveitem-put-content (upload a new file or replace one, up to 250 MB): the body is
+  # the attachment's bytes (request.encoding: raw, rangka-os contract 0083) and the path names the parent folder and the file name,
+  # so the file lands named and placed in one call. Scope: Files.ReadWrite. conflict: replace (Graph's default for this call:
+  # the same call again gives the same file, so 5xx is retried), rename or fail.
+  - name: upload_file
+    label: {id: Unggah file}
+    request:
+      method: PUT
+      url: https://graph.microsoft.com/v1.0/drives/{auth.drive_id}/items/{input.parent_id}:/{input.file_name}:/content
+      query: {'@microsoft.graph.conflictBehavior': '{input.conflict}'}
+      encoding: raw
+      body: '{input.file}'
+    input:
+      - {name: file, type: file, required: true, help: {id: 'ID lampiran (att_...) yang diunggah. Maksimal 250 MB'}}
+      - {name: file_name, type: data, required: true, help: {id: 'Nama file di OneDrive, mis. INV-2026-00007.pdf'}}
+      - {name: parent_id, type: data, default: "'root'", help: {id: 'ID folder tujuan, atau root'}}
+      - {name: conflict, type: data, default: "'replace'", help: {id: 'replace, rename atau fail'}}
+    output:
+      item_id: id
+      name: name
+      size: "'size' in response ? size : null"
+      web_url: "'webUrl' in response ? webUrl : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
 experimental:
-  # Not read by the kernel. Both need a body the kernel cannot send (a raw binary stream).
-  upload_small:
-    doc: 'https://learn.microsoft.com/en-us/graph/api/driveitem-put-content'
-    request: 'PUT https://graph.microsoft.com/v1.0/drives/{drive-id}/items/{parent-id}:/{filename}:/content (replace an item: .../items/{item-id}/content)'
-    body: 'the raw bytes of the file (Content-Type text/plain in the docs, any type works); up to 250 MB'
-    answer: 'driveItem (id, name, size)'
-    needs: 'a binary request body'
+  # Not read by the kernel. A chunked upload the kernel cannot send (Content-Range, a URL from an answer); upload_file covers up to 250 MB.
   upload_session:
     doc: 'https://learn.microsoft.com/en-us/graph/api/driveitem-createuploadsession'
     start: 'POST https://graph.microsoft.com/v1.0/drives/{drive-id}/items/{parent-id}:/{filename}:/createUploadSession with JSON {"item": {"@microsoft.graph.conflictBehavior": "rename", "name": "file.dat"}}; answer {uploadUrl, expirationDateTime} (this call is plain JSON)'

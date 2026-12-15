@@ -1,7 +1,7 @@
 # onedrive
 
 OneDrive and SharePoint document libraries through Microsoft Graph drives: create a folder, list a folder, read an item,
-create a sharing link, read the change feed. Category `other`. Docs: https://learn.microsoft.com/en-us/graph/api/resources/onedrive
+create a sharing link, upload a file (up to 250 MB), read the change feed. Category `other`. Docs: https://learn.microsoft.com/en-us/graph/api/resources/onedrive
 
 ## Setup (owner)
 1. Entra admin center > App registrations: register an app. The kernel refreshes at one fixed URL
@@ -12,8 +12,15 @@ create a sharing link, read the change feed. Category `other`. Docs: https://lea
    and paste `access_token` and `refresh_token`. The kernel refreshes the access token itself.
 3. `drive_id`: call `GET https://graph.microsoft.com/v1.0/me/drive` (OneDrive) or `GET /sites/{site-id}/drive` (SharePoint
    library) and paste the `id`.
-4. Scopes per action: `create_folder`, `create_link`: `Files.ReadWrite`. `list_children`, `get_item`, `list_changes`,
+4. Scopes per action: `create_folder`, `create_link`, `upload_file`: `Files.ReadWrite`. `list_children`, `get_item`, `list_changes`,
    `poll_changes`: `Files.Read` is enough (`Files.ReadWrite` covers all). SharePoint libraries may need `Sites.ReadWrite.All`.
+
+## Uploading a file
+`upload_file` sends the bytes of an attachment (`type: file`, an `att_...` id of the org) as a raw body with
+`PUT /drives/{drive_id}/items/{parent_id}:/{file_name}:/content`: the file lands named and in its folder in one call, up to
+250 MB, which is enough for a print PDF or an org backup archive. `conflict` is `replace` by default (Graph's own default
+for this call), so a retry writes the same file again; `rename` keeps both. It requires the rangka-os release carrying
+contract 0083. rangka-apps module `drive_export` calls it from a flow.
 
 ## Watching changes
 Enable the poll trigger `item_changed` (every 5 minutes, `/me/drive/root/delta`). The first poll sends `token=latest`, so
@@ -47,8 +54,9 @@ contract 0086.
   has no `/me`, and app-only tokens cannot read a personal Microsoft account's OneDrive, which this connector supports. An app-only OneDrive/SharePoint
   connector would use `/drives/{drive_id}` for everything and need work or school accounts.
 - 
-- Binary request bodies: `PUT .../content` (files up to 250 MB) and the upload-session chunk PUTs (Content-Range header, no
-  Authorization on the pre-authenticated `uploadUrl`, and a call to a URL taken from an answer). Under `experimental`.
+- Upload sessions for files over 250 MB: chunk PUTs with a Content-Range header, no Authorization on the pre-authenticated
+  `uploadUrl`, and a call to a URL taken from an answer. Under `experimental`. Files up to 250 MB go through `upload_file`
+  (raw body, rangka-os contract 0083).
 - Answering the Graph subscription validation POST (`validationToken` in the query, echoed as text/plain) and checking
   `clientState` inside the JSON body.
 - A poll cursor that can hold a full deltaLink (or a poll action URL that accepts one), to poll any drive.
