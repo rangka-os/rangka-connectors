@@ -84,6 +84,17 @@ No event carries `customer_first_name`, `address_billing`, `address_shipping`, `
   `code` other than `"0"` as a failed push (E501 update failed, E204 too many SKUs, E901 too frequent).
 - Poll `each:`/`for_each:` read the mapped outputs (`orders`, `detail`, `lines`, `settlement`).
 
+## Mock
+
+`lazada/mock/lazada_mock.py serve` (dummy secret from `LAZADA_MOCK_APP_SECRET`, 127.0.0.1 only) checks every call as
+Lazada documents it (app key, millisecond timestamp, `sign_method`, the UPPER-CASE HMAC-SHA256 over the path and the
+sorted parameters, the access token), answers `/orders/get`, `/order/items/get`, `/finance/transaction/details/get`,
+`/product/price_quantity/update` (the XML `payload` form field: absolute, refused below what open orders hold) and the
+token refresh (the refresh token rotates), and simulates an order's item statuses (`/simulate/create`, `pay`, `pack`,
+`ship`, `deliver` with unpaid fee lines, `release` for the payout, `cancel`, `cancel_item`). Its `poll` command signs,
+pages and refreshes the way the kernel will and posts each event to `lazada_order_staged` or `lazada_order_settled`.
+`tests/check_lazada_mock.py` checks it; `tests/check_marketplace_mocks.py` runs the shared marketplace suite.
+
 ## Sources
 
 - https://open.lazada.com/apps/doc/api?path=/orders/get , /order/items/get , /finance/transaction/details/get ,
