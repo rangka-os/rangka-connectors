@@ -1,6 +1,6 @@
 # Marketplace connectors: the shared mapping
 
-One contract for every marketplace connector in this repository (`shopee`, `tiktok_shop`, `lazada`; Blibli later),
+One contract for every marketplace connector in this repository (`shopee`, `tiktok_shop`, `lazada`, `blibli`),
 so that a new marketplace is a thin adapter: a `connector.rk` that emits the events below from the vendor's own
 payloads, a mock, and one small staging flow in rangka-apps. Research and sources: Juragan's
 `reports/keputusan-riset/marketplace-connectors.md` (19 Nov 2026).
@@ -71,8 +71,8 @@ every flow has an idempotency key ("Flow keys").
 
 | Field | Meaning |
 |---|---|
-| `channel` | The connector's name: `shopee`, `tiktok_shop`, `lazada` |
-| `storefront` | Where the buyer bought: `SHOPEE`, `LAZADA`; for `tiktok_shop` the order's `commerce_platform` (`TIKTOK_SHOP`, `TOKOPEDIA`, `TIKTOK_SHOP_APP`) |
+| `channel` | The connector's name: `shopee`, `tiktok_shop`, `lazada`, `blibli` |
+| `storefront` | Where the buyer bought: `SHOPEE`, `LAZADA`, `BLIBLI`; for `tiktok_shop` the order's `commerce_platform` (`TIKTOK_SHOP`, `TOKOPEDIA`, `TIKTOK_SHOP_APP`) |
 | `order_id` | The marketplace's order number (text) |
 | `status` | The vendor's own status, unchanged |
 | `sold` | true while the order can be or has been shipped and is not cancelled (paid, or COD): stage its lines |
@@ -88,13 +88,13 @@ every flow has an idempotency key ("Flow keys").
 knows a vendor's status names. A status that is none of them (a cancellation being processed, an order on hold, a
 return) changes nothing: the flow waits for the next event.
 
-| Flag | `shopee` (`order_status`) | `tiktok_shop` (`status`) | `lazada` (`statuses[]`, the unique item statuses) |
-|---|---|---|---|
-| `sold` | `READY_TO_SHIP`, `PROCESSED`, `RETRY_SHIP`, `SHIPPED`, `TO_CONFIRM_RECEIVE`, `COMPLETED` | `AWAITING_SHIPMENT`, `PARTIALLY_SHIPPING`, `AWAITING_COLLECTION`, `IN_TRANSIT`, `DELIVERED`, `COMPLETED` | no `unpaid`, and at least one of `pending`, `repacked`, `packed`, `ready_to_ship_pending`, `ready_to_ship`, `shipping`, `delivered` |
-| `shipped` | `SHIPPED`, `TO_CONFIRM_RECEIVE`, `COMPLETED` | `IN_TRANSIT`, `DELIVERED`, `COMPLETED` | `sold`, none of `pending`, `repacked`, `packed`, `ready_to_ship_pending`, `ready_to_ship`, and one of `shipping`, `delivered` |
-| `completed` | `COMPLETED` | `COMPLETED` | `sold`, none before `delivered`, and `delivered` |
-| `cancelled` | `CANCELLED` | `CANCELLED` | every item `canceled` (`statuses` is `['canceled']`) |
-| none | `UNPAID`, `PENDING`, `IN_CANCEL`, `TO_RETURN`, `INVOICE_PENDING` | `UNPAID`, `ON_HOLD` | `unpaid`; only `returned`, `failed`, `lost`, `damaged_by_3pl`, `lost_by_3pl` |
+| Flag | `shopee` (`order_status`) | `tiktok_shop` (`status`) | `lazada` (`statuses[]`, the unique item statuses) | `blibli` (`statuses`, every item's `orderItemStatus`) |
+|---|---|---|---|---|
+| `sold` | `READY_TO_SHIP`, `PROCESSED`, `RETRY_SHIP`, `SHIPPED`, `TO_CONFIRM_RECEIVE`, `COMPLETED` | `AWAITING_SHIPMENT`, `PARTIALLY_SHIPPING`, `AWAITING_COLLECTION`, `IN_TRANSIT`, `DELIVERED`, `COMPLETED` | no `unpaid`, and at least one of `pending`, `repacked`, `packed`, `ready_to_ship_pending`, `ready_to_ship`, `shipping`, `delivered` | at least one of `FP`, `PU`, `BP`, `CX`, `D` |
+| `shipped` | `SHIPPED`, `TO_CONFIRM_RECEIVE`, `COMPLETED` | `IN_TRANSIT`, `DELIVERED`, `COMPLETED` | `sold`, none of `pending`, `repacked`, `packed`, `ready_to_ship_pending`, `ready_to_ship`, and one of `shipping`, `delivered` | none of `FP`, `PU`, `BP`, and one of `CX`, `D` |
+| `completed` | `COMPLETED` | `COMPLETED` | `sold`, none before `delivered`, and `delivered` | `D`, and none of `FP`, `PU`, `BP`, `CX`, `CR` |
+| `cancelled` | `CANCELLED` | `CANCELLED` | every item `canceled` (`statuses` is `['canceled']`) | every item `X` or `OS` |
+| none | `UNPAID`, `PENDING`, `IN_CANCEL`, `TO_RETURN`, `INVOICE_PENDING` | `UNPAID`, `ON_HOLD` | `unpaid`; only `returned`, `failed`, `lost`, `damaged_by_3pl`, `lost_by_3pl` | `CR` alone (Blibli lists only paid orders: no unpaid status) |
 
 Lazada has no order status, only per-item statuses, so an order with some items `canceled` goes on (`sold`): the flow skips
 the lines whose `status` is `canceled`, and reverses a staged line that became `canceled` (keyed per line). `pending` is read
@@ -137,15 +137,15 @@ A run whose key was seen before does nothing. A TikTok Shop record that is not `
 
 A staging flow reads these fields from `lines`; nothing else differs between marketplaces.
 
-| | `shopee` (`item_list[]`) | `tiktok_shop` (`line_items[]`) | `lazada` (`lines[]`, `/order/items/get` projected) |
-|---|---|---|---|
-| SKU | `model_sku`, else `item_sku` | `seller_sku` | `sku` |
-| Name | `item_name`, `model_name` | `product_name`, `sku_name` | `name` |
-| Quantity | `model_quantity_purchased` | 1 per entry (one entry per unit) | 1 per entry (one entry per unit; to confirm in the sandbox) |
-| List price | `model_original_price` | `original_price` | `item_price` |
-| Price after the seller's discount | `model_discounted_price` | `sale_price` | `paid_price` |
-| The vendor's ids for a stock push | `item_id`, `model_id` | `product_id`, `sku_id` | `product_id`, `sku_id` (the stock call takes `ItemId` = `product_id`) |
-| Line id and state | `line_item_id` | `id`, `display_status` | `order_item_id`, `status` |
+| | `shopee` (`item_list[]`) | `tiktok_shop` (`line_items[]`) | `lazada` (`lines[]`, `/order/items/get` projected) | `blibli` (`lines[]`, the order detail's items projected) |
+|---|---|---|---|---|
+| SKU | `model_sku`, else `item_sku` | `seller_sku` | `sku` | `merchantSku` |
+| Name | `item_name`, `model_name` | `product_name`, `sku_name` | `name` | `productName` |
+| Quantity | `model_quantity_purchased` | 1 per entry (one entry per unit) | 1 per entry (one entry per unit; to confirm in the sandbox) | `quantity` |
+| List price | `model_original_price` | `original_price` | `item_price` | `productPrice` |
+| Price after the seller's discount | `model_discounted_price` | `sale_price` | `paid_price` | `finalPrice` |
+| The vendor's ids for a stock push | `item_id`, `model_id` | `product_id`, `sku_id` | `product_id`, `sku_id` (the stock call takes `ItemId` = `product_id`) | `gdnSku` |
+| Line id and state | `line_item_id` | `id`, `display_status` | `order_item_id`, `status` | `orderItemNo`, `orderItemStatus` |
 
 ### Lazada notes
 
@@ -158,6 +158,15 @@ A staging flow reads these fields from `lines`; nothing else differs between mar
 - `created_at`, `updated_at` are `epoch()` of Lazada's ISO text; `paid_at` is the first item's `payment_time` in milliseconds
   divided by 1000 (Lazada says "local time": the timezone is to confirm in the sandbox).
 - Lazada has no `adjusted_net`, `commission_fee`, `service_fee` or `transaction_fee` single lines; `income` carries them.
+
+### Blibli notes
+
+- Every path and field of `blibli/connector.rk` is to confirm against Blibli's Postman workspace (`experimental.to_confirm`);
+  the flags above use the item statuses integrators publish.
+- Blibli's calls need no signature (Basic auth and `Api-Seller-Key`; the optional Signature Key stays off), so the kernel can
+  poll Blibli itself; its relay is for demos and backlogs only.
+- `order_settled` has `net`, `commission_fee` and `withheld_tax` (PPh 22) from the settlement record, `adjusted_net`,
+  `service_fee` and `transaction_fee` null; `settled_at` is the record's date.
 
 ## Actions every marketplace connector has
 
@@ -223,3 +232,7 @@ the push and passes it on to each company, and the app's key must never be in a 
    for at least one sold, one cancelled and one in-between order.
 3. `<name>/mock/<name>_mock.py` and `tests/check_<name>_mock.py`.
 4. A row in "Lines per marketplace" and in the flag table.
+5. An adapter in `tests/check_marketplace_mocks.py`, the shared suite: it runs every marketplace through the same checks
+   (the emit fields of both triggers, the actions above with `update_stock`'s `revision`, the flags pinned in
+   `expect.json`; one order created, paid, shipped, delivered and paid out, and one cancelled, through the mock and its
+   relay; the same poll twice; an absolute stock push and a refused one). A marketplace is done when it passes.
