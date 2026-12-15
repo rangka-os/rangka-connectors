@@ -8,5 +8,8 @@
   "get_journal_voucher_missing.json": {"ok": false, "found": false, "id": null, "number": null},
   "save_customer.json": {"ok": true, "saved": true, "id": 301, "number": "C-0001"},
   "save_vendor.json": {"ok": true, "saved": true, "id": 401, "number": "V-0001"},
-  "save_item.json": {"ok": true, "saved": true, "id": 1250, "number": "100027"}
+  "save_item.json": {"ok": true, "saved": true, "id": 1250, "number": "100027"},
+  "save_account.json": {"ok": true, "saved": true, "id": 51, "number": "1-1200"},
+  "save_account_refused.json": {"ok": false, "saved": false, "id": null, "number": null},
+  "get_account_balance.json": {"ok": true}
 }

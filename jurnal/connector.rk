@@ -1,0 +1,283 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/connector.json
+# Mekari Jurnal (accounting, Indonesia): when the accountant keeps the books in Jurnal, Rangka pushes the chart of
+# accounts, customers, vendors, products and journal entries (a month's general ledger, or a day's summary), and reads
+# back the journal entries, the general ledger and the trial balance to prove the export arrived whole (README).
+# Docs: Mekari lists the Jurnal API among its HMAC product APIs (https://github.com/mekari-engineering/devcenter-kb,
+# docs/product-api.md -> https://api-doc.jurnal.id, a Swagger UI whose own request interceptor signs every call with
+# Mekari's HMAC: Wayback snapshot of 27 Jul 2026). The Swagger file itself (api-doc.jurnal.id/swagger.json, also
+# my.jurnal.id/api/v1/swagger.json) answered a maintenance page on 16 Dec 2026 and has no archived copy: see README,
+# "What is confirmed", for which paths and fields are read from where. Contact fields are Jurnal's own webhook schema
+# (devcenter-kb docs/webhooks/jurnal/jurnal-send-contact.md).
+# Base URL: https://api.mekari.com (production) and https://sandbox-api.mekari.com (sandbox), paths under
+# /public/jurnal/api/v1/ (the gateway form of the Swagger's /api/v1/ paths).
+#
+# Signing (auth.sign, contracts 0077 and 0085), Mekari's HMAC as its own page states it (devcenter-kb
+# docs/hmac-authentication/index.md):
+#   Authorization: hmac username="<client id>", algorithm="hmac-sha256", headers="date request-line", signature="<s>"
+#   Date: <RFC 7231 date>, at most 300 seconds off the gateway's clock
+#   s = base64(HMAC-SHA256(client secret, "date: <Date>\n<METHOD> <path?query> HTTP/1.1"))
+#   Digest: SHA-256=<base64(SHA-256(body))> on POST, PUT, PATCH and DELETE (the kernel leaves it out of a call without a body)
+# One HMAC credential belongs to one company and one Mekari product: the Jurnal credential is not the Talenta one.
+#
+# Money: whole rupiah. A journal entry must balance (the sum of debit equals the sum of credit); the flow or export
+# script checks it before calling, the kernel cannot. Dates are dd/mm/yyyy, as the report calls take them.
+# Idempotency: Jurnal documents no idempotency key. create_journal_entry is keyed in Rangka on transaction_no (the
+# voucher number), create_account on the account number, the contacts and products on their Rangka code; before sending
+# again after a timeout a flow reads list_journal_entries (or list_accounts) for the number.
+name: jurnal
+label: {id: Mekari Jurnal}
+summary:
+  id: Kirim daftar akun, kontak, produk dan jurnal umum ke Mekari Jurnal, lalu baca neraca saldo untuk mencocokkan.
+  en: Push the chart of accounts, contacts, products and journal entries to Mekari Jurnal, then read the trial balance to match.
+category: finance
+icon: book-2-line
+version: 0.1.0
+vendor: Mekari
+docs: https://api-doc.jurnal.id
+hosts: [api.mekari.com, sandbox-api.mekari.com]
+environments:
+  - name: sandbox
+    label: {id: Uji coba, en: Sandbox}
+    test: true
+    values: {api_host: sandbox-api.mekari.com}
+  - name: production
+    label: {id: Produksi, en: Production}
+    values: {api_host: api.mekari.com}
+auth:
+  type: hmac
+  fields:
+    - name: client_id
+      label: {id: HMAC username (client id)}
+      required: true
+      help: {id: 'Mekari Developer Center (sandbox-developers.mekari.com untuk uji) > kredensial HMAC untuk Jurnal; satu kredensial untuk satu perusahaan'}
+    - name: client_secret
+      label: {id: HMAC secret}
+      secret: true
+      required: true
+  sign:
+    alg: hmac-sha256
+    key: client_secret
+    encoding: base64
+    header: Authorization
+    value: 'hmac username="{auth.client_id}", algorithm="hmac-sha256", headers="date request-line", signature="{signature}"'
+    headers: {Date: '{request.date_rfc7231}', Digest: 'SHA-256={request.digest}'}
+    lines: ['date: {request.date_rfc7231}', '{request.method} {request.target_query} {request.http_version}']
+triggers: []
+actions:
+  # GET /api/v1/accounts (chart of accounts). include_archive: true also lists archived accounts.
+  - name: list_accounts
+    label: {id: Daftar akun Jurnal}
+    request:
+      method: GET
+      url: https://{env.api_host}/public/jurnal/api/v1/accounts
+      query:
+        include_archive: '{input.include_archive}'
+    input:
+      - {name: include_archive, type: data, help: {id: 'true untuk ikut menampilkan akun yang diarsipkan'}}
+    output:
+      accounts: accounts
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # POST /api/v1/accounts. category_name is one of Jurnal's account categories (README, "Account categories").
+  - name: create_account
+    label: {id: Buat akun di Jurnal}
+    request:
+      method: POST
+      url: https://{env.api_host}/public/jurnal/api/v1/accounts
+      headers:
+        Content-Type: application/json
+      body:
+        account:
+          name: '{input.name}'
+          number: '{input.number}'
+          category_name: '{input.category_name}'
+          description: '{input.description}'
+    input:
+      - {name: number, type: data, required: true, help: {id: 'Nomor akun, contoh 1-1100 (kunci di Rangka)'}}
+      - {name: name, type: data, required: true}
+      - {name: category_name, type: data, required: true, help: {id: 'Kategori akun Jurnal, contoh Kas & Bank atau Pendapatan (README)'}}
+      - {name: description, type: data}
+    output:
+      id: account.id
+      number: account.number
+      name: account.name
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.number
+  # POST /api/v1/customers. Field names are those of Jurnal's own contact webhook schema.
+  - name: create_customer
+    label: {id: Buat pelanggan di Jurnal}
+    request:
+      method: POST
+      url: https://{env.api_host}/public/jurnal/api/v1/customers
+      headers:
+        Content-Type: application/json
+      body:
+        customer:
+          display_name: '{input.display_name}'
+          custom_id: '{input.custom_id}'
+          email: '{input.email}'
+          phone: '{input.phone}'
+          tax_no: '{input.tax_no}'
+          billing_address: '{input.billing_address}'
+    input:
+      - {name: display_name, type: data, required: true}
+      - {name: custom_id, type: data, required: true, help: {id: 'Kode pelanggan di Rangka (kunci)'}}
+      - {name: email, type: data}
+      - {name: phone, type: data}
+      - {name: tax_no, type: data, help: {id: 'NPWP'}}
+      - {name: billing_address, type: data}
+    output:
+      id: customer.id
+      display_name: customer.display_name
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: "'customer:' + input.custom_id"
+  # POST /api/v1/vendors, the same contact fields.
+  - name: create_vendor
+    label: {id: Buat pemasok di Jurnal}
+    request:
+      method: POST
+      url: https://{env.api_host}/public/jurnal/api/v1/vendors
+      headers:
+        Content-Type: application/json
+      body:
+        vendor:
+          display_name: '{input.display_name}'
+          custom_id: '{input.custom_id}'
+          email: '{input.email}'
+          phone: '{input.phone}'
+          tax_no: '{input.tax_no}'
+          billing_address: '{input.billing_address}'
+    input:
+      - {name: display_name, type: data, required: true}
+      - {name: custom_id, type: data, required: true, help: {id: 'Kode pemasok di Rangka (kunci)'}}
+      - {name: email, type: data}
+      - {name: phone, type: data}
+      - {name: tax_no, type: data}
+      - {name: billing_address, type: data}
+    output:
+      id: vendor.id
+      display_name: vendor.display_name
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: "'vendor:' + input.custom_id"
+  # POST /api/v1/products (products and services).
+  - name: create_product
+    label: {id: Buat produk di Jurnal}
+    request:
+      method: POST
+      url: https://{env.api_host}/public/jurnal/api/v1/products
+      headers:
+        Content-Type: application/json
+      body:
+        product:
+          name: '{input.name}'
+          product_code: '{input.product_code}'
+          unit_name: '{input.unit_name}'
+          sell_price_per_unit: '{input.sell_price}'
+          is_sold: '{input.is_sold}'
+          is_bought: '{input.is_bought}'
+          track_inventory: '{input.track_inventory}'
+    input:
+      - {name: name, type: data, required: true}
+      - {name: product_code, type: data, required: true, help: {id: 'Kode barang (SKU) di Rangka (kunci)'}}
+      - {name: unit_name, type: data, help: {id: 'Satuan, contoh Pcs'}}
+      - {name: sell_price, type: currency, help: {id: 'Harga jual satuan, rupiah utuh'}}
+      - {name: is_sold, type: check}
+      - {name: is_bought, type: check}
+      - {name: track_inventory, type: check, help: {id: 'Kosongkan bila persediaan tetap dicatat di Rangka (jurnal persediaan datang dari ekspor)'}}
+    output:
+      id: product.id
+      product_code: product.product_code
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: "'product:' + input.product_code"
+  # POST /api/v1/journal_entries. lines: [{account_name, debit, credit, description}], whole rupiah, one side per line.
+  - name: create_journal_entry
+    label: {id: Buat jurnal umum di Jurnal}
+    request:
+      method: POST
+      url: https://{env.api_host}/public/jurnal/api/v1/journal_entries
+      headers:
+        Content-Type: application/json
+      body:
+        journal_entry:
+          transaction_date: '{input.date}'
+          transaction_no: '{input.number}'
+          memo: '{input.memo}'
+          transaction_account_lines_attributes: '{input.lines}'
+    input:
+      - {name: number, type: data, required: true, help: {id: 'Nomor jurnal dari Rangka (kunci)'}}
+      - {name: date, type: data, required: true, help: {id: 'Tanggal transaksi, dd/mm/yyyy'}}
+      - {name: lines, type: json, required: true, help: {id: 'Daftar [{account_name, debit, credit, description}]; total debit harus sama dengan total kredit'}}
+      - {name: memo, type: data}
+    output:
+      id: journal_entry.id
+      number: journal_entry.transaction_no
+      total_debit: journal_entry.total_debit
+      total_credit: journal_entry.total_credit
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.number
+  # GET /api/v1/journal_entries (paged): reads back what was sent.
+  - name: list_journal_entries
+    label: {id: Daftar jurnal umum Jurnal}
+    request:
+      method: GET
+      url: https://{env.api_host}/public/jurnal/api/v1/journal_entries
+      query:
+        page: '{input.page}'
+        page_size: '{input.page_size}'
+    input:
+      - {name: page, type: int, default: '1'}
+      - {name: page_size, type: int, default: '100'}
+    output:
+      journal_entries: journal_entries
+      total_count: "'total_count' in response ? total_count : null"
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # GET /api/v1/journal_entries/{id}
+  - name: get_journal_entry
+    label: {id: Baca jurnal umum Jurnal}
+    request:
+      method: GET
+      url: https://{env.api_host}/public/jurnal/api/v1/journal_entries/{input.id}
+    input:
+      - {name: id, type: int, required: true}
+    output:
+      id: journal_entry.id
+      number: journal_entry.transaction_no
+      date: journal_entry.transaction_date
+      total_debit: journal_entry.total_debit
+      total_credit: journal_entry.total_credit
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # GET /api/v1/general_ledger?start_date&end_date[&account_id], dates dd/mm/yyyy.
+  - name: get_general_ledger
+    label: {id: Buku besar Jurnal}
+    request:
+      method: GET
+      url: https://{env.api_host}/public/jurnal/api/v1/general_ledger
+      query:
+        start_date: '{input.start_date}'
+        end_date: '{input.end_date}'
+        account_id: '{input.account_id}'
+    input:
+      - {name: start_date, type: data, required: true, help: {id: 'dd/mm/yyyy'}}
+      - {name: end_date, type: data, required: true, help: {id: 'dd/mm/yyyy'}}
+      - {name: account_id, type: int}
+    output:
+      report: general_ledger
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # GET /api/v1/trial_balance?start_date&end_date, dates dd/mm/yyyy. The report's row layout is read from the sandbox
+  # (README, "What is confirmed"); the whole report is the output.
+  - name: get_trial_balance
+    label: {id: Neraca saldo Jurnal}
+    request:
+      method: GET
+      url: https://{env.api_host}/public/jurnal/api/v1/trial_balance
+      query:
+        start_date: '{input.start_date}'
+        end_date: '{input.end_date}'
+    input:
+      - {name: start_date, type: data, required: true, help: {id: 'dd/mm/yyyy'}}
+      - {name: end_date, type: data, required: true, help: {id: 'dd/mm/yyyy'}}
+    output:
+      report: trial_balance
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+limits:
+  rate: per Mekari agreement (a Mekari engineer's example quotes 40 requests per minute and 2,000 per month on the sandbox)
+  note: {id: 'Kuota mengikuti perjanjian dengan Mekari. Satu bulan buku besar dikirim satu jurnal per dokumen: atur jeda antar panggilan'}

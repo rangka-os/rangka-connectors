@@ -1,0 +1,33 @@
+{
+ "create_account.json": {
+  "id": 103,
+  "number": "1-1200",
+  "name": "Bank"
+ },
+ "create_customer.json": {
+  "id": 2001,
+  "display_name": "Warung Contoh Sejahtera"
+ },
+ "create_vendor.json": {
+  "id": 3001,
+  "display_name": "PT Pemasok Contoh"
+ },
+ "create_product.json": {
+  "id": 4001,
+  "product_code": "BRG-0001"
+ },
+ "create_journal_entry.json": {
+  "id": 5001,
+  "number": "RK-2026-11-0001",
+  "total_debit": "111000",
+  "total_credit": "111000"
+ },
+ "list_journal_entries.json": {
+  "total_count": 1
+ },
+ "get_journal_entry.json": {
+  "id": 5001,
+  "number": "RK-2026-11-0001",
+  "date": "03/11/2026"
+ }
+}

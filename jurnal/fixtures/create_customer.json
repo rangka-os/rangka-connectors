@@ -1,0 +1,9 @@
+{
+ "customer": {
+  "id": 2001,
+  "display_name": "Warung Contoh Sejahtera",
+  "custom_id": "CUST-0001",
+  "email": "warung@contoh.test",
+  "is_customer": true
+ }
+}

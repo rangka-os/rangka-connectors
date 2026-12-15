@@ -1,0 +1,10 @@
+{
+ "journal_entry": {
+  "id": 5001,
+  "transaction_no": "RK-2026-11-0001",
+  "transaction_date": "03/11/2026",
+  "memo": "sales_invoice SINV-2026-00001",
+  "total_debit": "111000",
+  "total_credit": "111000"
+ }
+}

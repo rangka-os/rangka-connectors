@@ -1,0 +1,22 @@
+{
+ "general_ledger": {
+  "start_date": "01/11/2026",
+  "end_date": "30/11/2026",
+  "accounts": [
+   {
+    "account_number": "1-1300",
+    "account_name": "1-1300 Piutang usaha",
+    "opening_balance": "0",
+    "transactions": [
+     {
+      "date": "03/11/2026",
+      "transaction_no": "RK-2026-11-0001",
+      "debit": "111000",
+      "credit": "0"
+     }
+    ],
+    "ending_balance": "111000"
+   }
+  ]
+ }
+}

@@ -1,0 +1,18 @@
+{
+ "accounts": [
+  {
+   "id": 101,
+   "name": "Kas",
+   "number": "1-1100",
+   "category": "Kas & Bank",
+   "balance": "0"
+  },
+  {
+   "id": 102,
+   "name": "Pendapatan usaha",
+   "number": "4-1100",
+   "category": "Pendapatan",
+   "balance": "0"
+  }
+ ]
+}

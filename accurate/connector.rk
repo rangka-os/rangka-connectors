@@ -119,6 +119,65 @@ actions:
       page: "'sp' in response ? sp.page : null"
       page_count: "'sp' in response ? sp.pageCount : null"
     retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
+  # POST {host}/accurate/api/glaccount/save.do. Scope: glaccount_save. Required by the spec: accountType, asOf, currencyCode,
+  # name, no. accountType is one of the spec's enum (README, "Account types"). An export creates every account with
+  # openBalance 0 and books the opening balances as one journal voucher, so the trial balance is rebuilt from vouchers only.
+  - name: save_account
+    label: {id: Simpan akun perkiraan}
+    request:
+      method: POST
+      url: https://{auth.host}/accurate/api/glaccount/save.do
+      headers:
+        X-Session-ID: '{auth.session}'
+      body:
+        no: '{input.number}'
+        name: '{input.name}'
+        accountType: '{input.account_type}'
+        asOf: '{input.as_of}'
+        currencyCode: '{input.currency_code}'
+        parentNo: '{input.parent_no}'
+        memo: '{input.memo}'
+        id: '{input.id}'
+    input:
+      - {name: number, type: data, required: true, help: {id: 'Nomor akun, contoh 1-1100'}}
+      - {name: name, type: data, required: true}
+      - {name: account_type, type: data, required: true, help: {id: 'Jenis akun Accurate, contoh CASH_BANK, REVENUE atau EXPENSE (daftar di README)'}}
+      - {name: as_of, type: data, required: true, help: {id: 'Tanggal saldo awal akun, dd/MM/yyyy'}}
+      - {name: currency_code, type: data, required: true, default: "'IDR'"}
+      - {name: parent_no, type: data, help: {id: 'Nomor akun induk bila ini sub-akun'}}
+      - {name: memo, type: data}
+      - {name: id, type: int, help: {id: 'Isi untuk mengubah akun yang sudah ada'}}
+    output:
+      ok: s
+      saved: "s == true && 'r' in response"
+      id: "'r' in response ? r.id : null"
+      number: "'r' in response ? r.no : null"
+      messages: d
+    retry: {max: 3, backoff: exponential, on: [429]}
+    idempotency: input.number
+  # GET {host}/accurate/api/glaccount/get-balance.do?no=...&fromDate&toDate (or asOfDate). Scope: glaccount_view. Reads one
+  # account's balance to compare an export with Rangka's Neraca saldo; the answer's fields are read from d as they come.
+  - name: get_account_balance
+    label: {id: Saldo akun perkiraan}
+    request:
+      method: GET
+      url: https://{auth.host}/accurate/api/glaccount/get-balance.do
+      headers:
+        X-Session-ID: '{auth.session}'
+      query:
+        no: '{input.number}'
+        asOfDate: '{input.as_of}'
+        fromDate: '{input.from_date}'
+        toDate: '{input.to_date}'
+    input:
+      - {name: number, type: data, required: true}
+      - {name: as_of, type: data, help: {id: 'Saldo per tanggal, dd/MM/yyyy'}}
+      - {name: from_date, type: data, help: {id: 'dd/MM/yyyy'}}
+      - {name: to_date, type: data, help: {id: 'dd/MM/yyyy'}}
+    output:
+      ok: s
+      balance: d
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503]}
   # POST {host}/accurate/api/journal-voucher/save.do. Scope: journal_voucher_save. Body: transDate, detailJournalVoucher[]
   # (accountNo, amount, amountType DEBIT|CREDIT, memo ...), number, description, branchName.
   - name: save_journal_voucher

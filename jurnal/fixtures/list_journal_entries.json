@@ -1,0 +1,14 @@
+{
+ "journal_entries": [
+  {
+   "id": 5001,
+   "transaction_no": "RK-2026-11-0001",
+   "transaction_date": "03/11/2026",
+   "total_debit": "111000",
+   "total_credit": "111000"
+  }
+ ],
+ "total_count": 1,
+ "current_page": 1,
+ "total_pages": 1
+}

@@ -1,0 +1,9 @@
+{
+ "product": {
+  "id": 4001,
+  "name": "Beras Contoh 5 kg",
+  "product_code": "BRG-0001",
+  "unit_name": "Karung",
+  "sell_price_per_unit": "75000"
+ }
+}

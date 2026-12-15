@@ -1,76 +1,88 @@
-# Mekari Jurnal (research note)
+# Mekari Jurnal
 
-## Status
-Research note, no `connector.rk`. Checked 27 Nov 2026. The endpoint documentation could not be read. Whether the kernel
-can authenticate depends on a question that is still open: OAuth2 or HMAC (see "Auth: open question").
+For a business whose accountant keeps the books in Jurnal: Rangka pushes the chart of accounts, customers, vendors,
+products and journal entries (a month of the general ledger, or a day's summary), then reads the journal entries, the
+general ledger and the trial balance back to prove nothing was lost. Calls go through the Mekari API gateway with
+Mekari's HMAC signature (`auth.sign`, rangka-os contracts 0077 and 0085), as `talenta` and `mekari_sign` do.
 
-## What was tried (27 Nov 2026)
-Mekari's developer portal has been on a maintenance page ("We'll be right back") since at least 26 Nov 2026 (the `klikpajak/`
-note saw the same). Fetched with curl and WebFetch on 27 Nov:
-- https://developers.mekari.com/docs/kb/hmac-authentication , `/node` , `/php` : maintenance page.
-- https://developers.mekari.com/docs/kb/product-api : maintenance page.
-- https://api-doc.jurnal.id/ : no connection (and `/index.html`).
-- https://api-jurnal.api-docs.io/ : 200 but only the generic api-docs.io landing page, no Jurnal spec.
-- https://jurnal-mekari.stoplight.io/docs/jurnal-api : 404.
-- https://web.archive.org/web/*/api-doc.jurnal.id/swagger.json : no snapshot (404).
-- Postman collection https://www.postman.com/qbl-playground/public/collection/b5e7lzc/jurnal-new : 200 but a JavaScript shell with no
-  requests in it; the Postman API for the collection id answered "instanceNotFound".
-- https://help-center.jurnal.id/hc/id/articles/43466098873241-... : 403 bot check.
-- https://developers.mekari.com/docs/kb/authentication/oauth2 : seen as a search hit title only, not fetched (maintenance).
+## What it covers
 
-## Auth: open question
-The HMAC scheme below comes from a third-party example repo (IqbalMind/jurnal-api-example, which claims Mekari engineering
-ties), not from Mekari's own page. Other third-party sources (API2Cart's Jurnal page and an Indonesian API list) say Jurnal
-runs on Mekari's OAuth 2.0 authorization-code platform. If that holds, the kernel's `auth.type: oauth2` would cover auth and the
-HMAC blocker falls away. **OAuth2 not ruled out; HMAC-only is from a third-party example repo.** Mekari's own text says some
-product endpoints are not reachable by HMAC, and it publishes an OAuth2 authentication page, so both may exist.
+| Action | Call | Use |
+|---|---|---|
+| `list_accounts` | `GET /accounts` | read the chart of accounts (mapping, or to see what an export already created) |
+| `create_account` | `POST /accounts` | one account per Rangka account (`number` 1-1100, `category_name` below) |
+| `create_customer`, `create_vendor` | `POST /customers`, `POST /vendors` | contacts, keyed on the Rangka code (`custom_id`) |
+| `create_product` | `POST /products` | items, keyed on the SKU (`product_code`); `track_inventory` off: stock stays in Rangka |
+| `create_journal_entry` | `POST /journal_entries` | one balanced entry per Rangka document, `transaction_no` = its voucher key |
+| `list_journal_entries`, `get_journal_entry` | `GET /journal_entries`, `GET /journal_entries/{id}` | read back |
+| `get_general_ledger` | `GET /general_ledger?start_date&end_date[&account_id]` | per-account lines of a period |
+| `get_trial_balance` | `GET /trial_balance?start_date&end_date` | the period's trial balance, compared with Rangka's Neraca saldo |
 
-## Next step
-1. When the maintenance page is gone, re-read developers.mekari.com (`kb/authentication/oauth2`, `kb/hmac-authentication`,
-   `kb/product-api`) and decide OAuth2 versus HMAC for the Jurnal endpoints.
-2. Read the Jurnal endpoint reference (api-doc.jurnal.id or the Mekari portal's Jurnal section, or the public Postman collection once it renders).
-3. Write the spec as `mekari_sign/` was written from its Postman collection: journal entries, customers, vendors, products, accounts;
-   fixtures per action. If it is OAuth2, no kernel change is needed; if HMAC, use the `auth.sign` block described below.
+Every path is under `https://{api.mekari.com | sandbox-api.mekari.com}/public/jurnal/api/v1/`; the environment picks
+the host. Dates are `dd/mm/yyyy`, money whole rupiah. No triggers: Jurnal's webhooks (contact, sales invoice, sales
+order, quote, payment) carry no documented signature, so none is declared (catalogue rule 11).
 
-## What exists
-Jurnal (Mekari) has a public REST API behind the Mekari API gateway: sandbox `https://sandbox-api.mekari.com`,
-production `https://api.mekari.com`, paths under `/public/jurnal/api/v1/` (for example `sales_invoices`, `sales_invoices/{id}`
-with `page` and `page_size` for lists). A Jurnal notice about data-type changes also names `/public/jurnal/api/v1/journal_entries`.
-Credentials are a Client ID and Client Secret made in the Mekari Developer Center (sandbox-developers.mekari.com for tests,
-developers.mekari.com for live; Owner or Admin role; scopes chosen per application). Sandbox quota quoted by a Mekari
-engineer's example repo: 2,000 hits per month, 40 requests per minute.
+### Exporting a month (rangka-apps accounting, rangka-connectors#27)
 
-Authentication is HMAC-SHA256 on every request, per the same repo (whose README states the formula; the official page
-developers.mekari.com/docs/kb/hmac-authentication answered with a "We'll be right back" maintenance page on 27 Nov 2026):
-- `Date` header: HTTP-date in GMT, e.g. `Thu, 15 Oct 2026 04:09:20 GMT`.
-- Request line: `METHOD /public/jurnal/api/v1/path?query HTTP/1.1` (the query string is part of the signed text).
-- String to sign: `date: <Date header>` + `\n` + `<request line>`.
-- Signature: base64(HMAC-SHA256(string to sign, Client Secret)).
-- `Authorization: hmac username="<Client ID>", algorithm="hmac-sha256", headers="date request-line", signature="<signature>"`.
+rangka-apps `scripts/accounting_export.py` reads a month from Rangka (reports `ekspor_akun` and `ekspor_jurnal_umum`,
+module accounting) and produces, in this order: every account (`create_account`), the customers, vendors and products,
+one opening entry dated the last day of the month before (each account's balance before the month), then one entry per
+Rangka document and posting (`<voucher type>:<voucher>:<post|reverse>`, lines kept as they are, never netted). Jurnal's
+trial balance of the month then equals Rangka's Neraca saldo: the same opening balance, debit and credit per account.
+rangka-apps runs that round trip against `jurnal/mock/jurnal_mock.py` on the month of `tests/month_one.py`.
 
-## Why there is no connector yet
-1. **Field-level docs unreadable (see "What was tried").** The reference (api-doc.jurnal.id, a Swagger UI; the Stoplight copy at
-   jurnal-mekari.stoplight.io and the Postman collection) could not be fetched. Without it the journal entry, customer, vendor,
-   product and account bodies and answers would be guessed, which the catalogue rules forbid. Only the paths above are confirmed.
-2. **If HMAC is the route, signing is expressible** once the rangka-os release with contracts 0077 and 0085 is out: the same `auth.sign`
-   block as `talenta`, `qontak_crm` and `mekari_sign` (HMAC-SHA256, `Date` from `{request.date_rfc7231}`, request line with
-   `{request.target_query}` and `{request.http_version}`, `Authorization` through `value` with `{signature}`). Mekari's general HMAC page
-   signs path plus query (the third-party repo above agrees), so `{request.target_query}` is the line to use; unconfirmed against a sandbox.
-   Whether Jurnal is HMAC at all is not settled (see "Auth: open question"): the HMAC claim and the OAuth2 claim are both third-party,
-   Mekari's own pages for Jurnal were not readable, so no `connector.rk` is written and the choice stays open.
+### Account categories
 
-## How to get access
-Create an application in the Mekari Developer Center (Owner/Admin), pick scopes, copy Client ID and Client Secret. Sandbox
-company: sandbox.jurnal.id. Enable the Jurnal API key per the Jurnal help centre article "Bagaimana Cara Mengaktifkan API Key Jurnal".
+`create_account` needs one of Jurnal's categories (the names Jurnal shows in Indonesian): `Kas & Bank`, `Akun Piutang`,
+`Persediaan`, `Aktiva Lancar Lainnya`, `Aktiva Tetap`, `Depresiasi & Amortisasi`, `Aktiva Lainnya`, `Akun Hutang`,
+`Kewajiban Lancar Lainnya`, `Kewajiban Jangka Panjang`, `Ekuitas`, `Pendapatan`, `Harga Pokok Penjualan`, `Beban`,
+`Pendapatan Lainnya`, `Beban Lainnya`. The mock refuses any other value. Confirm the exact spelling the API takes in the
+sandbox (it may want the English names Jurnal also uses, such as `Cash & Bank`).
 
-## What the connector would do
-Push journal entries (daily sales summary, purchases, payroll; whole rupiah, debit equal to credit on every entry), create
-customers, vendors and products, and read the chart of accounts for mapping. Rangka would only treat an entry as recorded
-when Jurnal's own answer returns it; never from the request alone.
+## What is confirmed and what is not
+
+Read from official sources:
+- HMAC: Mekari's own page (mekari-engineering/devcenter-kb, `docs/hmac-authentication/index.md`): Authorization layout,
+  string to sign, 300 second Date window, `Digest: SHA-256=<base64>` on writes. Jurnal is listed among Mekari's HMAC
+  product APIs (`docs/product-api.md`), and the Swagger UI at api-doc.jurnal.id signs every call with the same formula
+  in its request interceptor (Wayback snapshot of 27 Jul 2026).
+- Hosts and the `/public/jurnal/api/v1/` prefix, and the read paths `accounts`, `customers`, `vendors`, `products`,
+  `journal_entries`, `journal_entries/{id}`, `general_ledger` and `trial_balance` with `dd/mm/yyyy` dates: used against
+  the live gateway by a public read-only client (github.com/Teguhcanggu/jurnal-mcp, which names the Swagger file
+  my.jurnal.id/api/v1/swagger.json as its source).
+- Contact fields (`display_name`, `custom_id`, `email`, `phone`, `tax_no`, `billing_address`, `is_customer`, `is_vendor`):
+  Jurnal's own contact webhook schema (`docs/webhooks/jurnal/jurnal-send-contact.md`).
+
+Not readable on 16 Dec 2026, to confirm in the sandbox before a live export:
+- The Swagger file (api-doc.jurnal.id/swagger.json and my.jurnal.id/api/v1/swagger.json answer a maintenance page, and
+  the Wayback Machine has no copy). So the write bodies' wrappers and field names (`account.category_name`,
+  `product.product_code`/`sell_price_per_unit`, `journal_entry.transaction_account_lines_attributes[]` with
+  `account_name`, `debit`, `credit`, `description`) are the long-standing public names of Jurnal's API as integrators use
+  them, not re-read from Jurnal's reference.
+- The trial balance and general ledger report layouts: the connector outputs the whole report (`report`), and the mock
+  answers one agreed layout (`trial_balance.accounts[]` with `account_number`, `account_name`, `opening_balance`,
+  `debit`, `credit`, `ending_balance`). A check against a live report must read Jurnal's own row names.
+- The error envelope (the mock uses `error_full_messages`) and how a repeated `transaction_no` is answered.
+
+## Setup for the owner
+
+1. Ask Mekari (customer support or a product specialist, per Mekari's HMAC page) for an HMAC credential for Jurnal with
+   the scopes for accounts, contacts, products, journal entries and reports. One credential belongs to one company and
+   one product: the Talenta credential does not work here.
+2. Enter Client ID and Client Secret, and pick the environment (sandbox: sandbox-api.mekari.com with a company on
+   sandbox.jurnal.id; production: api.mekari.com).
+3. Test with `list_accounts`, then export the first month into the sandbox and compare the trial balance before going live.
+
+## Needs from the kernel
+
+Nothing beyond the rangka-os release with contracts 0077 and 0085 (`auth.sign` with `{request.date_rfc7231}`,
+`{request.target_query}`, `{request.http_version}` and a composed `value`). The kernel sends the Digest of an empty body on
+a GET; Mekari's page requires the Digest on writes only, so a gateway that refused it on a GET would need the Digest
+header dropped for calls without a body.
 
 ## Sources
-- https://developers.mekari.com/docs/kb/hmac-authentication (maintenance page on 27 Nov 2026)
-- https://github.com/IqbalMind/jurnal-api-example (README and python/postman folders: HMAC formula, hosts, sample paths)
-- https://api-doc.jurnal.id/ (Swagger UI; unreachable from the research host)
-- https://help-center.jurnal.id/hc/id/articles/43466098873241-Pemberitahuan-Perubahan-Dokumentasi-API-Jurnal (names journal_entries; behind a bot check)
+- https://github.com/mekari-engineering/devcenter-kb (docs/hmac-authentication/index.md, docs/product-api.md,
+  docs/webhooks/jurnal/*.md): Mekari's developer documentation source
+- https://web.archive.org/web/20260727014500/https://api-doc.jurnal.id/ (the Swagger UI and its HMAC interceptor)
+- https://github.com/Teguhcanggu/jurnal-mcp (third-party read-only client: gateway prefix, read paths, report parameters)
 - https://help-center.jurnal.id/hc/id/articles/34140091433497-Bagaimana-Cara-Mengaktifkan-API-Key-Jurnal

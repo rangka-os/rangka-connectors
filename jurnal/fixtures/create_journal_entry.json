@@ -1,0 +1,36 @@
+{
+ "journal_entry": {
+  "id": 5001,
+  "transaction_no": "RK-2026-11-0001",
+  "transaction_date": "03/11/2026",
+  "memo": "sales_invoice SINV-2026-00001",
+  "total_debit": "111000",
+  "total_credit": "111000",
+  "transaction_account_lines": [
+   {
+    "account": {
+     "name": "1-1300 Piutang usaha",
+     "number": "1-1300"
+    },
+    "debit": "111000",
+    "credit": "0"
+   },
+   {
+    "account": {
+     "name": "4-1100 Pendapatan usaha",
+     "number": "4-1100"
+    },
+    "debit": "0",
+    "credit": "100000"
+   },
+   {
+    "account": {
+     "name": "2-1200 PPN keluaran",
+     "number": "2-1200"
+    },
+    "debit": "0",
+    "credit": "11000"
+   }
+  ]
+ }
+}

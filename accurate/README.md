@@ -5,8 +5,23 @@ refresh may fail (Accurate wants Basic client authentication, the kernel sends t
 token may need pasting every 15 days; and the database session is not renewable by the kernel.
 
 Pushes journal vouchers (daily sales summaries, purchases, payroll), customers, vendors and items to Accurate Online and
-reads the chart of accounts for mapping. Actions: `db_list`, `open_db`, `list_accounts`, `save_journal_voucher`,
-`get_journal_voucher`, `save_customer`, `save_vendor`, `save_item`. No triggers (the public API documents no webhook).
+reads the chart of accounts for mapping. Actions: `db_list`, `open_db`, `list_accounts`, `save_account`,
+`get_account_balance`, `save_journal_voucher`, `get_journal_voucher`, `save_customer`, `save_vendor`, `save_item`. No
+triggers (the public API documents no webhook).
+
+## Exporting a month (rangka-apps accounting, rangka-connectors#27)
+An accountant who keeps the books in Accurate gets a month of Rangka's general ledger and the master data: every account
+with `save_account` (opening balance 0), the balances before the month as one journal voucher dated the last day of the
+month before, then one journal voucher per Rangka document (`number` = the document's voucher key), and the customers,
+vendors and items. Accurate's trial balance for the month then equals Rangka's Neraca saldo account by account;
+`get_account_balance` reads one account back to compare. The same export is also written as Accurate's import files by
+rangka-apps `scripts/accounting_export.py` (no API keys needed).
+
+### Account types
+`save_account` takes the spec's `accountType` enum: `CASH_BANK`, `ACCOUNT_RECEIVABLE`, `INVENTORY`,
+`OTHER_CURRENT_ASSET`, `FIXED_ASSET`, `ACCUMULATED_DEPRECIATION`, `OTHER_ASSET`, `ACCOUNT_PAYABLE`,
+`OTHER_CURRENT_LIABILITY`, `LONG_TERM_LIABILITY`, `EQUITY`, `REVENUE`, `COGS`, `EXPENSE`, `OTHER_INCOME`,
+`OTHER_EXPENSE`. Required by the spec: `accountType`, `asOf`, `currencyCode`, `name`, `no`.
 
 ## Money rules
 - Amounts are whole rupiah. A voucher's lines must balance: total `DEBIT` equals total `CREDIT`. The flow checks this
@@ -23,7 +38,7 @@ reads the chart of accounts for mapping. Actions: `db_list`, `open_db`, `list_ac
 2. Run the OAuth authorization-code flow (https://accurate.id/api-integration/oauth) to get an access token and a refresh
    token. Scopes needed:
    - `db_list`, `open_db`: none
-   - `list_accounts`: `glaccount_view`
+   - `list_accounts`, `get_account_balance`: `glaccount_view`; `save_account`: `glaccount_save`
    - `save_journal_voucher`: `journal_voucher_save`; `get_journal_voucher`: `journal_voucher_view`
    - `save_customer`: `customer_save`; `save_vendor`: `vendor_save`; `save_item`: `item_save`
 3. Call `db_list` and pick the database id, then `open_db` with it. Paste `host` without the scheme (open-db returns `https://public.accurate.id`; enter `public.accurate.id`, the kernel does not strip it) and `session` into the
