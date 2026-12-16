@@ -4,5 +4,9 @@
   "update_received_edited_message.json": {"kind": "edited_message", "message_id": 11, "text": "Halo, mau tanya stok barang", "callback_data": null},
   "update_received_channel_post.json": {"kind": "channel_post", "chat_id": -1000000000001, "chat_type": "channel", "from_id": null, "text": "Pengumuman contoh"},
   "update_received_group_photo.json": {"kind": "message", "chat_id": -1000000000002, "chat_type": "supergroup", "from_id": 7000002, "text": null},
-  "update_received_other.json": {"update_ref": 900000006, "kind": "other", "chat_id": null, "chat_type": null, "from_id": null, "message_id": null, "text": null, "callback_id": null, "callback_data": null}
+  "update_received_other.json": {"update_ref": 900000006, "kind": "other", "chat_id": null, "chat_type": null, "from_id": null, "message_id": null, "text": null, "callback_id": null, "callback_data": null},
+  "get_me.json": {"bot_id": 7000000099, "username": "toko_contoh_bot", "name": "Toko Contoh"},
+  "send_message.json": {"message_id": 21, "chat_id": 7000001},
+  "send_photo.json": {"message_id": 22, "chat_id": -1000000000002},
+  "send_document.json": {"message_id": 23, "chat_id": 7000001}
 }

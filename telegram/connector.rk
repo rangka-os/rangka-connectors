@@ -10,21 +10,21 @@
 # Idempotency: update_id is emitted as update_ref (it only grows; Telegram resends an update until the webhook answers 2xx).
 # No money flags: the connector carries no payments.
 #
-# BLOCKED, actions (sendMessage, sendPhoto, sendDocument, setWebhook): the Bot API takes the bot token in the URL PATH,
-# https://api.telegram.org/bot<token>/<method>, and accepts no header or query form of it. The 0.5 validator refuses an
-# action that puts a secret in the URL (secret_misplaced; allow_secret_in covers only the query string) and the renderer
-# would not scrub a path secret, so the actions are NOT declared as `actions:` here. They are written out under
-# `experimental.actions` and the connector stays trigger-only until the kernel allows a path secret
-# (see README, "Needs from the kernel"). Never fake it with a non-secret field: the token would be stored in clear, shown
-# in logs and not scrubbed.
+# Actions (rangka-os contract 0161): the Bot API takes the bot token only in the URL PATH,
+# https://api.telegram.org/bot<token>/<method>, with no header or query form. Each action names it with
+# `secret_in_path: auth.bot_token`: the host is fixed and in hosts:, and the kernel redacts the token from every URL it
+# records (errors, audit, job queue, `rangka connector test`). Every call is a POST (getMe a GET) with a JSON body; the
+# answer is {ok, result}, result being the sent Message (message_id, chat.id, date). Rate limit: about 30 messages per
+# second overall and one per second to one chat; a 429 carries parameters.retry_after seconds, so 429 is retried.
+# No idempotency key exists in the Bot API: a flow that must not send twice keys itself on its own record.
 name: telegram
 label: {id: Telegram Bot}
 summary:
-  id: Terima pesan dan klik tombol dari bot Telegram lewat webhook.
-  en: Receive messages and button presses of a Telegram bot through a webhook.
+  id: Terima pesan dan klik tombol dari bot Telegram lewat webhook, dan kirim pesan, foto dan dokumen.
+  en: Receive messages and button presses of a Telegram bot through a webhook, and send messages, photos and documents.
 category: messaging
 icon: telegram-line
-version: 0.1.0
+version: 0.2.0
 vendor: Telegram
 docs: https://core.telegram.org/bots/api
 hosts: [api.telegram.org]
@@ -39,7 +39,8 @@ auth:
     - name: bot_token
       label: {id: Bot token}
       secret: true
-      help: {id: 'Dari @BotFather. Belum dipakai: aksi Telegram menunggu kernel mengizinkan secret di path URL'}
+      required: true
+      help: {id: 'Dari @BotFather, bentuknya 123456789:AA... Dipakai untuk mengirim pesan'}
 triggers:
   # https://core.telegram.org/bots/api#update, #message, #callbackquery
   - name: update_received
@@ -58,34 +59,71 @@ triggers:
       text: "'message' in body && 'text' in message ? message.text : 'edited_message' in body && 'text' in edited_message ? edited_message.text : 'channel_post' in body && 'text' in channel_post ? channel_post.text : null"
       callback_id: "'callback_query' in body ? callback_query.id : null"
       callback_data: "'callback_query' in body && 'data' in callback_query ? callback_query.data : null"
-# Not read by the kernel. The actions the connector would have once a secret may sit in the URL path. Every call is
-# POST https://api.telegram.org/bot{auth.bot_token}/<method> with a JSON body; the answer is {ok, result} and result is the
-# sent Message (message_id, chat.id, date). Rate limit: about 30 messages per second overall, and no more than one per second
-# to one chat (https://core.telegram.org/bots/faq#my-bot-is-hitting-limits-how-do-i-avoid-this); a 429 answer carries
-# parameters.retry_after seconds.
+actions:
+  # https://core.telegram.org/bots/api#getme (a read: the owner's test runs it)
+  - name: get_me
+    label: {id: Cek bot}
+    secret_in_path: auth.bot_token
+    request:
+      method: GET
+      url: https://api.telegram.org/bot{auth.bot_token}/getMe
+    output: {bot_id: result.id, username: result.username, name: result.first_name}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
+  # https://core.telegram.org/bots/api#sendmessage
+  - name: send_message
+    label: {id: Kirim pesan}
+    secret_in_path: auth.bot_token
+    request:
+      method: POST
+      url: https://api.telegram.org/bot{auth.bot_token}/sendMessage
+      body: {chat_id: '{input.chat_id}', text: '{input.text}', parse_mode: '{input.parse_mode}', reply_markup: '{input.reply_markup}', disable_notification: '{input.silent}'}
+    input:
+      - {name: chat_id, type: data, required: true, help: {id: 'chat_id dari update_received, atau @nama_kanal'}}
+      - {name: text, type: text, required: true, help: {id: 'Maksimal 4096 karakter'}}
+      - {name: parse_mode, type: data, help: {id: 'HTML atau MarkdownV2; kosong = teks biasa'}}
+      - {name: reply_markup, type: json, help: {id: "Tombol, contoh: {inline_keyboard: [[{text: Konfirmasi, callback_data: 'konfirmasi:INV-1'}]]}"}}
+      - {name: silent, type: check, help: {id: Kirim tanpa bunyi notifikasi}}
+    output: {message_id: result.message_id, chat_id: result.chat.id}
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://core.telegram.org/bots/api#sendphoto (photo: an HTTP URL Telegram fetches, at most 10 MB)
+  - name: send_photo
+    label: {id: Kirim foto}
+    secret_in_path: auth.bot_token
+    request:
+      method: POST
+      url: https://api.telegram.org/bot{auth.bot_token}/sendPhoto
+      body: {chat_id: '{input.chat_id}', photo: '{input.photo_url}', caption: '{input.caption}', disable_notification: '{input.silent}'}
+    input:
+      - {name: chat_id, type: data, required: true}
+      - {name: photo_url, type: data, required: true, help: {id: 'URL https foto, maksimal 10 MB'}}
+      - {name: caption, type: text, help: {id: 'Maksimal 1024 karakter'}}
+      - {name: silent, type: check}
+    output: {message_id: result.message_id, chat_id: result.chat.id}
+    retry: {max: 3, backoff: exponential, on: [429]}
+  # https://core.telegram.org/bots/api#senddocument (document: an HTTP URL, at most 50 MB for a bot)
+  - name: send_document
+    label: {id: Kirim dokumen}
+    secret_in_path: auth.bot_token
+    request:
+      method: POST
+      url: https://api.telegram.org/bot{auth.bot_token}/sendDocument
+      body: {chat_id: '{input.chat_id}', document: '{input.document_url}', caption: '{input.caption}', disable_notification: '{input.silent}'}
+    input:
+      - {name: chat_id, type: data, required: true}
+      - {name: document_url, type: data, required: true, help: {id: 'URL https dokumen (PDF, dll), maksimal 50 MB'}}
+      - {name: caption, type: text, help: {id: 'Maksimal 1024 karakter'}}
+      - {name: silent, type: check}
+    output: {message_id: result.message_id, chat_id: result.chat.id}
+    retry: {max: 3, backoff: exponential, on: [429]}
+# Not read by the kernel. setWebhook also sends the webhook secret in the BODY (secret_token), which 0.5 still refuses
+# (secret_misplaced; contract 0087 lists a body secret as a follow-up), so the owner registers the webhook once with curl
+# (README).
 experimental:
-  needs: secret allowed in the URL path (render.go scrubs and host-checks it; validate_secrets.go must accept it for these actions)
+  needs: a secret in a request body (setWebhook secret_token)
   actions:
-    # https://core.telegram.org/bots/api#sendmessage
-    - name: send_message
-      request:
-        url: https://api.telegram.org/bot{auth.bot_token}/sendMessage
-        body: {chat_id: '{input.chat_id}', text: '{input.text}', parse_mode: '{input.parse_mode}', reply_markup: '{input.reply_markup}', disable_notification: '{input.silent}'}
-      output: {message_id: result.message_id, chat_id: result.chat.id}
-    # https://core.telegram.org/bots/api#sendphoto (photo: an HTTP URL Telegram fetches, at most 10 MB)
-    - name: send_photo
-      request:
-        url: https://api.telegram.org/bot{auth.bot_token}/sendPhoto
-        body: {chat_id: '{input.chat_id}', photo: '{input.photo_url}', caption: '{input.caption}'}
-      output: {message_id: result.message_id, chat_id: result.chat.id}
-    # https://core.telegram.org/bots/api#senddocument (document: an HTTP URL, at most 50 MB for a bot)
-    - name: send_document
-      request:
-        url: https://api.telegram.org/bot{auth.bot_token}/sendDocument
-        body: {chat_id: '{input.chat_id}', document: '{input.document_url}', caption: '{input.caption}'}
-      output: {message_id: result.message_id, chat_id: result.chat.id}
     # https://core.telegram.org/bots/api#setwebhook (secret_token: 1-256 chars of A-Z a-z 0-9 _ -; url must be https)
     - name: set_webhook
+      secret_in_path: auth.bot_token
       request:
         url: https://api.telegram.org/bot{auth.bot_token}/setWebhook
         body: {url: '{input.url}', secret_token: '{auth.webhook_secret}', allowed_updates: '{input.allowed_updates}'}
