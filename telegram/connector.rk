@@ -17,6 +17,9 @@
 # answer is {ok, result}, result being the sent Message (message_id, chat.id, date). Rate limit: about 30 messages per
 # second overall and one per second to one chat; a 429 carries parameters.retry_after seconds, so 429 is retried.
 # No idempotency key exists in the Bot API: a flow that must not send twice keys itself on its own record.
+# set_webhook (rangka-os contract 0163) sends the webhook secret as setWebhook's `secret_token`, a body field, and names
+# it with `secret_in_body: [auth.webhook_secret]`: the kernel sends it only over https to api.telegram.org, as the whole
+# value of that one key, scrubs it from everything it records and masks it in `rangka connector test`.
 name: telegram
 label: {id: Telegram Bot}
 summary:
@@ -24,7 +27,7 @@ summary:
   en: Receive messages and button presses of a Telegram bot through a webhook, and send messages, photos and documents.
 category: messaging
 icon: telegram-line
-version: 0.2.0
+version: 0.3.0
 vendor: Telegram
 docs: https://core.telegram.org/bots/api
 hosts: [api.telegram.org]
@@ -115,18 +118,22 @@ actions:
       - {name: silent, type: check}
     output: {message_id: result.message_id, chat_id: result.chat.id}
     retry: {max: 3, backoff: exponential, on: [429]}
-# Not read by the kernel. setWebhook also sends the webhook secret in the BODY (secret_token), which 0.5 still refuses
-# (secret_misplaced; contract 0087 lists a body secret as a follow-up), so the owner registers the webhook once with curl
-# (README).
-experimental:
-  needs: a secret in a request body (setWebhook secret_token)
-  actions:
-    # https://core.telegram.org/bots/api#setwebhook (secret_token: 1-256 chars of A-Z a-z 0-9 _ -; url must be https)
-    - name: set_webhook
-      secret_in_path: auth.bot_token
-      request:
-        url: https://api.telegram.org/bot{auth.bot_token}/setWebhook
-        body: {url: '{input.url}', secret_token: '{auth.webhook_secret}', allowed_updates: '{input.allowed_updates}'}
-      output: {ok: ok}
+  # https://core.telegram.org/bots/api#setwebhook (url: https, ports 443, 80, 88 or 8443; secret_token: 1-256 chars of
+  # A-Z a-z 0-9 _ -, sent back in X-Telegram-Bot-Api-Secret-Token with every update). Run once after the bot token and the
+  # webhook secret are set; running it again replaces the webhook. The answer is {ok: true, result: true, description}.
+  - name: set_webhook
+    label: {id: Pasang webhook}
+    secret_in_path: auth.bot_token
+    secret_in_body: [auth.webhook_secret]
+    request:
+      method: POST
+      url: https://api.telegram.org/bot{auth.bot_token}/setWebhook
+      body: {url: '{input.url}', secret_token: '{auth.webhook_secret}', allowed_updates: '{input.allowed_updates}', drop_pending_updates: '{input.drop_pending}'}
+    input:
+      - {name: url, type: data, required: true, help: {id: 'Alamat webhook Rangka: https://<host>/hooks/<org>/telegram/update_received'}}
+      - {name: allowed_updates, type: json, help: {id: 'Daftar jenis update, contoh: [message, callback_query]; kosong = semua kecuali beberapa jenis'}}
+      - {name: drop_pending, type: check, help: {id: Buang update yang belum terkirim}}
+    output: {ok: ok, set: result, description: description}
+    retry: {max: 3, backoff: exponential, on: [429, 500, 502, 503, 504]}
 limits:
   note: {id: 'Telegram: sekitar 30 pesan per detik per bot dan satu pesan per detik ke satu chat. Webhook hanya di port 443, 80, 88 atau 8443.'}

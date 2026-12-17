@@ -8,5 +8,6 @@
   "get_me.json": {"bot_id": 7000000099, "username": "toko_contoh_bot", "name": "Toko Contoh"},
   "send_message.json": {"message_id": 21, "chat_id": 7000001},
   "send_photo.json": {"message_id": 22, "chat_id": -1000000000002},
-  "send_document.json": {"message_id": 23, "chat_id": 7000001}
+  "send_document.json": {"message_id": 23, "chat_id": 7000001},
+  "set_webhook.json": {"ok": true, "set": true, "description": "Webhook was set"}
 }
